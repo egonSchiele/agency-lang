@@ -10,6 +10,7 @@
 import { defaultHost } from "#default-host";
 import { color } from "@/utils/termcolors.js";
 import { stripControlCharacters } from "@/utils/controlCharacters.js";
+import type { ScopedField } from "./alwaysScope.js";
 import { EFFECT_WIDE_ROWS } from "./interruptPromptTable.js";
 import type { PromptDecision, PromptOptionRow } from "./interruptPromptTable.js";
 import { approve, reject } from "./interruptResponse.js";
@@ -26,6 +27,9 @@ export type Intr = {
   data: any;
   origin: string;
   expectsValue?: boolean;
+  /** The "always" fields the program that raised it declares. Read only
+   *  when `from` is set. */
+  alwaysScope?: ScopedField[];
   /** Where it came from, when another agent raised it. */
   from?: InterruptSource | null;
 };

@@ -8,6 +8,10 @@ import { charge } from "./spend.js"
 
 effect app::confirm { what: string }
 
+// An "always approve when" answer covers one book, and every chapter in it.
+@always(book)
+effect app::readChapter { book: string, chapter: string }
+
 /** Imported by agent.agency, so that the test runner compiles this file
  *  with that one. */
 export def servedProgramName(): string {
@@ -97,6 +101,23 @@ def writeNote(filename: string) {
   return answer
 }
 
+def askToRead(book: string, chapter: string) {
+  raise app::readChapter("May I read ${chapter}?", { book: book, chapter: chapter })
+  return "read ${chapter} of ${book}"
+}
+
+// Raises an effect whose declaration says which field a rule pins.
+def readChapter(book: string, chapter: string) {
+  """
+  Read one chapter of a book.
+  """
+  const answer = askToRead(book, chapter)
+  if (isFailure(answer)) {
+    return "was refused"
+  }
+  return answer
+}
+
 // A function only this program has, for the caller's callback.
 def remoteOnly() {
   """
@@ -122,7 +143,7 @@ def spend(amount: number, times: number) {
 }
 
 public node tools(caller: Caller) {
-  return [ask, askApproved, askRejected, askTwice, writeNote, remoteOnly, spend]
+  return [ask, askApproved, askRejected, askTwice, writeNote, readChapter, remoteOnly, spend]
 }
 
 // A chat turn that asks before it answers.

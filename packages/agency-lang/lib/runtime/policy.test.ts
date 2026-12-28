@@ -1,8 +1,10 @@
+import { runInNewContext } from "node:vm";
 import { escapeGlob } from "./index.js";
 import { describe, it, expect, vi } from "vitest";
 import {
   checkPolicy as checkPolicyWith,
   checkPolicyExplicit,
+  folderAndBelow,
   FROM_KEYS,
   MAX_PATTERN_LENGTH,
   PolicySchema,
@@ -717,6 +719,10 @@ describe("<agent-home> dir patterns", () => {
   });
 
   it("escapes glob characters in the resolved home", () => {
+    // Only braces need the dots changed. File limits read the rest as bash does.
+    expect(expandAgentHomeDir("<agent-home>/{x,y}/**", () => "/opt/a..b")).toBe(
+      "/opt/a..b/{x,y}/**",
+    );
     expect(expandAgentHomeDir("<agent-home>/skills/**", () => "/opt/v*1")).toBe(
       "/opt/v\\*1/skills/**",
     );
@@ -961,12 +967,144 @@ describe("escapeGlob", () => {
   });
 
   it("keeps a brace-expanded subpath scope working around an escaped base", () => {
-    const base = escapeGlob("/tmp/[x]");
     const policy = {
-      "std::read": [{ match: { dir: `{${base},${base}/**}` }, action: "approve" as const }],
+      "std::read": [{ match: { dir: folderAndBelow("/tmp/[x]") }, action: "approve" as const }],
     };
     expect(checkPolicy(policy, intr("std::read", { dir: "/tmp/[x]/sub" })).type).toBe("approve");
     expect(checkPolicy(policy, intr("std::read", { dir: "/tmp/x/sub" })).type).not.toBe("approve");
+  });
+
+  it.each(["..", "a..z", "v1..v2", "a...b", "/srv/a..b", "/srv/*..[x]"])(
+    "covers the folder %s and what is below it, and nothing else",
+    (folder) => {
+      const policy = {
+        "std::read": [{ match: { dir: folderAndBelow(folder) }, action: "approve" as const }],
+      };
+      const decides = (dir: string) => checkPolicy(policy, intr("std::read", { dir })).type;
+      expect(decides(folder)).toBe("approve");
+      expect(decides(`${folder}/sub`)).toBe("approve");
+      for (const other of ["/", "a", "q", "z", "v", "/etc", "/srv", "/srv/q"]) {
+        expect(decides(other), other).toBe("propagate");
+      }
+    },
+  );
+
+  it("does not let a `..` part climb out of a covered folder", () => {
+    for (const folder of ["notes", "/srv/notes", "..", "/srv/../notes"]) {
+      const policy = {
+        "std::read": [{ match: { dir: folderAndBelow(folder) }, action: "approve" as const }],
+      };
+      for (const climb of ["/..", "/../..", "/../../etc", "/a/../../../etc"]) {
+        const dir = folder + climb;
+        expect(checkPolicy(policy, intr("std::read", { dir })).type, dir).toBe("propagate");
+      }
+    }
+  });
+
+  it("covers the run's own folders when their names hold `..`, inside braces and out", () => {
+    const dirs = {
+      cwd: "/work/v1..v2",
+      home: "/Users/m..e",
+      agentHome: "/Users/m..e/.agency-agent",
+      agencyInstallDir: "/opt/a..b",
+    };
+    const patterns: [string, string][] = [
+      ["{.,./**}", dirs.cwd],
+      ["./**", dirs.cwd],
+      ["{/other,<home>/x/**}", `${dirs.home}/x`],
+      ["{<agent-home>/a/**,<agent-home>/b/**}", `${dirs.agentHome}/b`],
+      ["{<agency>/stdlib/**,<agency>/dist/**}", `${dirs.agencyInstallDir}/dist`],
+      ["<agency>/dist/**", `${dirs.agencyInstallDir}/dist`],
+    ];
+    for (const [pattern, folder] of patterns) {
+      for (const action of ["approve", "reject"] as const) {
+        const policy: Policy = { "std::read": [{ match: { dir: pattern }, action }] };
+        const decides = (dir: string) =>
+          checkPolicyWith(policy, intr("std::read", { dir }), dirs).type;
+        expect(decides(`${folder}/sub`), pattern).toBe(action);
+        for (const other of ["/", "/etc", "/work", "/work/v1", "/Users"]) {
+          expect(decides(other), `${pattern} ${other}`).toBe("propagate");
+        }
+      }
+    }
+  });
+});
+
+describe("a value that holds backslashes", () => {
+  /** Runs `check`, and throws when it takes over five seconds. A glob that
+   *  never finishes would hang the test run, and vitest cannot stop it. */
+  const within = <T>(check: () => T): T =>
+    runInNewContext("check()", { check }, { timeout: 5000 }) as T;
+  const approves = (pattern: string, id: string): boolean => {
+    const policy: Policy = { "x::y": [{ match: { id: pattern }, action: "approve" }] };
+    const intr = { effect: "x::y", message: "", data: { id }, origin: "" };
+    return within(() => checkPolicy(policy, intr).type) === "approve";
+  };
+
+  it.each([
+    "a/b\\\\",
+    "(a)\\\\",
+    '"a"\\\\',
+    "[a]\\\\\\",
+    "{a}\\\\",
+    "\\-",
+    "\\\\server\\share",
+    "C:\\Users\\me",
+    "a\\*b",
+    "a\ue000\\b",
+  ])("is matched by the rule saved for %j, and only as written", (value) => {
+    const literal = escapeGlob(value);
+    const folder = `{${literal},${literal}/**}`;
+    expect(approves(literal, value)).toBe(true);
+    expect(approves(folder, value)).toBe(true);
+    expect(approves(folder, `${value}/below`)).toBe(true);
+    expect(approves(literal, value.replaceAll("\\", ""))).toBe(false);
+    expect(approves(literal, value.replaceAll("\\", "\ue000"))).toBe(false);
+    expect(approves(literal, `${value}\\`)).toBe(false);
+  });
+
+  it("keeps the wildcards of a pattern that also holds an escaped backslash", () => {
+    expect(approves("C:\\\\Users\\\\**", "C:\\Users\\me")).toBe(true);
+    expect(approves("C:\\\\Users\\\\**", "C:\\Windows")).toBe(false);
+  });
+
+  /** `count` different characters, from the first private-use one up. */
+  const characters = (count: number): string =>
+    Array.from({ length: count }, (_, index) => String.fromCodePoint(0xe000 + index)).join("");
+  const PRIVATE_USE_COUNT = 6400;
+  const EVERY_PRIVATE_USE = characters(PRIVATE_USE_COUNT);
+
+  const decides = (action: "approve" | "reject", pattern: string, id: string): string => {
+    const policy: Policy = { "x::y": [{ match: { id: pattern }, action }] };
+    const intr = { effect: "x::y", message: "", data: { id }, origin: "" };
+    return within(() => checkPolicy(policy, intr).type);
+  };
+
+  it.each(["approve", "reject"] as const)(
+    "is compared exactly by a %s rule, and soon, when it holds every private-use character",
+    (action) => {
+      for (const text of [EVERY_PRIVATE_USE, characters(200_000)]) {
+        expect(decides(action, "C:\\\\**", `C:\\${text}`)).toBe(action);
+        expect(decides(action, "C:\\\\**", `C:${text}`)).toBe("propagate");
+        expect(decides(action, "C:\\\\**", `D:\\${text}`)).toBe("propagate");
+      }
+    },
+  );
+
+  it("is never approved, and always rejected, when the pattern leaves no character free", () => {
+    // One free character is not enough: the value may hold it.
+    for (const text of [EVERY_PRIVATE_USE, EVERY_PRIVATE_USE.slice(1)]) {
+      const pattern = `${text}\\\\*`;
+      expect(decides("approve", pattern, `${text}\\a`)).toBe("propagate");
+      expect(decides("reject", pattern, `${text}\\a`)).toBe("reject");
+    }
+    const twoFree = EVERY_PRIVATE_USE.slice(2);
+    expect(decides("approve", `${twoFree}\\\\*`, `${twoFree}\\a`)).toBe("approve");
+    expect(decides("approve", `${twoFree}\\\\*`, `${twoFree}\ue000a`)).toBe("propagate");
+  });
+
+  it("still matches a pattern written the same as the value", () => {
+    expect(approves("\\\\server\\share", "\\\\server\\share")).toBe(true);
   });
 });
 

@@ -146,14 +146,21 @@ describe("the built-in prompt", () => {
 });
 
 describe("canSaveRuleFor", () => {
+  const effect = "std::bash";
+
+  it("is false when an agent names its effect `*`", () => {
+    expect(canSaveRuleFor({ effect: "*", from: hawk })).toBe(false);
+    expect(canSaveRuleFor({ effect: "*" })).toBe(true);
+  });
+
   it("is true for the program's own interrupt and for one with an address", () => {
-    expect(canSaveRuleFor({})).toBe(true);
-    expect(canSaveRuleFor({ from: null })).toBe(true);
-    expect(canSaveRuleFor({ from: hawk })).toBe(true);
+    expect(canSaveRuleFor({ effect })).toBe(true);
+    expect(canSaveRuleFor({ effect, from: null })).toBe(true);
+    expect(canSaveRuleFor({ effect, from: hawk })).toBe(true);
   });
 
   it("is false for one a child process relayed", () => {
-    expect(canSaveRuleFor({ from: relayed })).toBe(false);
+    expect(canSaveRuleFor({ effect, from: relayed })).toBe(false);
   });
 });
 

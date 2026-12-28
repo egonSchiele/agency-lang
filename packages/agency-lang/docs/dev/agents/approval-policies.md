@@ -465,7 +465,9 @@ with `@always`, `@alwaysUnder`, and `@alwaysPrefix` (see
 [effect-always-tag.md](../language/effect-always-tag.md)); the agent
 passes no table of its own. `cliPolicyHandler`'s `fields:` argument is an
 override: an entry replaces the declared scope for that effect, and an
-empty list turns the option off. Interrupts that expect a value (a
+empty list turns the option off. For another agent's interrupt the fields
+are the ones that agent sent, and only an empty list has an effect (see
+"'Always' for another agent" below). Interrupts that expect a value (a
 question, a review) get no "always" answers at all.
 
 The answers are one table, `PROMPT_OPTION_ROWS` in
@@ -1182,6 +1184,32 @@ never matches, so no rule matches inside `std::edit`'s list of edits. A
 list pattern is by position, which suits arguments; a rule cannot say
 "some item matches".
 
+A pattern says one backslash as two. picomatch 4.0.4 misreads several in a
+row: a rule saved for `\\-` matched `-`, and one saved for `(a)` followed by
+two backslashes made it loop forever. So when a pattern holds an escaped
+backslash, `matchesGlob` puts a private-use character in place of the
+backslash, in the pattern and in the value, before it calls picomatch. The
+character is one the pattern does not hold. A pattern that holds nearly all
+6,400 of them cannot be compared: its approve rule never matches, and its
+reject or propagate rule matches whenever the interrupt has the field.
+
+A rule the prompt saved needs no change. A rule written by hand with one
+escape too many may have worked by accident, and no longer does. As glob
+text, `\\-rf` used to match `-rf`, `rm \\-rf*` used to match `rm -rf x`, and
+`a\\.b` used to match `a.b`. A reject rule like that now lets the value
+through. Write `rm -rf*`, with no backslash.
+
+Inside braces picomatch reads `..` as a range, as in `{a..z}`. A rule
+written as `{v1..v2,v1..v2/**}` matches `/` and `q`, and not the folder
+`v1..v2`. `folderAndBelow` writes the dots of a saved folder as `[.][.]`,
+because a backslash before each dot does not stop the range. The run's own
+folders (`.`, `<home>`, `<agent-home>`, `<agency>`) get the same when they
+stand inside braces. Write them the same way in a rule by hand.
+
+A rule for a folder does not cover a path that climbs out of it. `**`
+matches no `..` part, so `notes/../../etc` asks. A folder that is itself
+`..`, or has a `..` part, is pinned as that text and is not resolved.
+
 A question's field can hold a glob. `cat config/*.json` through safeBash
 asks `std::read { dir: ".../config", filename: "*.json" }`, and bash, not
 the read, expands the glob. So a reject or propagate rule matches a scalar
@@ -1419,7 +1447,7 @@ in `lib/runtime/interruptPromptOptions.ts`:
   reject" (`rr`) save `{ "match": { "from.address": "…" } }` and not a
   rule with no `match`. So an "always" answer covers that agent's address
   and nothing else: not the program's own code, and not another agent.
-  The set-wide answer and the folder and command steps build on the same
+  "Always approve when" (`ap`) and the command step build on the same
   match.
 - For an interrupt a child process relayed there is no address to name,
   so only "approve once" and "reject once" are offered, and
@@ -1427,9 +1455,49 @@ in `lib/runtime/interruptPromptOptions.ts`:
 - `recordRule(policy, effect, action)` takes no interrupt. Its rule has no
   `match`, so it is for the program's own code.
 
-A session with a `source` does not adopt the other agent's `@always`
-scope, so an effect this program has not registered offers no "always
-approve when".
+**The fields come from the agent.** Its interrupt carries the scope its own
+effect declares, as `alwaysScope`, while the call runs and after it pauses.
+`scopedFieldsFor` reads that and never this program's registry, because an
+effect here with the same name may pin other fields. A `fields:` override
+is not used either, except that an empty list still turns `ap` off. Say an
+agent declares `@always(bookId)` on `wodehouse::readChapter`. A person who
+picks `ap` saves this rule:
+
+```json
+{ "match": { "bookId": "B", "from.address": "http://127.0.0.1:8700" }, "action": "approve" }
+```
+
+The agent wrote the fields and the values, so `ap` is offered only when
+both can be used exactly as sent. A field that cannot be used is never left
+out of the rule, because a rule with fewer fields covers more.
+
+- `scopeSentByAgent` (`lib/runtime/alwaysScope.ts`) refuses a scope that is
+  missing or malformed, names more than 32 fields, or names one twice. It
+  refuses `origin`, `message` and `__proto__`, which a rule does not read
+  from the data. Every other name must be a bare identifier, as in an
+  `@always` tag. A person is shown the name, and `bookId = B, chapterId`
+  would read as two fields.
+- It also refuses more than one `@alwaysPrefix` field. The command step
+  shows one list, and the pick would cut the others too, unseen.
+- `pinsWhatWasSent` refuses a value that is an object, and text a rule reads
+  as a folder on this machine (`.`, `./x`, `<home>/x`). A rule saved for an
+  agent's folder `.` would match every absolute path.
+
+**An agent's path is a folder on its own machine.** So its interrupt gets
+no folder step, and no set-wide `as` answer: the sets hold this program's
+effects. An `@alwaysUnder` rule covers the folder in the interrupt and
+everything below it. One local check stays on. When the path is this
+machine's home folder, the agent home, a folder holding either, or a root,
+the rule covers that folder alone (`tooBroad`). That can only narrow the
+rule, and an agent often runs on the same machine, where `~/.ssh` is below
+that folder.
+
+**An effect named `*` gets the two once answers only** (`canSaveRuleFor`).
+The rules under `"*"` are for every effect, so a rule saved from one
+would approve everything the agent does.
+
+An agent built before `alwaysScope` was on a paused interrupt sends none
+when it pauses. Its interrupt then offers `aa` and `rr`, and no `ap`.
 
 Where the rule goes among the rules already there
 (`lib/runtime/policyUpdate.ts`): the catch-all that would hide a rule for

@@ -884,7 +884,9 @@ function interruptInfoFrom(
 ): InterruptInfo {
   const { effect, message, data, origin, expectsValue, unanswered } = sent;
   const from = sourceOfChildInterrupt(session.source, sent.from);
-  return { effect, message, data, origin, expectsValue, unanswered, ...(from && { from }) };
+  const own = { effect, message, data, origin, expectsValue, unanswered };
+  // A child process's own scope is adopted into the registry instead.
+  return from === undefined ? own : { ...own, from, alwaysScope: sent.alwaysScope };
 }
 
 /** Run this run's handler chain for an interrupt its child sent, and send
@@ -896,13 +898,14 @@ export async function handleChildInterrupt(session: ChildSession, msg: any): Pro
     // process may never have imported that module. Adoption fills a gap
     // only: a scope this process already holds wins, and a malformed one
     // is ignored, so an untrusted child cannot widen a rule. The registry
-    // is one for the whole process, so only a child process fills it:
-    // another agent must not choose the fields a rule pins for an effect
-    // this program, or a third agent, also raises.
-    if (session.source === undefined) {
+    // is one for the whole process, so only a child process's own raise
+    // fills it: another agent, called from here or from the child, must
+    // not choose the fields a rule pins for an effect this program, or a
+    // third agent, also raises. That scope stays on the interrupt.
+    const interruptObj = interruptInfoFrom(session, msg.interrupt);
+    if (interruptObj.from === undefined) {
       adoptAlwaysScope(effect, msg.interrupt.alwaysScope);
     }
-    const interruptObj = interruptInfoFrom(session, msg.interrupt);
     // Report this process's chain OUTCOME; the child merges and decides.
     // The child's interruptId is relayed into the chain walk so this
     // process's statelog events correlate with the originating interrupt.

@@ -255,10 +255,7 @@ export const varNameChar: Parser<string> = oneOf(
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_",
 );
 
-/** The identifier grammar as a regex: the leading `letter | "_"` of
- *  variableNameParser, then varNameChar. Single source — the generator and
- *  the template filler import this rather than restating it. */
-export const LEGAL_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export { LEGAL_IDENTIFIER } from "@/utils/identifier.js";
 
 /** The language's keywords: the names an identifier hole may not be filled
  *  with — `fill(t, { name: "if" })` must be rejected here, not explode at

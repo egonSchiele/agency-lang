@@ -17,6 +17,7 @@ import { describeScope, folderChoices, getsFolderStep } from "./alwaysChoices.js
 import { EXACT_PREFIX, prefixChoices, prefixPattern } from "./alwaysChoices.js";
 import { SHARED_APPROVAL_SETS, sharedApprovalSet } from "./alwaysChoices.js";
 import type { FolderChoice } from "./alwaysChoices.js";
+import { scopeSentByAgent } from "./alwaysScope.js";
 import type { ScopedField } from "./alwaysScope.js";
 import type { EffectSetInfo } from "./effectSets.js";
 import { PROMPT_OPTION_ROWS, rowForDecision } from "./interruptPromptTable.js";
@@ -25,7 +26,8 @@ import type { Intr } from "./interruptPrompts.js";
 import { approve, reject } from "./interruptResponse.js";
 import type { InterruptResponse } from "./interruptResponse.js";
 import { canSaveRuleFor } from "./interruptSource.js";
-import { checkPolicy, escapeGlob, MAX_PATTERN_LENGTH, rulesFor, tooBroad } from "./policy.js";
+import { checkPolicy, escapeGlob, folderAndBelow, isScalar, MAX_PATTERN_LENGTH } from "./policy.js";
+import { namesLocalFolder, rulesFor, tooBroad } from "./policy.js";
 import type { MatchPattern, Policy, PolicyDirs, PolicyRule } from "./policy.js";
 import { insertApproveRule, insertRejectRule } from "./policyUpdate.js";
 import { failure, success } from "./result.js";
@@ -135,14 +137,30 @@ function oneLine(text: string): string {
   return stripControlChars(text).replace(/\n/g, "⏎").replace(/\t/g, "→");
 }
 
-/** The fields a rule for `effect` pins. The one resolution rule: an
- *  explicit override wins (an empty list turns the option off), and
- *  otherwise it is the scope the effect declares. Own keys only: `effect`
- *  is a string a program controls, and `constructor` must not resolve from
- *  the prototype. */
-export function scopedFieldsFor(effect: string, context: PromptContext): ScopedField[] {
-  if (Object.hasOwn(context.overrides, effect)) {
-    return context.overrides[effect];
+/** Whether another agent raised `intr`, and not this program's own code. */
+function isFromAgent(intr: Intr): boolean {
+  return (intr.from ?? null) !== null;
+}
+
+/** The fields a rule for `intr` pins.
+ *
+ *  For this program's own interrupt, an explicit override wins (an empty
+ *  list turns the option off), and otherwise it is the scope the effect
+ *  declares. Own keys only: `effect` is a string a program controls, and
+ *  `constructor` must not resolve from the prototype.
+ *
+ *  For another agent's, it is the scope that came with the interrupt. This
+ *  program's effect of the same name may pin other fields, so neither its
+ *  declaration nor an override of it is used. An empty override still turns
+ *  the option off. */
+export function scopedFieldsFor(intr: Intr, context: PromptContext): ScopedField[] {
+  const { effect } = intr;
+  const override = Object.hasOwn(context.overrides, effect) ? context.overrides[effect] : null;
+  if (isFromAgent(intr)) {
+    return override?.length === 0 ? [] : scopeSentByAgent(intr.alwaysScope);
+  }
+  if (override !== null) {
+    return override;
   }
   return Object.hasOwn(context.registered, effect) ? context.registered[effect] : [];
 }
@@ -166,9 +184,9 @@ export function buildScopedMatch(
 ): Record<string, MatchPattern> {
   const data: Record<string, unknown> = intr.data ?? {};
   const match: Record<string, MatchPattern> = {};
-  for (const spec of scopedFieldsFor(intr.effect, context)) {
+  for (const spec of scopedFieldsFor(intr, context)) {
     const pattern = fieldPattern(spec, data[spec.field], prefix, context.dirs);
-    if (pattern === null) {
+    if (pattern === null || (isFromAgent(intr) && !pinsWhatWasSent(data[spec.field], pattern))) {
       return {};
     }
     match[spec.field] = pattern;
@@ -180,13 +198,21 @@ export function buildScopedMatch(
   return { ...match, ...source };
 }
 
+/** Whether `pattern` pins the value another agent sent and nothing else.
+ *  The agent chose the field and the value, so the value may be an object,
+ *  which no rule matches, or text that a rule reads as a folder on this
+ *  machine. */
+function pinsWhatWasSent(value: unknown, pattern: MatchPattern): boolean {
+  return typeof pattern !== "string" || (isScalar(value) && !namesLocalFolder(pattern));
+}
+
 /** The part of a saved rule's `match` that says whose interrupts the rule
  *  is for. `{}` for the program's own interrupt: a rule with no `from.`
  *  key is for the program's own code. The other agent's address for one
  *  from another agent, so the rule covers neither the program's own code
  *  nor any other agent. Null when no rule can be saved: the interrupt was
- *  relayed by a child process, so there is no address to name, or the
- *  address is longer than a pattern may be. Every rule built from an
+ *  relayed by a child process, so there is no address to name, the agent
+ *  named its effect `*`, or the address is longer than a pattern may be. Every rule built from an
  *  interrupt takes this, so none is saved for another agent's interrupt
  *  without the key. */
 function sourceMatch(intr: Intr): Record<string, string> | null {
@@ -194,7 +220,7 @@ function sourceMatch(intr: Intr): Record<string, string> | null {
   if (from === null) {
     return {};
   }
-  if (typeof from.address !== "string") {
+  if (typeof from.address !== "string" || !canSaveRuleFor(intr)) {
     return null;
   }
   const pattern = escapeGlob(from.address);
@@ -238,12 +264,13 @@ function fieldPattern(
     return null;
   }
   const text = `${value as string}`;
-  const literal = escapeGlob(text);
   // A folder a rule never covers (the home folder, the agent home, a
   // folder holding either, a root) is pinned alone: `{~,~/**}` would reach
-  // `~/.ssh`, since every rule now reaches dot folders.
+  // `~/.ssh`, since every rule now reaches dot folders. Another agent's
+  // path is held to this too, though it names a folder on that agent's
+  // machine: the two are often one machine, and the test only narrows.
   const wide = path.isAbsolute(text) && tooBroad(text, dirs);
-  const pattern = spec.matchSubpaths && !wide ? `{${literal},${literal}/**}` : literal;
+  const pattern = spec.matchSubpaths && !wide ? folderAndBelow(text) : escapeGlob(text);
   return fitsInRule(pattern) ? pattern : null;
 }
 
@@ -268,18 +295,19 @@ function describeScopedMatch(intr: Intr, context: PromptContext): string {
   if (Object.keys(buildScopedMatch(intr, context)).length === 0) {
     return "";
   }
-  return oneLine(describeScope(scopedFieldsFor(intr.effect, context), intr.data)) + fromWhere(intr);
+  return oneLine(describeScope(scopedFieldsFor(intr, context), intr.data)) + fromWhere(intr);
 }
 
 /** The one field whose rule can cover a wider folder, or "" when no rule
  *  for this interrupt can: the effect does not get the folder step
- *  (`getsFolderStep`), or its scope does not have exactly one subpath
- *  field. */
+ *  (`getsFolderStep`), its scope does not have exactly one subpath field,
+ *  or another agent raised it. Its path is a folder on that agent's
+ *  machine, and the step lists folders by where they are on this one. */
 export function folderField(intr: Intr, context: PromptContext): string {
-  if (!getsFolderStep(intr.effect, context.sets)) {
+  if (isFromAgent(intr) || !getsFolderStep(intr.effect, context.sets)) {
     return "";
   }
-  const subpaths = scopedFieldsFor(intr.effect, context).filter((spec) => spec.matchSubpaths);
+  const subpaths = scopedFieldsFor(intr, context).filter((spec) => spec.matchSubpaths);
   return subpaths.length === 1 ? subpaths[0].field : "";
 }
 
@@ -296,11 +324,16 @@ export function folderOptions(intr: Intr, context: PromptContext): FolderChoice[
   return folderChoices(`${value as string}`, context.dirs);
 }
 
-/** The set a set-wide option would cover. It is not offered when an
- *  override makes one member's scope differ, or when widening applies but
- *  there is no folder to offer: the rule would then cover, for every
- *  member, one of the folders a rule never covers. */
+/** The set a set-wide option would cover. It is not offered for another
+ *  agent's interrupt: the sets hold this program's effects, and the agent's
+ *  may share only the name. Nor is it offered when an override makes one
+ *  member's scope differ, or when widening applies but there is no folder
+ *  to offer: the rule would then cover, for every member, one of the
+ *  folders a rule never covers. */
 export function sharedSetFor(intr: Intr, context: PromptContext): SharedSet {
+  if (isFromAgent(intr)) {
+    return NO_SHARED_SET;
+  }
   const set = sharedApprovalSet(intr.effect, context.registered, context.overrides, context.sets);
   if (set === null) {
     return NO_SHARED_SET;
@@ -322,8 +355,8 @@ function isOffered(row: PromptOptionRow, intr: Intr, offer: Offer): boolean {
   if (intr.expectsValue === true) {
     return false;
   }
-  // An interrupt a child process relayed from an agent it called names no
-  // address a rule could be saved for.
+  // One a child process relayed from an agent it called, or whose effect
+  // an agent named `*`.
   if (!canSaveRuleFor(intr)) {
     return false;
   }
@@ -349,7 +382,7 @@ function folderScopes(folders: FolderChoice[]): PromptScope[] {
  *  scope has no `@alwaysPrefix` field or its value is not a list of
  *  strings. */
 function prefixList(intr: Intr, context: PromptContext): string[] | null {
-  const spec = scopedFieldsFor(intr.effect, context).find((one) => one.matchPrefix === true);
+  const spec = scopedFieldsFor(intr, context).find((one) => one.matchPrefix === true);
   const value: unknown = spec === undefined ? null : intr.data?.[spec.field];
   const isList = Array.isArray(value) && value.every((item) => typeof item === "string");
   return isList ? (value as string[]) : null;
@@ -368,7 +401,7 @@ export function itemChoices(intr: Intr, context: PromptContext): PromptScope[] {
   if (items === null) {
     return [];
   }
-  const lead = scopedFieldsFor(intr.effect, context)
+  const lead = scopedFieldsFor(intr, context)
     .filter((spec) => !spec.matchSubpaths && spec.matchPrefix !== true)
     .map((spec) => String(intr.data?.[spec.field]));
   return prefixChoices(items.length).map((choice) => {

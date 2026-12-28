@@ -31,7 +31,9 @@ Use `cliPolicyHandler` for a terminal prompt that remembers "always"
 answers in a JSON policy file. Use the rule-building functions below when
 your application provides its own approval UI.
 
-For a file read, the prompt offers two broader answers. "Always approve
+For a file read by your own program, the prompt offers two broader
+answers. A connected agent's file read gets neither, because its folders
+are on the agent's machine. "Always approve
 all reads in" (`as`) saves one rule under every effect in the `FileRead`
 set, so approving a read in a folder also approves listing and searching
 it. When there is more than one folder to choose from, both `as` and
@@ -56,7 +58,7 @@ Key of an interrupt's `data` object (e.g. `"dir"`, `"command"`).
 export type InterruptDataKey = string
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L101))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L103))
 
 ### InterruptDataVal
 
@@ -81,7 +83,7 @@ Glob pattern used to match an interrupt-data value. Patterns are
 export type InterruptDataVal = string | string[]
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L112))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L114))
 
 ### InterruptEffect
 
@@ -96,7 +98,7 @@ Identifier for an interrupt's effect (e.g. `"std::read"`,
 export type InterruptEffect = string
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L118))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L120))
 
 ### PolicyRule
 
@@ -167,7 +169,7 @@ export type PolicyRule = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L150))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L152))
 
 ### Policy
 
@@ -186,7 +188,7 @@ handler rejects the interrupt.
 export type Policy = Record<InterruptEffect, PolicyRule[]>
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L162))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L164))
 
 ### Decision
 
@@ -213,7 +215,7 @@ export type Decision =
   | "reject-always"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L203))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L205))
 
 ### ScopedField
 
@@ -252,7 +254,7 @@ export type ScopedField = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L225))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L227))
 
 ### ScopedRuleFields
 
@@ -264,6 +266,9 @@ Per-effect override consumed by `buildScopedMatch` and the
  off for that effect, so the user falls back to (a) / (r) / (aa) / (rr).
  An override also counts for the set-wide (as) answer: it is offered only
  when every effect in the set resolves to the same scope.
+ An interrupt another agent raised carries the fields that agent declares,
+ and those are used in place of an override. An empty list still turns the
+ (ap) option off.
 
  Example:
  ```ts
@@ -286,6 +291,9 @@ Per-effect override consumed by `buildScopedMatch` and the
  off for that effect, so the user falls back to (a) / (r) / (aa) / (rr).
  An override also counts for the set-wide (as) answer: it is offered only
  when every effect in the set resolves to the same scope.
+ An interrupt another agent raised carries the fields that agent declares,
+ and those are used in place of an override. An empty list still turns the
+ (ap) option off.
 
  Example:
  ```ts
@@ -301,7 +309,7 @@ Per-effect override consumed by `buildScopedMatch` and the
 export type ScopedRuleFields = Record<InterruptEffect, ScopedField[]>
 ````
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L252))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L257))
 
 ### ParsePolicyFailureStatus
 
@@ -313,7 +321,7 @@ export type ParsePolicyFailureStatus =
   | "policy-not-valid"
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L448))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L454))
 
 ### ParsePolicyFailure
 
@@ -323,7 +331,7 @@ export type ParsePolicyFailure = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L454))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L460))
 
 ## Constants
 
@@ -336,7 +344,7 @@ The minimal built-in policy used by `agency run --policy minimal`.
 export static const minimalAutoApprovePolicy = _minimalAutoApprovePolicy
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L165))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L167))
 
 ### recommendedAutoApprovePolicy
 
@@ -347,7 +355,7 @@ The recommended policy, with scoped file reads and service reads.
 export static const recommendedAutoApprovePolicy = _recommendedAutoApprovePolicy
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L167))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L169))
 
 ### approveAllPolicy
 
@@ -358,7 +366,7 @@ Approve every effect; value-seeking interrupts still need an answer in the CLI h
 export static const approveAllPolicy = _approveAllPolicy
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L169))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L171))
 
 ### BUILTIN_POLICIES
 
@@ -369,7 +377,7 @@ Built-in policy names and their descriptions, shared with the CLI.
 export static const BUILTIN_POLICIES = _BUILTIN_POLICIES
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L171))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L173))
 
 ## Functions
 
@@ -387,7 +395,7 @@ Return the recommended policy with file and Git writes scoped to a directory.
 |---|---|---|
 | baseDir | `string` |  |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L173))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L175))
 
 ### builtinPolicy
 
@@ -406,7 +414,7 @@ Resolve a built-in policy name, or return null for an unknown name.
 
 **Returns:** `Policy | null`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L180))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L182))
 
 ### builtinPolicyNames
 
@@ -418,7 +426,7 @@ List the policy names accepted by builtinPolicy and the CLI.
 
 **Returns:** `string[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L189))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L191))
 
 ### checkPolicy
 
@@ -449,7 +457,7 @@ Use `cliPolicyHandler` when you also want terminal prompts and saved rules.
 | policy | `Record<string, any>` |  |
 | interrupt | `Record<string, any>` |  |
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L321))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L326))
 
 ### validatePolicy
 
@@ -470,7 +478,7 @@ Check user-supplied or hand-edited policy data before using it.
 
 **Returns:** `Result<void>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L336))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L341))
 
 ### alwaysScopeFor
 
@@ -489,7 +497,7 @@ List the fields declared by an effect's @always and @alwaysUnder tags.
 
 **Returns:** `ScopedField[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L343))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L348))
 
 ### defaultScopedFields
 
@@ -501,7 +509,7 @@ Return the declared approval scopes for all effects, keyed by effect name.
 
 **Returns:** [ScopedRuleFields](#scopedrulefields)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L351))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L356))
 
 ### buildScopedMatch
 
@@ -523,7 +531,8 @@ const match = buildScopedMatch(intr)
 
 Directory fields can match the selected directory and its subpaths; other
 fields match their escaped literal values. Overrides in `fields` replace
-declared scopes.
+declared scopes. For an interrupt another agent raised, the fields are the
+ones that agent sent with it.
 
 An absent scope or missing scoped value returns `{}`. Check for an empty
 result before making a rule: an empty `match` applies to every interrupt
@@ -534,11 +543,11 @@ of the effect. `recordScopedRule` performs that check for you.
 | Name | Type | Default | Description |
 |---|---|---|---|
 | intr | `Record<string, any>` |  |  |
-| fields | [ScopedRuleFields](#scopedrulefields) | {} | Per-effect scope overrides, with unlisted effects using their declared scopes. |
+| fields | [ScopedRuleFields](#scopedrulefields) | {} | Per-effect scope overrides, with unlisted effects using their declared scopes. For another agent's interrupt, only an empty list has an effect. |
 
 **Returns:** `Record<InterruptDataKey, InterruptDataVal>`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L373))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L379))
 
 ### recordRule
 
@@ -574,7 +583,7 @@ matches an interrupt another agent raised.
 
 **Returns:** [Policy](#policy)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L399))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L405))
 
 ### recordScopedRule
 
@@ -606,11 +615,11 @@ a child process relayed.
 |---|---|---|---|
 | policy | [Policy](#policy) |  |  |
 | intr | `Record<string, any>` |  |  |
-| fields | [ScopedRuleFields](#scopedrulefields) | {} | Per-effect scope overrides, with unlisted effects using their declared scopes. |
+| fields | [ScopedRuleFields](#scopedrulefields) | {} | Per-effect scope overrides, with unlisted effects using their declared scopes. For another agent's interrupt, only an empty list has an effect. |
 
 **Returns:** [Policy](#policy)
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L422))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L428))
 
 ### parsePolicyFile
 
@@ -636,7 +645,7 @@ Its inner read uses `with approve`; an outer handler can still reject it.
 
 **Needs:** `fileRead`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L463))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L469))
 
 ### setPolicy
 
@@ -665,7 +674,7 @@ Later saves of "always" answers still go to the file passed to
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L512))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L518))
 
 ### missingPolicyRules
 
@@ -691,7 +700,7 @@ Pass accepted additions to `addPolicyRules`.
 
 **Needs:** `fileRead`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L702))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L708))
 
 ### addPolicyRules
 
@@ -714,7 +723,7 @@ fails, the active policy stays unchanged.
 
 **Needs:** `fileRead`, `fileWrite`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L717))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L723))
 
 ### flushPolicy
 
@@ -733,7 +742,7 @@ If a handler refuses the save, the answers stay pending and a warning prints.
 
 **Needs:** `fileRead`, `fileWrite`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L742))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L748))
 
 ### cliPolicyHandler
 
@@ -774,17 +783,19 @@ must already exist.
 
 "Always approve when" uses scopes from effect declarations unless `fields`
 overrides them. An empty override disables that choice for the effect.
+For an interrupt another agent raised, it uses the scope that agent sent,
+and an override that names fields is not used.
 
 **Parameters:**
 
 | Name | Type | Default | Description |
 |---|---|---|---|
 | file | `string` |  | Policy file path whose parent directory already exists. |
-| fields | [ScopedRuleFields](#scopedrulefields) | {} | Per-effect scope overrides, with [] disabling scoped approval for an effect. |
+| fields | [ScopedRuleFields](#scopedrulefields) | {} | Per-effect scope overrides, with [] disabling scoped approval for an effect. For another agent's interrupt, only [] has an effect. |
 | policy | `Policy \| null` | null | Initial rules to use instead of reading the file, or null to load it. |
 | interactive | `boolean` | true | Prompt for unresolved interrupts when true, or reject them when false. |
 | answersOnly | `boolean` | false | Save only the rules "always" answers add to the file, never the rest of policy, for a policy layered from more than the file |
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L1770))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/policy.agency#L1778))

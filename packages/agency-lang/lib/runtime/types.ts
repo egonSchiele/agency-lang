@@ -3,6 +3,7 @@ import { RuntimeContext, ThreadStore } from "./index.js";
 import { ThreadStoreJSON } from "./state/threadStore.js";
 import type { RunUsage } from "./invocationUsage.js";
 import type { Run } from "./asyncContext.js";
+import type { ScopedField } from "./alwaysScope.js";
 import type { InterruptSource } from "./interrupts.js";
 import type { StateStack } from "./state/stateStack.js";
 
@@ -58,6 +59,9 @@ export type HandlerFn = (interrupt: {
   // Set when the raise does not wait for a person. See
   // InterruptInfo.unanswered.
   unanswered?: string;
+  // The "always" fields another agent sent for its effect. See
+  // InterruptInfo.alwaysScope.
+  alwaysScope?: ScopedField[];
   // Where the interrupt came from, when another agent raised it and not
   // the program's own code. A handler reads it to tell the two apart: one
   // that approves by effect or by a field of the data approves what the

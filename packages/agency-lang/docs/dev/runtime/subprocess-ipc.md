@@ -456,7 +456,7 @@ An interrupt can carry `from`, an `InterruptSource`: the address, groups and con
 
 `surfacedFromChildProcess` does the same for the interrupts a paused child process hands back.
 
-A session with a source does not adopt an effect's always-scope. The registry in `alwaysScope.ts` is one for the whole process, and another agent must not choose the fields a rule pins for an effect this program also raises.
+A session with a source does not adopt an effect's always-scope. The registry in `alwaysScope.ts` is one for the whole process, and another agent must not choose the fields a rule pins for an effect this program also raises. The same goes for an agent's interrupt that a child process relays. The scope stays on the interrupt instead, as `alwaysScope`, and the prompt reads it from there.
 
 ## The `std::run` interrupt gate
 

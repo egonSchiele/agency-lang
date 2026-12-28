@@ -63,6 +63,9 @@ export type SerializedInterrupt = {
   origin: string;
   /** True when whoever approves is expected to give a value. */
   expectsValue?: boolean;
+  /** The fields an "always approve when" rule pins for this effect. See
+   *  `Interrupt.alwaysScope`. */
+  alwaysScope?: ScopedField[];
   /** Where it came from, when a child of the sending run raised it. */
   from?: InterruptSource;
 };

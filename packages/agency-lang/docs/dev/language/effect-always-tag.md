@@ -49,7 +49,9 @@ names. The tag parser rejects function calls, which is why there is no
    at module JS-load, next to `__registerStaticInit`. An untagged
    declaration still erases to nothing.
 5. The runtime registry (`lib/runtime/alwaysScope.ts`) holds the result.
-   It is process-wide, derived from code, and never checkpointed.
+   It is process-wide, derived from code, and never checkpointed. An
+   interrupt that pauses carries a copy of its own effect's scope
+   (`Interrupt.alwaysScope`), for a program connected to this one.
 6. `std::policy` reads it: `alwaysScopeFor(effect)`,
    `defaultScopedFields()`, and inside `buildScopedMatch`,
    `recordScopedRule`, and the approval prompt. A caller's `fields:`
@@ -76,6 +78,16 @@ names. The tag parser rejects function calls, which is why there is no
   untrusted, so adoption fills a gap only: a scope the parent already holds
   wins, a malformed value is ignored, and nothing throws. A field with both
   `matchSubpaths` and `matchPrefix` set counts as malformed.
+- Another agent's scope is never adopted, whether the agent was called from
+  here or by a child process that relays its interrupt. It stays on the
+  interrupt, on the live request and on the one that pauses. The prompt
+  reads it from there (`scopedFieldsFor`), and this program's declaration
+  of the same effect name is not used. `scopeSentByAgent`
+  (`lib/runtime/alwaysScope.ts`) checks it at each use and returns all of
+  it or none of it. See '"Always" for another agent' in
+  `docs/dev/agents/approval-policies.md`.
+- An agent in the middle sends on the scope it was sent (`alwaysScopeOf` in
+  `lib/runtime/interrupts.ts`), and never its own for the same name.
 - A scope can only ever narrow a rule. `buildScopedMatch` returns `{}` when
   any scoped field is missing from the interrupt data, when a prefix field
   is not a list of strings or the choice picked is not one of its choices,

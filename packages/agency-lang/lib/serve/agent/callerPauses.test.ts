@@ -160,8 +160,9 @@ describe("a paused run its caller answers", () => {
       name: "Hawk",
       via: ["Finch"],
     };
+    const alwaysScope = [{ field: "what", matchSubpaths: false }];
     const sent = withoutCheckpoints([
-      { ...interrupt("a", { what: "x" }), from, expectsValue: true },
+      { ...interrupt("a", { what: "x" }), from, alwaysScope, expectsValue: true },
     ]);
     expect(sent).toEqual([
       {
@@ -173,6 +174,7 @@ describe("a paused run its caller answers", () => {
         data: { what: "x" },
         origin: "",
         expectsValue: true,
+        alwaysScope,
         // The names are kept, so an agent two hops away is still shown.
         from: { name: "Hawk", via: ["Finch"] },
       },

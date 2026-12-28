@@ -6,7 +6,7 @@
 // agent's events, the agent's spend counts against the caller's budget,
 // and an interrupt nobody settles surfaces to the caller and resumes later.
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -14,11 +14,13 @@ import {
   __invokeNodeForServe,
   approve,
   hasInterrupts,
+  readsAtThePrompt,
   reject,
   respondToInterrupts,
 } from "./agent.js";
 import { charges } from "./spend.js";
 import { memoryHost } from "../../../dist/lib/host/memoryHost.js";
+import { promptContext, promptOptions, resolvePromptOption } from "../../../dist/lib/runtime/index.js";
 import { isServedRunOf } from "../../../dist/lib/runtime/connections/messages.js";
 import { startListener } from "../../../dist/lib/serve/agent/agentServer.js";
 import { fileConnectionStore } from "../../../dist/lib/serve/agent/connectionStore.js";
@@ -264,6 +266,57 @@ results.underEachPolicy = {
     ),
   ),
 };
+
+// A person answers a paused read with "always approve when". The interrupt
+// is a copy read back from JSON, as an app that was restarted has it. The
+// agent declares which field to pin. This test runs both programs in one
+// process, so the caller's own registry is given another field for the
+// effect: the rule must not use it.
+const basePolicy = policyFor({ action: "propagate" });
+const read = (book, chapter, policy) => run("readUnderPolicy", { book, chapter }, { policy });
+const pausedRead = JSON.parse(JSON.stringify(await read("B", "one", basePolicy)));
+const otherField = { "app::readChapter": [{ field: "chapter", matchSubpaths: false }] };
+const context = { ...promptContext(), registered: otherField };
+const picked = resolvePromptOption({
+  intr: pausedRead[0],
+  key: "ap",
+  policy: basePolicy,
+  context,
+}).value;
+const shownRule = (rule) => ({
+  ...rule,
+  match: { ...rule.match, "from.address": text(rule.match["from.address"]) },
+});
+results.alwaysApproveWhen = {
+  offered: promptOptions(pausedRead[0], context).map((option) => [
+    option.key,
+    text(option.detail ?? ""),
+  ]),
+  saved: picked.policy["app::readChapter"].map(shownRule),
+  answer: pausedOn((await respondToInterrupts(pausedRead, [picked.response])).data),
+  anotherChapter: pausedOn(await read("B", "two", picked.policy)),
+  anotherBook: pausedOn(await read("C", "one", picked.policy)),
+};
+
+// The same answer at the terminal prompt of `cliPolicyHandler`, which is
+// asked while the call runs. One answer is typed, for two reads.
+const promptFolder = mkdtempSync(path.join(os.tmpdir(), "connection-parent-"));
+const promptFile = path.join(promptFolder, "policy.json");
+const typed = ["ap"];
+const atThePrompt = await readsAtThePrompt(address, promptFile, basePolicy, {
+  inputOverride: async () => {
+    const next = typed.shift();
+    if (next === undefined) {
+      throw new Error("the prompt asked a second time");
+    }
+    return next;
+  },
+});
+results.alwaysApproveWhenAtThePrompt = {
+  answers: pausedOn(atThePrompt.data),
+  saved: JSON.parse(readFileSync(promptFile, "utf8"))["app::readChapter"].map(shownRule),
+};
+rmSync(promptFolder, { recursive: true, force: true });
 
 // A chat turn pauses and resumes as a tool does.
 const chatPaused = await run("chatPauses");

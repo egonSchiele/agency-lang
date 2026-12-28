@@ -6,6 +6,7 @@ import {
   decisionForOfferedKey,
   folderOptions,
   picksWithoutAsking,
+  policyAfterDecision,
   promptOptions,
   resolvePromptOption,
   stripControlChars,
@@ -576,7 +577,13 @@ describe("an always answer for another agent's interrupt", () => {
     via: [],
   };
   const relayed: InterruptSource = { ...hawk, address: null, connection: null, groups: [] };
-  const from = (intr: Intr, source: InterruptSource = hawk): Intr => ({ ...intr, from: source });
+  // The agent sends its own fields for its effect. Here they are the ones
+  // this program declares for the effect of the same name.
+  const from = (intr: Intr, source: InterruptSource = hawk): Intr => ({
+    ...intr,
+    from: source,
+    alwaysScope: context.registered[intr.effect],
+  });
   const decides = (policy: Policy, intr: Intr) => checkPolicy(policy, intr, context.dirs).type;
 
   it("pins the agent's address in a scoped match", () => {
@@ -648,32 +655,27 @@ describe("an always answer for another agent's interrupt", () => {
     expect(rejected["std::env"]).toHaveLength(2);
   });
 
-  it("the set-wide answer saves the address under every effect of the set", () => {
-    const { policy } = resolved({
-      intr: from(readInProject),
-      key: "as",
-      picks: { folder: `${PROJECT}/src` },
-    });
-    const rules = Object.values(policy).flat();
-    expect(rules.length).toBeGreaterThan(1);
-    expect(rules.every((rule) => rule.match?.["from.address"] === ADDRESS)).toBe(true);
-    expect(decides(policy, readInProject)).toBe("propagate");
-    expect(decides(policy, from(readInProject))).toBe("approve");
-  });
-
-  it("a wider folder picked at the folder step keeps the address", () => {
-    const { policy } = resolved({
-      intr: from(readInProject),
-      key: "ap",
-      picks: { folder: PROJECT },
-    });
+  it("offers no set-wide answer and no folder step: the path is on the agent's machine", () => {
+    const options = promptOptions(from(readInProject), context);
+    expect(options.map((one) => one.key)).toEqual(["a", "aa", "ap", "r", "rr"]);
+    expect(options.flatMap((one) => one.steps)).toEqual([]);
+    const { policy } = resolved({ intr: from(readInProject), key: "ap" });
+    const folder = `${PROJECT}/src`;
     expect(policy).toEqual({
       "std::read": [
         {
-          match: { dir: `{${PROJECT},${PROJECT}/**}`, "from.address": ADDRESS },
+          match: { dir: `{${folder},${folder}/**}`, "from.address": ADDRESS },
           action: "approve",
         },
       ],
+    });
+  });
+
+  it("leaves the subfolders out for a path that is this machine's home folder", () => {
+    const home = from(interrupt("std::read", { dir: "/Users/me", filename: "a.ts" }));
+    expect(buildScopedMatch(home, context)).toEqual({
+      dir: "/Users/me",
+      "from.address": ADDRESS,
     });
   });
 
@@ -696,5 +698,139 @@ describe("an always answer for another agent's interrupt", () => {
       "not one of the options",
     );
     expect(resolved({ intr: from(envRead, relayed), key: "a" }).policy).toEqual({});
+  });
+});
+
+describe("the fields another agent sends with its interrupt", () => {
+  const ADDRESS = "http://127.0.0.1:8700";
+  const hawk: InterruptSource = {
+    address: ADDRESS,
+    groups: [],
+    connection: "conn-1",
+    name: "Hawk",
+    via: [],
+  };
+  const sent = (
+    data: Record<string, unknown>,
+    alwaysScope: unknown,
+    effect = "app::open",
+  ): Intr => ({
+    ...interrupt(effect, data),
+    from: hawk,
+    alwaysScope: alwaysScope as ScopedField[],
+  });
+  const decides = (policy: Policy, intr: Intr) => checkPolicy(policy, intr, context.dirs).type;
+
+  it("are pinned for an effect this program does not know, under all three tags", () => {
+    const scope = [exact("tool"), prefix("words"), under("folder")];
+    const open = (words: string[], folder: string) => sent({ tool: "git", words, folder }, scope);
+    const asked = open(["log", "-1"], "/srv/repo");
+    const option = promptOptions(asked, context).find((one) => one.key === "ap");
+    expect(option?.steps.map((step) => step.id)).toEqual(["items"]);
+    const { policy } = resolved({ intr: asked, key: "ap", picks: { items: "1" } });
+    expect(policy).toEqual({
+      "app::open": [
+        {
+          match: {
+            tool: "git",
+            words: ["log", "**"],
+            folder: "{/srv/repo,/srv/repo/**}",
+            "from.address": ADDRESS,
+          },
+          action: "approve",
+        },
+      ],
+    });
+    expect(decides(policy, open(["log"], "/srv/repo/docs"))).toBe("approve");
+    expect(decides(policy, open(["push"], "/srv/repo"))).toBe("propagate");
+    expect(decides(policy, open(["log"], "/srv/other"))).toBe("propagate");
+  });
+
+  it("are used in place of this program's fields for an effect of the same name", () => {
+    const read = sent({ dir: "/srv", book: "B" }, [exact("book")], "std::read");
+    const own = { book: "B", "from.address": ADDRESS };
+    expect(buildScopedMatch(read, context)).toEqual(own);
+    const overridden = contextWith({ "std::read": [exact("dir")] });
+    expect(buildScopedMatch(read, overridden)).toEqual(own);
+  });
+
+  it("are not used when an empty override turns the option off", () => {
+    const read = sent({ book: "B" }, [exact("book")], "std::read");
+    expect(keys(read, contextWith({ "std::read": [] }))).toEqual(["a", "aa", "r", "rr"]);
+  });
+
+  it("are not looked for here when an older agent sent none", () => {
+    const read = sent({ dir: "/srv", filename: "a" }, undefined, "std::read");
+    expect(keys(read)).toEqual(["a", "aa", "r", "rr"]);
+    expect(buildScopedMatch(read, context)).toEqual({});
+  });
+
+  it("are ignored on this program's own interrupt", () => {
+    const own: Intr = { ...envRead, alwaysScope: [exact("other")] };
+    expect(buildScopedMatch(own, context)).toEqual({ name: "HOME" });
+  });
+
+  it("save no rule for an effect named *, which would be for every effect", () => {
+    const every = sent({ book: "B" }, [exact("book")], "*");
+    expect(keys(every)).toEqual(["a", "r"]);
+    expect(buildScopedMatch(every, context)).toEqual({});
+    for (const decision of ["approve-always", "approve-always-here", "reject-always"] as const) {
+      const picks = { items: "", folder: "" };
+      expect(policyAfterDecision({ policy: {}, intr: every, decision, picks, context })).toEqual(
+        {},
+      );
+    }
+  });
+
+  it("save a rule that covers the folder the person saw, when its name holds `..`", () => {
+    const scope = [exact("tool"), under("folder")];
+    for (const folder of ["..", "a..z", "v1..v2", "/srv/a..b"]) {
+      const open = (where: string) => sent({ tool: "git", folder: where }, scope);
+      const { policy } = resolved({ intr: open(folder), key: "ap" });
+      expect(decides(policy, open(folder)), folder).toBe("approve");
+      expect(decides(policy, open(`${folder}/docs`)), folder).toBe("approve");
+      for (const other of ["/", "q", "/etc"]) {
+        expect(decides(policy, open(other)), `${folder} ${other}`).toBe("propagate");
+      }
+    }
+  });
+
+  it("save a rule that matches its own interrupt, whatever text the value holds", () => {
+    const names = ["notes", "..", "...", "v1..v2", "a....b", "../x", "/srv/../x", "/srv/a..b"];
+    const odd = ["{a,b}", "{1..3}", "[x]", "*", "a\\..\\b", "\\..", "!(a)", "a b", "$HOME", "~/x"];
+    for (const value of [...names, ...odd]) {
+      for (const field of [exact("value"), under("value")]) {
+        const open = (text: string) => sent({ value: text }, [field]);
+        const label = `${JSON.stringify(field)} ${value}`;
+        const approved = resolved({ intr: open(value), key: "ap" }).policy;
+        expect(decides(approved, open(value)), label).toBe("approve");
+        for (const other of ["/", "q", "/etc", `${value}x`, `x${value}`]) {
+          expect(decides(approved, open(other)), `${label} ${other}`).toBe("propagate");
+        }
+      }
+      const list = sent({ value: [value, "b"] }, [prefix("value")]);
+      const { policy } = resolved({ intr: list, key: "ap", picks: { items: "exact" } });
+      expect(decides(policy, list), `list ${value}`).toBe("approve");
+      expect(decides(policy, sent({ value: ["/"] }, [prefix("value")]))).toBe("propagate");
+    }
+  });
+
+  it("give no scoped option, and never a shorter rule, when one of them cannot be pinned", () => {
+    const data = { book: "B", list: ["a"], object: { a: 1 }, folder: ".", home: "<home>/x" };
+    const cannotPin = [
+      exact("missing"),
+      exact("constructor"),
+      exact("object"),
+      exact("folder"),
+      under("folder"),
+      under("home"),
+      prefix("book"),
+    ];
+    for (const field of cannotPin) {
+      expect(buildScopedMatch(sent(data, [exact("book"), field]), context), field.field).toEqual(
+        {},
+      );
+    }
+    expect(buildScopedMatch(sent(data, [exact("book"), exact("list")]), context)).not.toEqual({});
   });
 });

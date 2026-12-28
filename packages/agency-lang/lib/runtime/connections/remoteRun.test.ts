@@ -278,6 +278,39 @@ describe("runRemote", () => {
     expect(JSON.stringify(ctx.stateStack.lastFrame().locals)).toContain("intr-1");
   });
 
+  describe("the fields an always rule pins", () => {
+    const scope = [{ field: "filename", matchSubpaths: false }];
+    const seenAndSurfaced = async (alwaysScope: unknown) => {
+      const handed: unknown[] = [];
+      const pass: HandlerFn = async (interrupt) => {
+        handed.push(interrupt.alwaysScope);
+        return undefined;
+      };
+      const { run } = callerOn(
+        {
+          "POST /call/greet": stream([
+            asks("intr-1", { alwaysScope }),
+            paused(waitsOn("intr-1", { alwaysScope })),
+          ]),
+          "POST /decisions": { status: 204, body: null },
+        },
+        { handlers: [pass] },
+      );
+      const surfaced = (await runRemote(run, held, greet)) as Interrupt[];
+      return { handed, surfaced: surfaced.map((each) => each.alwaysScope) };
+    };
+
+    it("reach the caller's handler, and stay on the interrupt when the call pauses", async () => {
+      expect(await seenAndSurfaced(scope)).toEqual({ handed: [scope], surfaced: [scope] });
+    });
+
+    it("are dropped when malformed, and the call still pauses", async () => {
+      const missing = { handed: [undefined], surfaced: [undefined] };
+      expect(await seenAndSurfaced("filename")).toEqual(missing);
+      expect(await seenAndSurfaced([{ field: 1 }])).toEqual(missing);
+    });
+  });
+
   it("answers a saved pause on re-entry, and clears it when the call ends", async () => {
     const { run, ctx, seen } = callerOn({
       "POST /call/greet": stream([paused(waitsOn("intr-1"), waitsOn("intr-2"))]),

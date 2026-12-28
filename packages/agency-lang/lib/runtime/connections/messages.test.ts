@@ -142,10 +142,9 @@ describe("the lines of a stream, against the runtime's types", () => {
       keyof IpcInterruptMessage["interrupt"]
     >();
     expectTypeOf<keyof WireSerializedInterrupt>().toEqualTypeOf<keyof SerializedInterrupt>();
-    // What a handler is shown is the same record without the "always" fields.
-    expectTypeOf<Omit<WireInterruptInfo, "alwaysScope">>().toMatchTypeOf<
-      WithWireSource<InterruptInfo>
-    >();
+    // What a handler is shown is the same record.
+    expectTypeOf<WireInterruptInfo>().toMatchTypeOf<WithWireSource<InterruptInfo>>();
+    expectTypeOf<keyof WireInterruptInfo>().toEqualTypeOf<keyof InterruptInfo>();
     expectTypeOf<WithWireSource<InterruptInfo>>().toMatchTypeOf<WireInterruptInfo>();
   });
 

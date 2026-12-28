@@ -1,0 +1,24 @@
+import { repl } from "std::ui/cli"
+
+import { requestPause } from "./helpers.mjs"
+
+def slow(): string {
+  requestPause()
+  return "real"
+}
+
+def turn(line: string): any {
+  if (line == "pause here") {
+    const word = slow()
+    print("got ${word}")
+  }
+  print("finished: ${line}")
+  return null
+}
+
+// A REPL has a `catch` around each turn. A pause that lands in a turn must
+// reach the host, and must not be printed as an error (issue #1748).
+node main(): string {
+  repl(status: null, onSubmit: turn)
+  return "chat over"
+}

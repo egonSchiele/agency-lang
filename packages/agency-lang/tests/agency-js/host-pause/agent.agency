@@ -1,0 +1,300 @@
+import {
+  requestPause,
+  overrunAndRequestPause,
+  overrun,
+  twice,
+  withFallback,
+  wrapsError,
+  retries,
+  cancelsInCatch,
+  raisesInCatch,
+  listOrEmpty,
+  record,
+} from "./helpers.mjs"
+
+effect demo::ask { what: string }
+
+// Where a pause a host asked for can land (issues #1746 and #1748). The
+// driver, test.js, says which pause each node is given.
+
+def ask(what: string): string {
+  raise demo::ask("ok?", { what: what })
+  return "asked ${what}"
+}
+
+def note(text: string): string {
+  const shown = "note ${text}"
+  return shown
+}
+
+// The pause request comes while this runs, so the pause lands on its second
+// statement.
+def slow(): string {
+  requestPause()
+  return "real"
+}
+
+// 1. A pause is already requested when the person's answer comes back.
+
+node inACall(): string {
+  const answer = ask("a")
+  return answer
+}
+
+node inAFork(): string[] {
+  const answers = fork(["a", "b"]) as what {
+    const answer = ask(what)
+    return answer
+  }
+  return answers
+}
+
+// The resume fires onThreadStart again on its way back to the raise. The
+// callback's own statements must not count as getting there.
+callback("onThreadStart") as data {
+  const label = "callback"
+  record(label)
+}
+
+node inAThread(): string {
+  let answer = "none"
+  thread {
+    raise demo::ask("ok?", { what: "thread" })
+    answer = "answered"
+  }
+  return answer
+}
+
+// 2. Every resume is given a signal that is already aborted.
+
+node threeSteps(): string {
+  const first = note("a")
+  const second = note("b")
+  const third = note("c")
+  return "${first}, ${second}, ${third}"
+}
+
+node askInLoop(): string {
+  let seen = []
+  for (item in ["a", "b"]) {
+    seen.push(ask(item))
+  }
+  return seen.join(", ")
+}
+
+// 3. The guard runs out of time with a pause requested inside its block.
+
+node guarded(): string {
+  handle {
+    const result = guard(time: 100ms) {
+      overrunAndRequestPause()
+      return "finished"
+    }
+    if (isFailure(result)) {
+      return "ran out of time"
+    }
+    return "finished"
+  } with (e) {
+    return reject()
+  }
+}
+
+// The outer guard is the one that runs out, inside the inner guard's block.
+node nestedGuards(): string {
+  handle {
+    const result = guard(time: 100ms, label: "outer") {
+      const inner = guard(time: 60s, label: "inner") {
+        overrun()
+        return "finished"
+      }
+      return "inner finished"
+    }
+    requestPause()
+    const shown = note("after")
+    if (isFailure(result)) {
+      return "ran out of time, ${shown}"
+    }
+    return "finished"
+  } with (e) {
+    return reject()
+  }
+}
+
+// 4. The guard runs out of time on the resume, before the raise inside its
+// block has read the person's answer.
+
+node trippedAfterAnswer(): string {
+  let report = "none"
+  handle {
+    const result = guard(time: 60s, label: "report") {
+      return ask("inside the guard")
+    }
+    if (isFailure(result)) {
+      report = "ran out of time"
+    } else {
+      report = result.value
+    }
+  } with (e) {
+    if (e.effect == "std::guard") {
+      return reject()
+    }
+    return pass()
+  }
+  const shown = note(report)
+  return shown
+}
+
+// The handler gives the guard more time. Its own statement must not count
+// as getting back to the raise.
+node extendedAfterAnswer(): string {
+  handle {
+    const result = guard(time: 60s, label: "report") {
+      raise demo::ask("ok?", { what: "inside the guard" })
+      return "answered"
+    }
+    if (isFailure(result)) {
+      return "ran out of time"
+    }
+    return result.value
+  } with (e) {
+    if (e.effect == "std::guard") {
+      const more = 600000
+      return approve({ maxTime: more })
+    }
+    return pass()
+  }
+}
+
+// 5. A pause is requested before a finalize block runs.
+
+def finalizing(): string {
+  overrunAndRequestPause()
+  return "full answer"
+
+  finalize {
+    const partial = "partial answer"
+    return partial
+  }
+}
+
+def finalizingWithCall(): string {
+  overrunAndRequestPause()
+  return "full answer"
+
+  finalize {
+    const shown = note("partial answer")
+    return shown
+  }
+}
+
+def underGuard(work: () -> string): string {
+  handle {
+    const result = guard(time: 100ms) {
+      return work()
+    }
+    if (result is success(value)) {
+      return value
+    }
+    return "lost"
+  } with (e) {
+    return reject()
+  }
+}
+
+node inFinalize(): string {
+  const answer = underGuard(finalizing)
+  return answer
+}
+
+node inFinalizeCall(): string {
+  const answer = underGuard(finalizingWithCall)
+  return answer
+}
+
+// 6. A debugger is attached. It is also attached to `threeSteps`, which is
+// given a pause when it is let go from a stop.
+
+def finalizingWithDebugger(): string {
+  overrun()
+  return "full answer"
+
+  finalize {
+    debugger("in finalize")
+    return "partial answer"
+  }
+}
+
+node debuggerInFinalize(): string {
+  const answer = underGuard(finalizingWithDebugger)
+  return answer
+}
+
+node debuggerAtGuard(): string {
+  handle {
+    const result = guard(time: 100ms) {
+      overrun()
+      return "finished"
+    }
+    if (isFailure(result)) {
+      return "ran out of time"
+    }
+    return "finished"
+  } with (e) {
+    return reject()
+  }
+}
+
+// 7. A helper calls the function twice in one step, and the pause is
+// requested in the second call.
+
+def slowSecondTime(which: string): string {
+  if (which == "second") {
+    requestPause()
+  }
+  return "real ${which}"
+}
+
+node twoCalls(): string[] {
+  const words = twice(slowSecondTime)
+  return words
+}
+
+// 8. The helper catches what the pause throws.
+
+node fallback(): string {
+  const word = withFallback(slow)
+  return word
+}
+
+node throwsItsOwn(): string {
+  const word = wrapsError(slow)
+  return word
+}
+
+node retriesFiveTimes(): string {
+  const word = retries(slow)
+  return word
+}
+
+node cancelledInCatch(): string {
+  const word = cancelsInCatch(slow)
+  return word
+}
+
+node raiseInCatch(): string {
+  handle {
+    const word = raisesInCatch(slow)
+    return word
+  } with (e) {
+    record("handler asked about ${e.effect}")
+    return approve()
+  }
+}
+
+// The helper is called where the loop reads its list, and is the last thing
+// the node does.
+node listOfALoop() {
+  for (word in listOrEmpty(slow)) {
+    record(word)
+  }
+}

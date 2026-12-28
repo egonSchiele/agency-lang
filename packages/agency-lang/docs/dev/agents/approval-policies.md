@@ -1419,7 +1419,7 @@ in `lib/runtime/interruptPromptOptions.ts`:
   reject" (`rr`) save `{ "match": { "from.address": "…" } }` and not a
   rule with no `match`. So an "always" answer covers that agent's address
   and nothing else: not the program's own code, and not another agent.
-  The set-wide answer and the folder and command steps build on the same
+  "Always approve when" (`ap`) and the command step build on the same
   match.
 - For an interrupt a child process relayed there is no address to name,
   so only "approve once" and "reject once" are offered, and
@@ -1427,9 +1427,41 @@ in `lib/runtime/interruptPromptOptions.ts`:
 - `recordRule(policy, effect, action)` takes no interrupt. Its rule has no
   `match`, so it is for the program's own code.
 
-A session with a `source` does not adopt the other agent's `@always`
-scope, so an effect this program has not registered offers no "always
-approve when".
+**The fields come from the agent.** Its interrupt carries the scope its own
+effect declares, as `alwaysScope`, while the call runs and after it pauses.
+`scopedFieldsFor` reads that and never this program's registry, because an
+effect here with the same name may pin other fields. A `fields:` override
+is not used either, except that an empty list still turns `ap` off. Say an
+agent declares `@always(bookId)` on `wodehouse::readChapter`. A person who
+picks `ap` saves this rule:
+
+```json
+{ "match": { "bookId": "B", "from.address": "http://127.0.0.1:8700" }, "action": "approve" }
+```
+
+The agent wrote the fields and the values, so `ap` is offered only when
+both can be used exactly as sent. A field that cannot be used is never left
+out of the rule, because a rule with fewer fields covers more.
+
+- `scopeSentByAgent` (`lib/runtime/alwaysScope.ts`) refuses a scope that is
+  missing or malformed, names more than 32 fields, names one twice, or
+  names one that a rule does not read from the data: anything that starts
+  with `from.`, and `origin`, `message` and `__proto__`.
+- `pinsWhatWasSent` refuses a value that is an object, and text a rule reads
+  as a folder on this machine (`.`, `./x`, `<home>/x`). A rule saved for an
+  agent's folder `.` would match every absolute path.
+
+**An agent's path is a folder on its own machine.** So its interrupt gets
+no folder step, and no set-wide `as` answer: the sets hold this program's
+effects. An `@alwaysUnder` rule covers the folder in the interrupt and
+everything below it. One local check stays on. When the path is this
+machine's home folder, the agent home, a folder holding either, or a root,
+the rule covers that folder alone (`tooBroad`). That can only narrow the
+rule, and an agent often runs on the same machine, where `~/.ssh` is below
+that folder.
+
+An agent built before `alwaysScope` was on a paused interrupt sends none
+when it pauses. Its interrupt then offers `aa` and `rr`, and no `ap`.
 
 Where the rule goes among the rules already there
 (`lib/runtime/policyUpdate.ts`): the catch-all that would hide a rule for

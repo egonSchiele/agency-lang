@@ -9,7 +9,7 @@ import {
   surfacedFromChildProcess,
   type ChildSession,
 } from "./ipc.js";
-import { alwaysScopeFor } from "./alwaysScope.js";
+import { __registerAlwaysScope, alwaysScopeFor } from "./alwaysScope.js";
 import { runInTestContext, type Run } from "./asyncContext.js";
 import { AgencyCancelledError } from "./errors.js";
 import { CostGuard, isGuardExceededError } from "./guard.js";
@@ -293,6 +293,56 @@ describe("an effect's always-scope from a child", () => {
     await handleChildInterrupt(session, scoped("test::notAdoptedFromAgent"));
     expect(decisions).toHaveLength(1);
     expect(alwaysScopeFor("test::notAdoptedFromAgent")).toEqual([]);
+  });
+
+  it("is not adopted for an agent's interrupt that a child process relays", async () => {
+    const { session } = recordingSession();
+    const relayed = scoped("test::notAdoptedFromRelay");
+    await handleChildInterrupt(session, {
+      ...relayed,
+      interrupt: { ...relayed.interrupt, from: { name: "Hawk", via: [] } },
+    });
+    expect(alwaysScopeFor("test::notAdoptedFromRelay")).toEqual([]);
+  });
+});
+
+describe("an agent's always-scope on its way through this program", () => {
+  // This program has an effect of the same name that pins another field.
+  const effect = "test::sameNameInTheMiddle";
+  const own = [{ field: "own", matchSubpaths: false }];
+  const theirs = [{ field: "theirs", matchSubpaths: false }];
+
+  /** The scope this program's own parent is sent. */
+  async function sentOn(message: Record<string, unknown>): Promise<unknown> {
+    __registerAlwaysScope(effect, own);
+    const { session, ctx } = recordingSession({ source: hawk });
+    const received: any[] = [];
+    let answer: (message: unknown) => void = () => {};
+    ctx.parent = {
+      send: (sent: any) => {
+        received.push(sent.interrupt.alwaysScope);
+        answer({
+          type: "decision",
+          interruptId: sent.interruptId,
+          outcome: { kind: "noResponse" },
+        });
+      },
+      onMessage: (listener: (message: unknown) => void) => {
+        answer = listener;
+        return () => {};
+      },
+    } as unknown as typeof ctx.parent;
+    await handleChildInterrupt(session, bashInterrupt({ effect, ...message }));
+    expect(received).toHaveLength(1);
+    return received[0];
+  }
+
+  it("is sent on as the agent sent it, and not replaced by this program's", async () => {
+    expect(await sentOn({ alwaysScope: theirs })).toEqual(theirs);
+  });
+
+  it("is still missing when the agent sent none", async () => {
+    expect(await sentOn({})).toBeUndefined();
   });
 });
 

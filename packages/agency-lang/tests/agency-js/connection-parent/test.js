@@ -19,6 +19,7 @@ import {
 } from "./agent.js";
 import { charges } from "./spend.js";
 import { memoryHost } from "../../../dist/lib/host/memoryHost.js";
+import { promptContext, promptOptions, resolvePromptOption } from "../../../dist/lib/runtime/index.js";
 import { isServedRunOf } from "../../../dist/lib/runtime/connections/messages.js";
 import { startListener } from "../../../dist/lib/serve/agent/agentServer.js";
 import { fileConnectionStore } from "../../../dist/lib/serve/agent/connectionStore.js";
@@ -263,6 +264,36 @@ results.underEachPolicy = {
       },
     ),
   ),
+};
+
+// A person answers a paused read with "always approve when". The interrupt
+// is a copy read back from JSON, as an app that was restarted has it. The
+// agent declares which field to pin. This test runs both programs in one
+// process, so the caller's own registry is given another field for the
+// effect: the rule must not use it.
+const basePolicy = policyFor({ action: "propagate" });
+const read = (book, chapter, policy) => run("readUnderPolicy", { book, chapter }, { policy });
+const pausedRead = JSON.parse(JSON.stringify(await read("B", "one", basePolicy)));
+const otherField = { "app::readChapter": [{ field: "chapter", matchSubpaths: false }] };
+const context = { ...promptContext(), registered: otherField };
+const picked = resolvePromptOption({
+  intr: pausedRead[0],
+  key: "ap",
+  policy: basePolicy,
+  context,
+}).value;
+results.alwaysApproveWhen = {
+  offered: promptOptions(pausedRead[0], context).map((option) => [
+    option.key,
+    text(option.detail ?? ""),
+  ]),
+  saved: picked.policy["app::readChapter"].map((rule) => ({
+    ...rule,
+    match: { ...rule.match, "from.address": text(rule.match["from.address"]) },
+  })),
+  answer: pausedOn((await respondToInterrupts(pausedRead, [picked.response])).data),
+  anotherChapter: pausedOn(await read("B", "two", picked.policy)),
+  anotherBook: pausedOn(await read("C", "one", picked.policy)),
 };
 
 // A chat turn pauses and resumes as a tool does.

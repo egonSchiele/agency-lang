@@ -831,6 +831,25 @@ Your policy never applies a rule to another agent's interrupt unless the rule sa
 
 [Rules for other agents](/guide/policies#rules-for-other-agents) has the three keys a rule can use, and what "always" saves when you answer a prompt.
 
+The agent decides what "always approve when" covers. It says so with an `@always` tag on its effect:
+
+```ts
+@always(bookId)
+effect library::readChapter { bookId: string, chapterId: string }
+```
+
+When you pick "always approve when" for a read of book `B`, your policy gets a rule for that book from that agent:
+
+```json
+{
+  "library::readChapter": [
+    { "match": { "bookId": "B", "from.address": "http://127.0.0.1:8700" }, "action": "approve" }
+  ]
+}
+```
+
+You are offered this while the call runs and after it pauses. The option is missing when the agent's effect has no such tag, or when the agent was built with an older Agency.
+
 ### A paused call waits on the agent's machine
 
 When nobody settles one of the agent's interrupts, the agent's run pauses, and so does your program. The agent's paused run is saved on the agent's disk. Your program's checkpoint holds only the interrupt's id.

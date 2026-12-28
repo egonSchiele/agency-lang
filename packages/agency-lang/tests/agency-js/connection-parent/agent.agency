@@ -221,6 +221,13 @@ export node writeUnderPolicy(address: string, group: string) {
   return answer
 }
 
+// The same for the agent's read of a chapter.
+export node readUnderPolicy(address: string, book: string, chapter: string) {
+  const readChapter = hawkTool(address, "readChapter")?
+  const answer = readChapter(book: book, chapter: chapter)?
+  return answer
+}
+
 // A chat turn, which pauses on the agent's raise as a tool does.
 export node chatPauses(address: string) {
   handle {

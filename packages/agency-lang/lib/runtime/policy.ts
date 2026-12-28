@@ -349,7 +349,7 @@ function matchesField(
   return seesGlobs && bashGlobMayName(stripDotSlash(text), stripDotSlash(pattern));
 }
 
-function isScalar(value: unknown): value is string | number | boolean {
+export function isScalar(value: unknown): value is string | number | boolean {
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean";
 }
 
@@ -357,6 +357,15 @@ function isScalar(value: unknown): value is string | number | boolean {
  *  brace alternative, as `substituteDot` reads it. */
 function namesDot(pattern: string): boolean {
   return /(^|\{|,)\.(?=$|\/|,|\})/.test(pattern);
+}
+
+/** Whether a pattern may stand for a folder on this machine: it names `.`
+ *  or holds a placeholder. A value another agent sent that reads this way
+ *  must not be pinned. A rule for its folder `.` would also match every
+ *  absolute path, because picomatch reads `./**` as `**`. */
+export function namesLocalFolder(pattern: string): boolean {
+  const placeholders = [AGENCY_INSTALL_DIR_PLACEHOLDER, AGENT_HOME_PLACEHOLDER, HOME_PLACEHOLDER];
+  return namesDot(pattern) || placeholders.some((each) => pattern.includes(each));
 }
 
 function matchesScalar(key: string, pattern: string, value: string, dirs: PolicyDirs): boolean {

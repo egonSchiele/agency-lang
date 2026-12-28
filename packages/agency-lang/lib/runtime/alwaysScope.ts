@@ -7,6 +7,8 @@
  *
  * Process-wide and derived from code, like `crossModuleInitRegistry.ts`.
  * Never checkpointed: a resume re-imports the modules and re-registers.
+ * An interrupt that pauses carries a copy of its own effect's scope, for a
+ * program that connected to this one and never imports those modules.
  */
 
 /** One payload field a rule pins. `matchSubpaths` pins a folder and
@@ -72,6 +74,36 @@ export function adoptAlwaysScope(effect: string, fields: unknown): void {
     return;
   }
   __registerAlwaysScope(effect, fields);
+}
+
+/** The most fields another agent's scope may name. The standard library's
+ *  longest has far fewer. */
+const MAX_SENT_FIELDS = 32;
+
+/** Names a rule does not read from the interrupt's data (`matchesRule` in
+ *  policy.ts), or that cannot be an ordinary key of a rule. */
+const UNPINNABLE_FIELDS = ["origin", "message", "__proto__"];
+
+function isPinnableName(field: string): boolean {
+  return !field.startsWith("from.") && !UNPINNABLE_FIELDS.includes(field);
+}
+
+/**
+ * The scope another agent sent with its interrupt, or `[]` when it cannot be
+ * used as sent. Never part of it: a rule that pins fewer fields covers more
+ * than the agent's effect says it should. It is returned and never
+ * registered, because the registry is one for the whole process and this
+ * scope is for one agent's interrupt.
+ */
+export function scopeSentByAgent(sent: unknown): ScopedField[] {
+  const wellFormed =
+    Array.isArray(sent) && sent.length <= MAX_SENT_FIELDS && sent.every(isScopedField);
+  if (!wellFormed) {
+    return [];
+  }
+  const names = sent.map((field) => field.field);
+  const distinct = names.every((name, index) => names.indexOf(name) === index);
+  return distinct && names.every(isPinnableName) ? copyOf(sent) : [];
 }
 
 export function __registerAlwaysScope(effect: string, fields: ScopedField[]): void {

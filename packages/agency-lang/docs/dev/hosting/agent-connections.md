@@ -482,7 +482,7 @@ white space.
 | `callback` | `{ type, name, data }` | No |
 | `invocationUsage` | `{ type, cost?, tokens?, unpricedCallCount?, entry?, provider?, attributionLost? }` | No |
 | `invocationUsageIncomplete` | `{ type }` | No |
-| `interrupted` | `{ type, interrupts: [{ type, interruptId, runId, effect, message, data, origin, expectsValue?, from? }] }` | Yes |
+| `interrupted` | `{ type, interrupts: [{ type, interruptId, runId, effect, message, data, origin, expectsValue?, alwaysScope?, from? }] }` | Yes |
 | `result` | `{ type, reply }`, where `reply` is Call's reply | Yes |
 
 These are `IpcInterruptMessage`, `IpcCallbackMessage`,
@@ -490,6 +490,13 @@ These are `IpcInterruptMessage`, `IpcCallbackMessage`,
 `IpcInterruptedMessage` without its checkpoint. `messages.ts` states each
 in full as a zod schema, and `messages.test.ts` has a type test that
 fails to compile when one stops agreeing with the runtime's type.
+
+**`alwaysScope` is the fields the agent's effect declares with `@always`.**
+It is on both lines, so an app that shows the paused interrupt offers the
+same "always approve when" as a handler that is asked during the call. The
+caller reads a malformed one as missing, and the call carries on. What the
+caller accepts in it is in '"Always" for another agent' in
+`docs/dev/agents/approval-policies.md`.
 
 **A value that is undefined is missing from the line.** JSON leaves out a
 key whose value is undefined, and `z.unknown()` refuses an object that

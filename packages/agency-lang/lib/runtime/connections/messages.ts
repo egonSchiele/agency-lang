@@ -380,6 +380,11 @@ const scopedFieldSchema = z.object({
   matchPrefix: z.boolean().optional(),
 });
 
+/** The fields an "always" rule pins for an effect, from its declaration on
+ *  the sending side. A receiver may ignore it. A malformed one is read as
+ *  missing, so the call carries on and the prompt offers no scoped rule. */
+const alwaysScopeSchema = z.array(scopedFieldSchema).optional().catch(undefined);
+
 /** What is being decided, as `InterruptInfo` in the runtime has it. */
 export const interruptInfoSchema = z.object({
   effect: z.string(),
@@ -390,9 +395,7 @@ export const interruptInfoSchema = z.object({
   /** Set when the raise does not wait for a person: what it fails with
    *  when nobody answers. A receiver that knows no such field asks. */
   unanswered: z.string().optional(),
-  /** The fields an "always" rule pins for the effect, from its
-   *  declaration on the sending side. A receiver may ignore it. */
-  alwaysScope: z.array(scopedFieldSchema).optional(),
+  alwaysScope: alwaysScopeSchema,
   from: interruptSourceNamesSchema.optional(),
 });
 export type WireInterruptInfo = z.infer<typeof interruptInfoSchema>;
@@ -418,6 +421,7 @@ export const serializedInterruptSchema = z.object({
   data: anyValue,
   origin: z.string(),
   expectsValue: z.boolean().optional(),
+  alwaysScope: alwaysScopeSchema,
   from: interruptSourceNamesSchema.optional(),
 });
 export type WireSerializedInterrupt = z.infer<typeof serializedInterruptSchema>;

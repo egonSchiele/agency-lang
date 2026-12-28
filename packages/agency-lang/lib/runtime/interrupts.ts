@@ -60,7 +60,7 @@ import { hasInterrupts, isInterrupt } from "./isInterrupt.js";
 import type { CheckpointInterrupt, InterruptSummary } from "../statelogClient.js";
 import { sendInterruptOn } from "./ipcChild.js";
 import { parentOf } from "./runParent.js";
-import { alwaysScopeFor } from "./alwaysScope.js";
+import { alwaysScopeFor, type ScopedField } from "./alwaysScope.js";
 import { runAsHandler, executingHandlers, insideHandlerFunction } from "./executingHandlers.js";
 import { TRACE_ID_ENV } from "../config/config.js";
 import { getSubprocessRunInfo } from "./subprocessRunInfo.js";
@@ -116,6 +116,11 @@ export type Interrupt<T = any> = {
   // plain approve resolves the variable to `true`. Set by the compiler; absent
   // (falsy) on statement-position raises.
   expectsValue?: boolean;
+  /** The fields an "always approve when" rule pins for the effect, as the
+   *  program that raised it declares them. Absent when it declares none.
+   *  A prompt reads this only when `from` is set: for this program's own
+   *  interrupt it reads the registry (`scopedFieldsFor`). */
+  alwaysScope?: ScopedField[];
   /** Where the interrupt came from, when it was not raised by this
    *  program's own code. Absent on the program's own raises. */
   from?: InterruptSource;
@@ -172,6 +177,7 @@ export function interrupt<T = any>(opts: {
   runId: string;
   interruptId?: string;
   expectsValue?: boolean;
+  alwaysScope?: ScopedField[];
   from?: InterruptSource;
 }): Interrupt<T> {
   return {
@@ -183,6 +189,7 @@ export function interrupt<T = any>(opts: {
     data: opts.data,
     runId: opts.runId,
     ...(opts.expectsValue ? { expectsValue: true } : {}),
+    ...(opts.alwaysScope?.length ? { alwaysScope: opts.alwaysScope } : {}),
     ...(opts.from ? { from: opts.from } : {}),
   };
 }
@@ -280,10 +287,23 @@ export type InterruptInfo = {
    *  would otherwise surface and pause the run. A handler that would ask a
    *  person itself passes instead, so another handler may still approve. */
   unanswered?: string;
+  /** Set only with `from`: the scope the other agent sent for its effect,
+   *  not checked yet. `scopeSentByAgent` checks it where it is used. */
+  alwaysScope?: ScopedField[];
   /** Where it came from, when a child of this run raised it. A handler
    *  reads it to tell another agent's interrupt from the program's own. */
   from?: InterruptSource;
 };
+
+/** The "always" fields to send on with an interrupt: this program's
+ *  declaration for its own raise, and what the other agent sent for one of
+ *  its. Never this program's declaration for another agent's effect, which
+ *  may share only the name. */
+function alwaysScopeOf(interruptObj: InterruptInfo): ScopedField[] | undefined {
+  return interruptObj.from === undefined
+    ? alwaysScopeFor(interruptObj.effect)
+    : interruptObj.alwaysScope;
+}
 
 /** Maximum nested-dispatch depth for `runHandlerChain`. Each dispatch descends
  *  one level in the frame's `handlerChainDepth`; exceeding this limit throws
@@ -603,7 +623,7 @@ export async function gatherChainOutcome(
   if (parent !== null || isIpcMode()) {
     const parentOutcome = await sendInterruptOn(
       parent,
-      { ...interruptObj, alwaysScope: alwaysScopeFor(interruptObj.effect) },
+      { ...interruptObj, alwaysScope: alwaysScopeOf(interruptObj) },
       interruptId,
     );
     return {
@@ -789,6 +809,7 @@ function renderVerdict(
     runId: ctx.getRunId(),
     interruptId,
     expectsValue: interruptObj.expectsValue,
+    alwaysScope: alwaysScopeOf(interruptObj),
     from: interruptObj.from,
   });
   run.log.interruptThrown({

@@ -70,6 +70,27 @@
     "rejectByGroup": "was refused",
     "aRuleForAPlainConnect": "paused on std::connectWithScopes"
   },
+  "alwaysApproveWhen": {
+    "offered": [
+      ["a", ""],
+      ["aa", "every app::readChapter from <address>"],
+      ["ap", "book = B from <address>"],
+      ["r", ""],
+      ["rr", "every app::readChapter from <address>"]
+    ],
+    "saved": [
+      {
+        "match": {
+          "book": "B",
+          "from.address": "<address>"
+        },
+        "action": "approve"
+      }
+    ],
+    "answer": "read one of B",
+    "anotherChapter": "read two of B",
+    "anotherBook": "paused on app::readChapter"
+  },
   "chat": {
     "pausedOn": "paused on app::confirm",
     "from": "Hawk",

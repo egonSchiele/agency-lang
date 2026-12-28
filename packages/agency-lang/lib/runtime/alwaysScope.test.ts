@@ -4,6 +4,7 @@ import {
   adoptAlwaysScope,
   alwaysScopeFor,
   allAlwaysScopes,
+  scopeSentByAgent,
   sameScopedFields,
 } from "./alwaysScope.js";
 
@@ -108,5 +109,38 @@ describe("always-scope registry", () => {
         { field: "a", matchSubpaths: false },
       ]),
     ).not.toThrow();
+  });
+});
+
+describe("scopeSentByAgent", () => {
+  const book = { field: "book", matchSubpaths: false };
+  const numbered = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({ field: `f${index}`, matchSubpaths: false }));
+
+  it("returns a well-formed scope, and registers nothing", () => {
+    const words = { field: "words", matchSubpaths: false, matchPrefix: true };
+    const folder = { field: "folder", matchSubpaths: true };
+    const before = allAlwaysScopes();
+    expect(scopeSentByAgent([book, words, folder])).toEqual([book, words, folder]);
+    expect(scopeSentByAgent(numbered(32))).toHaveLength(32);
+    expect(allAlwaysScopes()).toEqual(before);
+  });
+
+  it.each([
+    ["nothing", undefined],
+    ["text", "book"],
+    ["a field with no name", [book, { matchSubpaths: false }]],
+    [
+      "a field that is both under and prefix",
+      [{ ...book, matchSubpaths: true, matchPrefix: true }],
+    ],
+    ["a field named twice", [book, { ...book, matchSubpaths: true }]],
+    ["more fields than the limit", numbered(33)],
+    ["a key that names the agent", [book, { ...book, field: "from.address" }]],
+    ["the interrupt's origin", [book, { ...book, field: "origin" }]],
+    ["the interrupt's message", [book, { ...book, field: "message" }]],
+    ["a key that sets a prototype", [book, { ...book, field: "__proto__" }]],
+  ])("returns nothing at all for %s", (_name, sent) => {
+    expect(scopeSentByAgent(sent)).toEqual([]);
   });
 });

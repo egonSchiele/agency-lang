@@ -1,0 +1,200 @@
+{
+  "tests": [
+    {
+      "nodeName": "fromCall",
+      "description": "A call that pauses gives a slice its value after approval",
+      "input": "",
+      "expectedOutput": "[9,3]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "twoCalls",
+      "description": "Each of two calls that pause changes the list once",
+      "input": "",
+      "expectedOutput": "[9,9,4]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "fromLoopVariable",
+      "description": "The slice of a loop's item gets the value after approval",
+      "input": "",
+      "expectedOutput": "[[9,3],[9,6]]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "fromField",
+      "description": "The slice of a field gets the value after approval",
+      "input": "",
+      "expectedOutput": "{\"xs\":[9,3]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "fromTry",
+      "description": "A tried call that pauses gives a slice its value after approval",
+      "input": "",
+      "expectedOutput": "[9,3]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "fromBlock",
+      "description": "The same inside a block",
+      "input": "",
+      "expectedOutput": "[9,3]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "fromFunction",
+      "description": "The same inside a function",
+      "input": "",
+      "expectedOutput": "[9,3]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "fromLlm",
+      "description": "An llm() call whose tool pauses gives a slice its reply after approval",
+      "input": "",
+      "expectedOutput": "[\"o\",\"k\",3]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "toolCalls": [
+            {
+              "name": "ask"
+            }
+          ]
+        },
+        {
+          "return": "ok"
+        }
+      ]
+    },
+    {
+      "nodeName": "personRejects",
+      "description": "The list is unchanged when a person rejects",
+      "input": "",
+      "expectedOutput": "{\"xs\":[1,2,3],\"failed\":true}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "reject",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "handlerRejects",
+      "description": "The list is unchanged when a handler rejects",
+      "input": "",
+      "expectedOutput": "{\"xs\":[1,2,3],\"failed\":true}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "handlerApproves",
+      "description": "The slice gets the value when a handler approves",
+      "input": "",
+      "expectedOutput": "[9,3]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

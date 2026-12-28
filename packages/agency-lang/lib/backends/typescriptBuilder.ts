@@ -2927,6 +2927,12 @@ export class TypeScriptBuilder {
     return this.buildInterruptReturnStructured(effect, messageExpr, dataExpr);
   }
 
+  /** The name of a `const` a statement keeps its value in. Handler-body
+   *  statements share one scope, so those get a unique name. */
+  private statementTemp(name: string): string {
+    return this.insideHandlerBody ? `${name}_${this.handlerFuncResultCounter++}` : name;
+  }
+
   private processFunctionCallAsStatement(node: FunctionCall): TsNode {
     if (node.functionName === "_emit") {
       return this.processFunctionCall(node);
@@ -2946,11 +2952,8 @@ export class TypeScriptBuilder {
     if (this.names.shouldHandleInterrupts(node.functionName) && scope.type !== "global") {
       // Bind the result to a temp and emit the shared interrupt
       // guard (assignmentInterruptGuard owns the handler-body-throw vs
-      // halt dispatch and the node-vs-function halt shape). Handler-body
-      // statements share one scope, so those get a unique temp name.
-      const tempVar = this.insideHandlerBody
-        ? `__funcResult_${this.handlerFuncResultCounter++}`
-        : "__funcResult";
+      // halt dispatch and the node-vs-function halt shape).
+      const tempVar = this.statementTemp("__funcResult");
       const guard = this.assignmentInterruptGuard(ts.id(tempVar), {
         bindOnAborted: false,
       });
@@ -3872,6 +3875,44 @@ export class TypeScriptBuilder {
     return ts.if(ts.raw(`isAborted(${expr})`), ts.raw(`throw ${expr}.toError()`));
   }
 
+  /**
+   * Assign a value that can be a bubbled Interrupt[] in place of a real one,
+   * and check it with the statements `checkValue` builds.
+   *
+   * The value is normally stored in the target and checked there. A slice is
+   * different. `xs[0:2] = ask()` puts the value's items into `xs`, and
+   * checking `xs` afterwards would miss the interrupts. So for a slice the
+   * value goes into a temporary, the check runs on that, and the list changes
+   * only when the value is a real one. A resume runs the statement again, so
+   * the list gets the value once.
+   */
+  private assignAndCheck(
+    target: AssignmentTarget,
+    value: TsNode,
+    checkValue: (valueRef: TsNode, isTemporary: boolean) => TsNode[],
+  ): TsNode[] {
+    const { scope, variableName, accessChain = [], blockDepth = 0 } = target;
+    const assign = (assigned: TsNode) =>
+      this.assigns.scopedAssign(scope!, variableName, assigned, accessChain, blockDepth);
+    if (accessChain[accessChain.length - 1]?.kind === "slice") {
+      const temp = this.statementTemp("__sliceValue");
+      return [ts.constDecl(temp, value), ...checkValue(ts.id(temp), true), assign(ts.id(temp))];
+    }
+    const varRef = this.assigns.lhs(scope!, variableName, accessChain, blockDepth);
+    return [assign(value), ...checkValue(varRef, false)];
+  }
+
+  /** `x = f()`, and `x = try f()`: the assignment and the guard that stops
+   *  this scope when the call paused or was aborted. */
+  private assignCallResult(node: Assignment, value: AgencyNode): TsNode {
+    return ts.statements(
+      this.assignAndCheck(node, this.processNode(value), (valueRef, isTemporary) => {
+        const guard = this.assignmentInterruptGuard(valueRef, { bindOnAborted: !isTemporary });
+        return guard ? [guard] : [];
+      }),
+    );
+  }
+
   private _processAssignmentInner(node: Assignment): TsNode {
     const { variableName, typeHint, value } = node;
 
@@ -3912,25 +3953,7 @@ export class TypeScriptBuilder {
         }),
       );
     } else if (value.type === "functionCall") {
-      const varRef = this.assigns.lhs(
-        node.scope!,
-        variableName,
-        node.accessChain,
-        node.blockDepth ?? 0,
-      );
-      const stmts: TsNode[] = [
-        this.assigns.scopedAssign(
-          node.scope!,
-          variableName,
-          this.processNode(value),
-          node.accessChain,
-          node.blockDepth ?? 0,
-        ),
-      ];
-
-      const guard = this.assignmentInterruptGuard(varRef);
-      if (guard) stmts.push(guard);
-      return ts.statements(stmts);
+      return this.assignCallResult(node, value);
     } else if (this.rhsMayBubbleInterrupts(value)) {
       // `try` catches FAILURES, not interrupts — an Interrupt[] bubbling out
       // of the callee passes through __tryCall (and __catchResult, and `||`)
@@ -3940,24 +3963,7 @@ export class TypeScriptBuilder {
       // false) and the paused state is stranded. The predicate walks binOp
       // trees so `try f() catch v` and `try f() || x` are covered, not just
       // a bare top-level tryExpression.
-      const varRef = this.assigns.lhs(
-        node.scope!,
-        variableName,
-        node.accessChain,
-        node.blockDepth ?? 0,
-      );
-      const stmts: TsNode[] = [
-        this.assigns.scopedAssign(
-          node.scope!,
-          variableName,
-          this.processNode(value),
-          node.accessChain,
-          node.blockDepth ?? 0,
-        ),
-      ];
-      const guard = this.assignmentInterruptGuard(varRef);
-      if (guard) stmts.push(guard);
-      return ts.statements(stmts);
+      return this.assignCallResult(node, value);
     } else if (value.type === "messageThread") {
       return this.processMessageThread(value, node);
     } else {
@@ -4084,45 +4090,39 @@ export class TypeScriptBuilder {
       .call([ts.runtime.run, ts.obj(runPromptEntries)])
       .done();
 
-    const { scope, variableName, accessChain, blockDepth = 0 } = target;
-    const varRef = this.assigns.lhs(scope!, variableName, accessChain, blockDepth);
-    const stmts: TsNode[] = [
+    return ts.statements([
       ts.assign(this.removedToolsSlot(), ts.binOp(this.removedToolsSlot(), "||", ts.arr([]))),
-    ];
-
-    stmts.push(
-      this.assigns.scopedAssign(
-        scope!,
-        variableName,
-        ts.await(runPromptCall),
-        accessChain,
-        blockDepth,
+      ...this.assignAndCheck(target, ts.await(runPromptCall), (replyRef) =>
+        this.llmInterruptCheck(replyRef, onInterrupt),
       ),
-    );
+    ]);
+  }
+
+  /** The check after an `llm()` call: when the reply is a bubbled
+   *  Interrupt[], stop here. See `processLlmCall` for `onInterrupt`. */
+  private llmInterruptCheck(replyRef: TsNode, onInterrupt: "halt" | "return"): TsNode[] {
     if (this.insideHandlerBody) {
-      stmts.push(
+      return [
         ts.if(
-          this.interruptCheckRaw(this.str(varRef)),
+          this.interruptCheckRaw(this.str(replyRef)),
           ts.throw(`new Error("Cannot throw an interrupt inside a handler body")`),
         ),
-      );
-    } else if (onInterrupt === "return") {
-      stmts.push(ts.if(this.interruptCheck(varRef), ts.return(varRef)));
-    } else {
-      stmts.push(ts.comment("halt if this is an interrupt"));
-      const isNodeContext = this.scopes.current().type === "node";
-      const haltValue = isNodeContext
-        ? ts.obj({ messages: ts.runtime.threads, data: varRef })
-        : varRef;
-      stmts.push(
-        ts.if(
-          this.interruptCheck(varRef),
-          ts.statements([ts.methodCall(ts.id("runner"), "halt", [haltValue]), ts.return()]),
-        ),
-      );
+      ];
     }
-
-    return ts.statements(stmts);
+    if (onInterrupt === "return") {
+      return [ts.if(this.interruptCheck(replyRef), ts.return(replyRef))];
+    }
+    const isNodeContext = this.scopes.current().type === "node";
+    const haltValue = isNodeContext
+      ? ts.obj({ messages: ts.runtime.threads, data: replyRef })
+      : replyRef;
+    return [
+      ts.comment("halt if this is an interrupt"),
+      ts.if(
+        this.interruptCheck(replyRef),
+        ts.statements([ts.methodCall(ts.id("runner"), "halt", [haltValue]), ts.return()]),
+      ),
+    ];
   }
 
   private processDebuggerStatement(node: DebuggerStatement): TsNode {

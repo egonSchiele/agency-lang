@@ -38,8 +38,8 @@ describe("docStringParser", () => {
     },
 
     // Docstrings with whitespace — parser preserves source verbatim;
-    // trimming is applied downstream by `trimDocStringSegments` only
-    // where it's needed (LLM emission, human display).
+    // trimming is applied downstream, only where it's needed (the tool
+    // description, human display).
     {
       input: '"""  Leading and trailing spaces  """',
       expected: {

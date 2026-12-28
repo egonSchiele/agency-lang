@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { paramDocs, stripBoundParams, withoutParamDocs } from "./paramDocs.js";
+import { liftParamDocs, paramDocs, stripBoundParams, withoutParamDocs } from "./paramDocs.js";
 
 describe("stripBoundParams", () => {
   it("strips single @param line for bound param", () => {
@@ -172,5 +172,47 @@ describe("inline code before parameter documentation", () => {
     const description = prose + "\n@param input - Actual input.";
     expect(paramDocs(description)).toEqual([{ name: "input", text: "Actual input." }]);
     expect(stripBoundParams(description, ["input"])).toBe(prose);
+  });
+});
+
+describe("liftParamDocs", () => {
+  it("moves each named @param entry out of the text, continuation lines included", () => {
+    const doc = [
+      "Read a file.",
+      "",
+      "  @param filename - Path inside dir.",
+      "  @param limit - Lines to return,",
+      "    0 for the default.",
+      "  @param ghost - Not a parameter.",
+    ].join("\n");
+    const lifted = liftParamDocs(doc, ["filename", "limit", "dir"]);
+    expect({ ...lifted.params }).toEqual({
+      filename: "Path inside dir.",
+      limit: "Lines to return, 0 for the default.",
+    });
+    expect(lifted.description).toBe("Read a file.\n\n  @param ghost - Not a parameter.");
+  });
+
+  it("keeps the first entry when a name is documented twice", () => {
+    const lifted = liftParamDocs("@param a - one\n@param a - two", ["a"]);
+    expect({ ...lifted.params }).toEqual({ a: "one" });
+    expect(lifted.description).toBe("@param a - two");
+  });
+
+  it("finds a parameter named like an Object property only when it has an entry", () => {
+    const names = ["constructor", "toString"];
+    const lifted = liftParamDocs("Build it.\n@param constructor - The class to build.", names);
+    expect(lifted.params.constructor).toBe("The class to build.");
+    expect(lifted.params.toString).toBeUndefined();
+    expect(lifted.description).toBe("Build it.");
+  });
+
+  it("leaves an @param line inside a fenced example alone", () => {
+    const example = "```text\n@param input - Example only.\n```";
+    const lifted = liftParamDocs(`Read text.\n\n${example}\n\n@param input - Actual input.`, [
+      "input",
+    ]);
+    expect({ ...lifted.params }).toEqual({ input: "Actual input." });
+    expect(lifted.description).toBe(`Read text.\n\n${example}\n`);
   });
 });

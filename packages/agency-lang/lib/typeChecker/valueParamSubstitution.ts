@@ -182,7 +182,8 @@ function pushText(
   }
 }
 
-function literalToText(expr: Expression): string | undefined {
+/** A literal as an interpolation shows it, or undefined for anything else. */
+export function literalToText(expr: Expression): string | undefined {
   switch (expr.type) {
     case "number":
       return (expr as Expression & { value: string }).value;

@@ -82,7 +82,6 @@ const __globalCtx = new RuntimeContext({
   }
 });
 const graph: SimpleMachine<unknown> = __globalCtx.graph;
-__runInBootstrapFrame(__globalCtx, (__run) => __initializeGlobals(__run));
 
 // Handler result builtins and interrupt response constructors (unified types)
 export function approve(value?: any) { return { type: "approve" as const, value }; }
@@ -799,7 +798,7 @@ export const versionedTool = __AgencyFunction.create({
   params: [],
   toolDefinition: {
     name: "versionedTool",
-    description: `This tool is version ${__globalCtx.globals.get("docstrings.agency", "toolVersion")}.`,
+    description: `This tool is version 2.0.`,
     schema: z.object({})
   },
   exported: false

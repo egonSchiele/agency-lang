@@ -6,6 +6,7 @@ import { tmpdir } from "os";
 
 // A host that records each run's program and whether it was sandboxed,
 // and runs nothing: `false` exits 1, every other command 0, with no output.
+// Each git tool runs git twice: it reads the config first.
 function recordingHost(cwd, sandbox, runs) {
   const base = nodeHost({ cwd });
   const run = async (command, options = {}) => {

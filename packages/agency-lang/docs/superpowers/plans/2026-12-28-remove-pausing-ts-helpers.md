@@ -215,7 +215,7 @@ Rule for any later deletion of a check that protects a handler, a pause or a rej
 
 The review reports this on main, with a program: a guard trips inside the summary call of `thread(summarize: true)`, or inside an `onThreadEnd` callback that calls `llm()`. The interrupt is discarded, but the guard has recorded the question as open. The next time the guard trips, it raises the recorded question again and does not ask the handlers. A handler that would have rejected is never asked, and the person is asked instead.
 
-I could not reproduce this with my own program and have asked the reviewer for its exact one. If it holds, the fix is in `guardTripInterrupt.ts`: treat a running callback the way a running handler is treated, so the trip stands as a rejection and nothing is recorded as open. It is its own PR, held for the owner like every change to handlers.
+I ran the reviewer's program on main and it fails as described. It is filed as #1771. Note that `thread(summarize: true)` does nothing unless the program imports `std::thread`, which is why my first attempt showed no bug. The likely fix is in `guardTripInterrupt.ts`: treat a running callback the way a running handler is treated, so the trip stands as a rejection and nothing is recorded as open. It is its own PR, held for the owner like every change to handlers.
 
 ## Issues
 

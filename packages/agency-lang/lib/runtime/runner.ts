@@ -7,7 +7,7 @@ import { debugStep } from "./debugger.js";
 import { RunControlSignal, readCause } from "./errors.js";
 import { HaltSignal } from "./haltSignal.js";
 import { hasCallbackConsumer, invokeCallbacks } from "./hooks.js";
-import { checkpointInterrupts, hasInterrupts } from "./interrupts.js";
+import { checkpointInterrupts, hasInterrupts, type Interrupt } from "./interrupts.js";
 import { canStopHere, pauseAtStep, throwIfPauseTaken } from "./pause.js";
 import { __pipeBind } from "./result.js";
 import { nativeTypeReplacer, nativeTypeReviver } from "./revivers/index.js";
@@ -43,6 +43,10 @@ export type ThreadStepOpts = {
   /** When true, the created thread is excluded from `listThreads()`. */
   hidden?: boolean;
 };
+
+/** What came of running a part of a statement that calls user code: its value,
+ *  or the fact that a call in it stopped the scope. */
+type Stoppable<T> = { stopped: true } | { stopped: false; value: T };
 
 /** Strip the leading `t` from a public thread slug to recover the
  *  internal counter-string id. Only strips when the slug matches the
@@ -181,6 +185,35 @@ export class Runner {
     }
   }
 
+  /** Run part of statement `id` that calls user code: the body of a step, the
+   *  condition of an `if`, the list of a `for`. A call that paused inside it
+   *  halts this runner and throws `HaltSignal`, which ends here. The caller
+   *  has to return when `stopped` is true.
+   *
+   *  `id` is on the path while `fn` runs. An interrupt raised from TypeScript
+   *  saves its answer under that path, so with the id left out, two `if`
+   *  statements in a row would share one answer. */
+  private async stoppable<T>(
+    id: number,
+    run: Run,
+    fn: (run: Run) => T | Promise<T>,
+  ): Promise<Stoppable<T>> {
+    this.path.push(id);
+    try {
+      const value = await this.runInScope(run, async (child) => fn(child));
+      // A TypeScript helper can swallow the signal and return a value of its
+      // own, which nobody may act on.
+      return this.stoppedOnInterrupts ? { stopped: true } : { stopped: false, value };
+    } catch (error) {
+      if (error instanceof HaltSignal && this.halted) {
+        return { stopped: true };
+      }
+      throw error;
+    } finally {
+      this.path.pop();
+    }
+  }
+
   private async runInChild<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
     if (!this.stack || !this.threads) {
       return fn(run);
@@ -231,7 +264,7 @@ export class Runner {
    *  call, and so has a step in it. The next resume looks again. A cancelled
    *  branch stops where it is, so it may have ended before the call too. */
   refuseSkippedCalls(run: Run, stepPath?: string): void {
-    if (!(this.halted && this.isPaused())) {
+    if (!this.stoppedOnInterrupts) {
       this.refuseSkippedCall(run, stepPath);
     }
   }
@@ -295,7 +328,17 @@ export class Runner {
     this.frame.paused = this.isPaused();
   }
 
-  /** Whether the scope stopped on interrupts, and not on a result. */
+  /** Stop this runner on the interrupts of a call that paused. A node's
+   *  result carries its threads beside the interrupts. */
+  haltOnInterrupts(interrupts: Interrupt[], threads: ThreadStore): void {
+    this.halt(this.nodeContext ? { messages: threads, data: interrupts } : interrupts);
+  }
+
+  /** Whether the scope has stopped on interrupts, and not on a result. */
+  get stoppedOnInterrupts(): boolean {
+    return this.halted && this.isPaused();
+  }
+
   private isPaused(): boolean {
     return hasInterrupts(this.nodeContext ? this.haltResult?.data : this.haltResult);
   }
@@ -640,20 +683,7 @@ export class Runner {
 
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
-    this.path.push(id);
-    try {
-      await this.runInScope(run, (stepRun) => callback(this, stepRun));
-    } catch (e) {
-      // `agency.interrupt()` (and any future TS-helper that mirrors the
-      // codegen "halt + return" pattern) signals a halt by throwing
-      // `HaltSignal` so the surrounding step body unwinds without
-      // executing post-interrupt code. Absorb the signal here once the
-      // runner is in the halted state; everything else (real errors,
-      // RestoreSignal, etc.) propagates as usual.
-      if (!(e instanceof HaltSignal && this.halted)) throw e;
-    } finally {
-      this.path.pop();
-    }
+    await this.stoppable(id, run, (stepRun) => callback(this, stepRun));
 
     if (this.halted) return;
     this.clearDebugFlag(id);
@@ -730,9 +760,11 @@ export class Runner {
 
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
-    const result = await this.runInScope(run, (stepRun) =>
+    const stage = await this.stoppable(id, run, (stepRun) =>
       __pipeBind(input, (value: any) => fn(value, stepRun)),
     );
+    if (stage.stopped) return input;
+    const result = stage.value;
     this.frame.locals[`__pipe_result_${this.stepPath(id)}`] = result;
 
     if (hasInterrupts(result)) {
@@ -776,7 +808,11 @@ export class Runner {
 
     if (await this.maybeDebugHook(id, run)) return;
 
-    const opts = typeof optsArg === "function" ? await optsArg(run) : optsArg;
+    const evaluated = await this.stoppable(id, run, (stepRun) =>
+      typeof optsArg === "function" ? optsArg(stepRun) : optsArg,
+    );
+    if (evaluated.stopped) return;
+    const opts = evaluated.value;
 
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
@@ -1059,16 +1095,16 @@ export class Runner {
       // stdlib helpers that read `getRuntimeContext()`, so evaluate inside
       // the scope frame.
       if (this.frame.locals[condKey] === undefined) {
-        let branchIndex = -1;
-        await this.runInScope(run, async (stepRun) => {
+        const chosen = await this.stoppable(id, run, async (stepRun) => {
           for (let i = 0; i < branches.length; i++) {
             if (await branches[i].condition(stepRun)) {
-              branchIndex = i;
-              break;
+              return i;
             }
           }
+          return -1;
         });
-        this.frame.locals[condKey] = branchIndex;
+        if (chosen.stopped) return;
+        this.frame.locals[condKey] = chosen.value;
       }
 
       const branchIndex = this.frame.locals[condKey];
@@ -1158,7 +1194,11 @@ export class Runner {
 
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
-    const items_ = typeof items === "function" ? await items(run) : items;
+    const evaluated = await this.stoppable(id, run, (stepRun) =>
+      typeof items === "function" ? items(stepRun) : items,
+    );
+    if (evaluated.stopped) return;
+    const items_ = evaluated.value;
 
     const iterKey =
       this.path.length === 0 ? `__iteration_${id}` : `__iteration_${this.key()}.${id}`;
@@ -1277,7 +1317,12 @@ export class Runner {
     const roundKey = iterKey.replace("__iteration_", "__round_");
     let resuming = this.frame.locals[roundKey] === true;
 
-    while (resuming || (await this.runInScope(run, async (stepRun) => condition(stepRun)))) {
+    while (true) {
+      if (!resuming) {
+        const again = await this.stoppable(id, run, condition);
+        if (again.stopped) return;
+        if (!again.value) break;
+      }
       if (this.halted) return;
 
       resuming = false;

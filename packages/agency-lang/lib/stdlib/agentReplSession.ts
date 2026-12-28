@@ -5,7 +5,7 @@
 // checkpoint with the person asked. See docs/dev/agents/agent-sessions.md.
 import { isAborted } from "../runtime/abortedResult.js";
 import { currentRun, type Run } from "../runtime/asyncContext.js";
-import { __call } from "../runtime/call.js";
+import { callForOutcome } from "../runtime/call.js";
 import { checkpointFor, getCheckpointFor } from "../runtime/checkpoint.js";
 import { hasInterrupts, type Interrupt } from "../runtime/interrupts.js";
 import { getModuleFingerprint } from "../runtime/moduleFingerprintRegistry.js";
@@ -56,8 +56,10 @@ export function _installSessionHooks(
   session.set({ ...session.get(), hooks: { onSubmit, afterLine, whileWaiting } });
 }
 
+/** Call one of the agent's functions. The interrupts of a line that paused
+ *  come back as a value, so that they can be saved with the session. */
 function call(run: Run, fn: unknown, ...args: unknown[]): Promise<unknown> {
-  return __call(run, fn, { type: "positional", args });
+  return callForOutcome(run, fn, { type: "positional", args });
 }
 
 async function save(run: Run, target: SaveTarget, checkpoint: unknown): Promise<void> {

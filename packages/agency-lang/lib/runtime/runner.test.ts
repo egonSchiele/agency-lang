@@ -17,6 +17,7 @@ import {
 import { TimeGuard } from "./guard.js";
 import { interrupt } from "./interrupts.js";
 import { AgencyCancelledError, PauseSignal, readCause } from "./errors.js";
+import { __call } from "./call.js";
 import { callHook, isInsideCallback } from "./hooks.js";
 import { executingHandlers, runAsHandler } from "./executingHandlers.js";
 import { withCallDepth } from "./callDepth.js";
@@ -1819,5 +1820,89 @@ describe("a resumed step that stops again", () => {
     expect(asked).toEqual([]);
     expect(runner.haltResult[0].checkpoint.stepPath).toBe("2.1");
     await expectAskToGetItsFrame(runner.haltResult);
+  });
+});
+
+describe("Runner — a call that pauses in part of a statement", () => {
+  const questions = [interrupt({ message: "go on?", effect: "demo::ask" } as any)];
+
+  /** Runs statement `id`, whose condition, list, options or stage is `ask`. */
+  type Statement = (
+    runner: Runner,
+    id: number,
+    ask: (run: Run) => Promise<any>,
+    body: () => Promise<void>,
+  ) => Promise<unknown>;
+  const statements: [string, Statement][] = [
+    [
+      "the condition of an if",
+      (runner, id, ask, body) => runner.ifElse(id, testRun(), [{ condition: ask, body }], body),
+    ],
+    [
+      "the condition of a while",
+      (runner, id, ask, body) => runner.whileLoop(id, testRun(), ask, body),
+    ],
+    ["the list of a for", (runner, id, ask, body) => runner.loop(id, testRun(), ask, body)],
+    [
+      "the options of a thread",
+      (runner, id, ask, body) => runner.thread(id, testRun(), "create", ask, body),
+    ],
+    [
+      "a stage of a pipe",
+      (runner, id, ask) => runner.pipe(id, testRun(), "input", (_value, run) => ask(run)),
+    ],
+  ];
+
+  /** Runs `statement` with a call that pauses in it, then one more step. */
+  async function pausedIn(statement: Statement, id: number) {
+    const frame = makeFrame();
+    frame.step = id;
+    const runner = new Runner(makeMockCtx(), frame, {
+      stack: new StateStack(),
+      threads: new ThreadStore(),
+    });
+    const ran: string[] = [];
+    let askedAt: string | undefined;
+    const ask = (run: Run) => {
+      askedAt = run.callsite?.stepPath;
+      return __call(run, () => questions, { type: "positional", args: [] });
+    };
+    await statement(runner, id, ask, async () => void ran.push("body"));
+    await runner.step(id + 1, testRun(), async () => void ran.push("next"));
+    return { frame, runner, ran, askedAt };
+  }
+
+  statements.forEach(([name, statement]) => {
+    it(`${name} stops the scope there`, async () => {
+      const { frame, runner, ran } = await pausedIn(statement, 0);
+      expect(ran).toEqual([]);
+      expect(runner.haltResult).toBe(questions);
+      // The statement is not done, so a resume enters it again.
+      expect(frame.step).toBe(0);
+    });
+  });
+
+  it("a condition whose helper swallowed the stop picks no branch", async () => {
+    const frame = makeFrame();
+    const runner = new Runner(makeMockCtx(), frame, {
+      stack: new StateStack(),
+      threads: new ThreadStore(),
+    });
+    const swallows = async (run: Run) => {
+      await __call(run, () => questions, { type: "positional", args: [] }).catch(() => {});
+      return true;
+    };
+    await runner.ifElse(0, testRun(), [{ condition: swallows, body: async () => {} }]);
+    expect(runner.haltResult).toBe(questions);
+    expect(frame.locals["__condbranch_0"]).toBeUndefined();
+  });
+
+  // An interrupt raised from TypeScript keeps its answer under this path.
+  // Two statements with one path would share an answer.
+  statements.forEach(([name, statement]) => {
+    it(`${name} runs under the id of its statement`, async () => {
+      expect((await pausedIn(statement, 0)).askedAt).toBe("0");
+      expect((await pausedIn(statement, 3)).askedAt).toBe("3");
+    });
   });
 });

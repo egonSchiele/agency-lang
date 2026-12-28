@@ -19,6 +19,8 @@ node main() {
 }
 ```
 
+A fork decides its branches when it starts. If the list changes while the branches are running, no branch is added or dropped.
+
 ## `race`
 
 `race` is similar to `fork`, but instead of waiting for all the branches to finish, it returns as soon as one thread finishes and cancels the other branches.

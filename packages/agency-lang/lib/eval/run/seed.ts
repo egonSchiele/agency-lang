@@ -4,7 +4,8 @@ import * as path from "path";
 import { agentClosure } from "@/analysis/closure.js";
 import type { AgencyConfig } from "@/config/config.js";
 import { CONFIG_FILE, LOCAL_CONFIG_FILE } from "@/config/target.js";
-import { compile } from "@/compiler/defaultSession.js";
+import { createBuildSession } from "@/compiler/buildSession.js";
+import { CompileClosureError } from "@/compiler/compileClosure.js";
 import { RunStrategy } from "@/importStrategy.js";
 
 /** Which files a run needs: the agent's own (computed from its imports) and
@@ -154,12 +155,16 @@ export function compileAgent(
   config: AgencyConfig,
 ): string {
   const entryAgency = resolveWithin(workdirPath, agentRelPath);
-  const compiledEntryPath = compile(config, entryAgency, undefined, {
+  const compiled = createBuildSession().compile(config, {
+    entries: [entryAgency],
     importStrategy: new RunStrategy(),
     quiet: true,
   });
-  if (compiledEntryPath === null) {
+  if (!compiled.ok) {
+    throw new CompileClosureError(compiled.errors.join("\n"));
+  }
+  if (compiled.scriptPath === null) {
     throw new Error(`Failed to compile ${entryAgency}`);
   }
-  return compiledEntryPath;
+  return compiled.scriptPath;
 }

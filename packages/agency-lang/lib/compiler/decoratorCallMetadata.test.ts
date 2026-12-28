@@ -104,14 +104,17 @@ describe("decorator metadata across compilation outputs", () => {
         { outDir: path.join(workDir, "built") },
         { entries: ["source.agency"], quiet: true },
       );
-      expect(besideSource).not.toBeNull();
-      expect(relocated).toBe(path.join(workDir, "built", "source.js"));
-      const original = runModule(path.resolve(besideSource!));
+      expect(besideSource).toEqual({ ok: true, scriptPath: "source.js" });
+      expect(relocated).toEqual({
+        ok: true,
+        scriptPath: path.join(workDir, "built", "source.js"),
+      });
+      const original = runModule(path.join(workDir, "source.js"));
       // The id is the path from the module root, here this package's
       // folder, and not from the current folder.
       const moduleId = moduleIdFor(path.join(workDir, "source.agency"));
       expect(original).toEqual({ id: `${moduleId}:selected`, inToolCall: false });
-      expect(runModule(relocated!)).toEqual(original);
+      expect(runModule(path.join(workDir, "built", "source.js"))).toEqual(original);
     } finally {
       process.chdir(previousCwd);
     }

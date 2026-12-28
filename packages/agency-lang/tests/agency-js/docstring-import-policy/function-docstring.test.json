@@ -1,0 +1,9 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "expectedOutput": "\"hello Ada\"",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

@@ -149,7 +149,7 @@ because the check has no types and the real `window.eval` must not pass.
 
 The type checker is off by default, so reporting this from the checker
 alone would not stop a build. Three places call the function: the type
-checker, `checkTreeRefusalsOrExit` in `lib/compiler/buildSession.ts`
+checker, `checkTreeRefusalsOrThrow` in `lib/compiler/buildSession.ts`
 (`agency run`, `compile`, `test`), and `compileSource` in
 `lib/compiler/compile.ts` (code compiled at run time). The last two run it
 whatever the checker settings are, as they do for the `?` refusals.

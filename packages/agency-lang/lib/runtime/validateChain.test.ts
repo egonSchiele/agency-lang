@@ -7,6 +7,7 @@ import {
   type AgencyValidator,
   type TypeValidationDescriptor,
 } from "./validateChain.js";
+import { interrupt } from "./interrupts.js";
 import { success, failure, isFailure, isSuccess, type ResultFailure } from "./result.js";
 import { testRun, withTestFrame } from "./__tests__/testHelpers.js";
 
@@ -33,6 +34,23 @@ describe("__validateChain", () => {
   it("returns Zod failure on structural mismatch", async () => {
     const r = await __validateChain(testRun(), "nope", z.number(), []);
     expect(isFailure(r)).toBe(true);
+  });
+
+  it("fails when a validator raised an interrupt nothing answered", async () => {
+    async function askFirst() {
+      return [
+        interrupt({ effect: "test::check", message: "ok?", data: {}, origin: "t", runId: "r" }),
+      ];
+    }
+    const later = vi.fn(async (v: unknown) => success(v));
+    const r = await __validateChain(testRun(), 4, z.number(), [
+      askFirst as unknown as AgencyValidator,
+      later,
+    ]);
+    expect((r as ResultFailure).error).toContain(
+      "the validator 'askFirst' raised an interrupt that no handler answered",
+    );
+    expect(later).not.toHaveBeenCalled();
   });
 
   it("short-circuits on first validator failure", async () => {

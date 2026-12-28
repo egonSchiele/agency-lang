@@ -1,0 +1,21 @@
+def half(x: number): Result {
+  if (x % 2 != 0) {
+    return failure("odd")
+  }
+  return success(x / 2)
+}
+
+// A pipe that is returned becomes a temp, so each stage gets a step.
+def quarter(x: number): Result {
+  return success(x) |> half |> half
+}
+
+// The same for a pipe passed as an argument.
+def show(result: Result): string {
+  return "${result}"
+}
+
+node main() {
+  const shown = show(success(8) |> half |> half)
+  return shown
+}

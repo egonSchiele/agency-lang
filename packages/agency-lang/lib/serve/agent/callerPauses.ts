@@ -183,7 +183,7 @@ function answersProblem(interrupts: Interrupt[], answers: WireHeldAnswer[]): str
   return `the run waits on ${interrupts.length} interrupts, and each needs exactly one answer`;
 }
 
-const UPDATED_ERRORS = ["CheckpointCodeChangedError", "OldCheckpointError"];
+const UPDATED_ERRORS = ["CheckpointCodeChangedError", "CheckpointFormatError"];
 
 /** A resume fails this way when the program was compiled again, or Agency was
  *  upgraded, after the run paused. Told by name: the compiled program has its

@@ -230,6 +230,7 @@ runner.halt(__stack.args.x * 2)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -362,6 +363,7 @@ runner.halt(__stack.args.a * __stack.args.b)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -515,6 +517,7 @@ runner.halt(await success(__stack.args.a / __stack.args.b))
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -758,6 +761,7 @@ __stack.locals.__pipe_4 = __stack.locals.__hoist_4;
           args: [__pipeArg]
         }))(__pipeValue));
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(17, __run, async (__run) => {
 await callHook(__run, {

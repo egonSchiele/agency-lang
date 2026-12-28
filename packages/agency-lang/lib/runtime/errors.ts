@@ -22,19 +22,6 @@ export class CheckpointError extends Error {
   }
 }
 
-/** A resume was refused because an older version of Agency saved the
- *  checkpoint in a form this one cannot restore. Terminal: the caller starts
- *  a fresh run. */
-export class OldCheckpointError extends CheckpointError {
-  constructor() {
-    super(
-      "This run was saved by an older version of Agency and holds a function that cannot be " +
-        "restored. Start a new run, or resume this one with the version of Agency that saved it.",
-    );
-    this.name = "OldCheckpointError";
-  }
-}
-
 /** An edit to a checkpoint was refused before any resume: every reason
  *  is in `refusals`, one per edit or broken invariant. */
 export class CheckpointEditError extends Error {
@@ -62,6 +49,18 @@ export class CheckpointCodeChangedError extends Error {
         `The checkpoint ran code with fingerprint ${fingerprintPrefix(checkpointHash)}; ${current}.`,
     );
     this.name = "CheckpointCodeChangedError";
+  }
+}
+
+/** Thrown by a restore of a checkpoint that another version of Agency wrote
+ *  in a format this one can't resume. */
+export class CheckpointFormatError extends Error {
+  constructor() {
+    super(
+      "Cannot resume: this checkpoint was saved by another version of Agency, and this version " +
+        "can't go on from it. Run the program again from the start.",
+    );
+    this.name = "CheckpointFormatError";
   }
 }
 

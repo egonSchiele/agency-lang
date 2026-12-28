@@ -16,6 +16,7 @@ __bstack.args[{{{this.paramNameQuoted}}}] = {{{this.paramName}}};
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: {{{moduleId}}}, scopeName: {{{scopeName}}}, stack: __run.stack, threads: __run.threads });
 {{{finalizeDecl}}}try {
 {{{body}}}
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } catch (__blockError) {
 // An abort stopped this block. Like a function, the block returns an

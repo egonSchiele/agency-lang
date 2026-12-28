@@ -1,7 +1,6 @@
 import { CheckpointError, RestoreSignal } from "./errors.js";
 import type { RestoreOptions } from "./errors.js";
 import { currentRun, type Run } from "./asyncContext.js";
-import { assertCanRestore } from "./oldCheckpoint.js";
 import { Checkpoint } from "./state/checkpointStore.js";
 
 /**
@@ -67,7 +66,6 @@ export function restoreFor(
     // A checkpoint read back from a file is plain JSON, not an instance.
     const revived = Checkpoint.fromJSON(checkpointIdOrCheckpoint);
     if (!revived) throw new CheckpointError("Invalid checkpoint object passed to restore()");
-    assertCanRestore(revived);
     cp = revived;
   }
 

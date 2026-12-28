@@ -33,6 +33,7 @@ __bstack.args[{{{paramNameQuoted}}}] = __forkItem;
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: {{{moduleId}}}, scopeName: {{{scopeName}}}, stack: __run.stack, threads: __run.threads });
 try {
 {{{body}}}
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } finally {
 // This branch's own frame, by identity (StateStack.release).

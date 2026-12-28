@@ -30,6 +30,7 @@ export type Run = {
   callsite?: CallsiteLocation;
   runner?: Runner;
   decisions?: DecisionScope;
+  calls: CallCounter;
   callDepth: CallFrame | null;
   handlerChainDepth: number;
   executingHandlers: HandlerEntry[];
@@ -44,6 +45,8 @@ export type Run = {
 `callsite` is `{moduleId, scopeName, stepPath}` for the step that is executing. `Runner.runInScope` sets it, and `checkpoint()` reads it. A root run has none.
 
 `runner` is the `Runner` driving the current step. `agency.interrupt` reads it to call `runner.halt(...)`.
+
+`calls` counts the calls the current step has made, so that a resume can give each one its own saved frame. `Runner.runInScope` starts a new count for every step. A child run is a copy that points at the same counter, so a call through `run.call` in a helper is counted with the step's direct calls. A handler and a callback get `uncountedCalls()`. See "Which saved frame a call gets" in `docs/misc/stateStack.md`.
 
 `log` is the logger for the run's branch. See [Logging](#logging).
 

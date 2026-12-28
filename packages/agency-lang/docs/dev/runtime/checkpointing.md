@@ -20,7 +20,7 @@ The core API has three functions:
 ```typescript
 class Checkpoint {
   id: number;               // incrementing numeric ID
-  format?: number;          // the form its values are in, absent on a checkpoint from an older version
+  format?: number;          // which version of this shape it was saved in
   stack: StateStackJSON;    // serialized call stack (frames, locals, step counters, threads)
   globals: GlobalStoreJSON; // serialized global variables per module
   nodeId: string;           // which graph node was active when the checkpoint was taken
@@ -81,40 +81,26 @@ A function is recognised by `AgencyFunction.isBranded`, which no record passes. 
 
 ### Checkpoints from an older version
 
-Before the `format` field, a checkpoint held live values. A host that saved one with plain `JSON.stringify` kept a function's fields without the function, and the runtime rebuilt the function from them. Those fields look the same as a record a model wrote, so the runtime now refuses such a checkpoint with `OldCheckpointError`. `lib/runtime/oldCheckpoint.ts` makes the check on every restore. An older checkpoint that holds no such record is still restored.
+Every one is refused. `format` holds the value `CHECKPOINT_FORMAT` had when the checkpoint was saved, and a checkpoint from before the field has none. A restore compares it first (`assertCurrentFormat` in `lib/runtime/resumeSetup.ts`) and throws `CheckpointFormatError` when it is not the current number.
 
-A block is a function in the frame of the call it was passed to. So an older checkpoint that paused inside any block holds a raw copy and is refused, even when the program has no function in a variable. Three programs that an older version paused and a host saved with `JSON.stringify`:
+An older checkpoint cannot be resumed correctly, for two reasons:
 
-```
-// Refused: a function in a variable.
-node holdsFunction() {
-  const fn = helper
-  const answer = interrupt test::pause("continue?", {})
-  return fn()
-}
+- **Its frames do not say which call they belong to.** A resume gives a saved frame only to the call that made it (`docs/misc/stateStack.md`), and an older frame has no `calledFrom` to compare.
+- **Its values may not be in tagged form.** An older checkpoint held live values, and a host that saved one with plain `JSON.stringify` kept a function's fields without the function. Those fields look the same as a record a model wrote.
 
-// Refused: the pause is inside a block.
-node pausesInBlock() {
-  const names = ["a", "b"]
-  const out = map(names) as name {
-    const answer = interrupt test::pause("continue?", { name: name })
-    return "${name}!"
-  }
-  return out
-}
+What each person sees:
 
-// Resumes: a model calls a tool and the tool raises the interrupt.
-// No frame holds a function.
-node toolAsks() {
-  return llm("call the tool", { tools: [approvalTool] })
-}
-```
+| Saved run | What happens |
+| --- | --- |
+| `agency resume` | The message alone, and exit code 1. The program did not crash, so there is no crash banner and no stack trace (`runCliEntry` in `lib/runtime/cliEntry.ts`) |
+| `agency agent --resume` | "This session was saved by an earlier version of agency agent and can't be continued." |
+| A TypeScript host | `CheckpointFormatError`, which asks the user to run the program again from the start |
+| HTTP `/resume` | Status 409 with that message, as for changed code |
+| A run paused for another agent (`agency listen`) | The reply for an agent that was updated while the caller waited |
 
-Some older checkpoints were written with tags, such as the file a held run saves. Such a checkpoint is restored, and a function reference in it becomes the function it names. A raw copy and a reference are treated differently because of what this version can do with each. A raw copy is no longer rebuilt into a function, so the run would fail at its next call to it; refusing the checkpoint gives the person a message they can act on. A reference still names a registered function, so it still works.
+The number is checked at the restore and not when a checkpoint is read, so the debugger and the logs viewer still open an older one.
 
-The fix for issue #1365 covers checkpoints made by this version. When an older version made a checkpoint, it had already turned a record that looked like a function into the function, and it stored an ordinary reference. Nothing in the file shows where that reference came from. So a run that an older version paused resumes with what that version stored, and a record that had already become a function stays one.
-
-`agency resume` prints the refusal as a message and exits with code 1. The program did not crash, so there is no crash banner and no stack trace (`runCliEntry` in `lib/runtime/cliEntry.ts`).
+Raise `CHECKPOINT_FORMAT` when a change to what a checkpoint holds means an older one cannot be resumed correctly. Raising it ends every saved `agency agent` session.
 
 ### CheckpointStore
 

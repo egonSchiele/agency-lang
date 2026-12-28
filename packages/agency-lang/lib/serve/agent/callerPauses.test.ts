@@ -222,7 +222,7 @@ describe("a paused run its caller answers", () => {
   });
 
   // Review focus: an answer that comes after the program was recompiled.
-  it.each(["CheckpointCodeChangedError", "OldCheckpointError"])(
+  it.each(["CheckpointCodeChangedError", "CheckpointFormatError"])(
     "fails with one sentence on a %s, and is not put back",
     async (name) => {
       const changed = new Error("Cannot resume");

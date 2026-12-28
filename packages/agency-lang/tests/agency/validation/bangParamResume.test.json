@@ -74,7 +74,7 @@
       "nodeName": "validatorRaises",
       "description": "A validator that raises an interrupt fails the call instead of running the body unchecked",
       "input": "",
-      "expectedOutput": "[false,\"Argument \\\"when\\\" of scheduleAsked could not be checked: a validator for Asked raised an interrupt, and a parameter check cannot pause. Check the value with a cast on its own line before the call.\"]",
+      "expectedOutput": "[false,\"Argument \\\"when\\\" of scheduleAsked was refused: the validator 'askFirst' raised an interrupt that no handler answered, and a validator cannot pause. Raise the interrupt in the code that has the value, before the check.\"]",
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {

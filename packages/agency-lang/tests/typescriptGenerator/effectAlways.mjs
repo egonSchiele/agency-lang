@@ -227,6 +227,7 @@ runner.halt({
 return;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(2, __run, async (__run) => {
 await callHook(__run, {

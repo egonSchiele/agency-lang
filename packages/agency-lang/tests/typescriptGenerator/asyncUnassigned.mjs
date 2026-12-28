@@ -242,6 +242,7 @@ if (isAborted(__funcResult)) {
         }
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -491,6 +492,7 @@ return;
   },
 
 ]);
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } finally {
 // This branch's own frame, by identity (StateStack.release).
@@ -542,6 +544,7 @@ return;
   },
 
 ]);
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } finally {
 // This branch's own frame, by identity (StateStack.release).
@@ -591,6 +594,7 @@ return;
 
 ]);
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(4, __run, async (__run) => {
 await callHook(__run, {

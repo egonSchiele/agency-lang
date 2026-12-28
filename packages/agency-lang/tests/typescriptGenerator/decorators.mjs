@@ -281,6 +281,7 @@ runner.halt(__stack.locals.result)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -459,6 +460,7 @@ runner.halt(__stack.locals.last)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -645,6 +647,7 @@ await runner.step(1, __run, async (runner, __run) => {
 runner.halt(__stack.args.x + 1)
 return;
   });
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } catch (__blockError) {
 // An abort stopped this block. Like a function, the block returns an
@@ -675,6 +678,7 @@ __bsetup.stateStack.release(__bstack);
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -804,6 +808,7 @@ runner.halt(__stack.args.x + 1)
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -1042,6 +1047,7 @@ if (hasInterrupts(__bstack.locals.__promptVar)) {
 runner.halt(__self.__promptVar)
 return;
   });
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } catch (__blockError) {
 // An abort stopped this block. Like a function, the block returns an
@@ -1071,6 +1077,7 @@ __bsetup.stateStack.release(__bstack);
     }))
 return;
   });
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } catch (__blockError) {
 // An abort stopped this block. Like a function, the block returns an
@@ -1101,6 +1108,7 @@ __bsetup.stateStack.release(__bstack);
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -1281,6 +1289,7 @@ await runner.step(1, __run, async (runner, __run) => {
 runner.halt(__stack.args.a)
 return;
   });
+runner.refuseSkippedCalls(__run);
 return runner.halted ? runner.haltResult : undefined;
 } catch (__blockError) {
 // An abort stopped this block. Like a function, the block returns an
@@ -1311,6 +1320,7 @@ __bsetup.stateStack.release(__bstack);
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -1435,6 +1445,7 @@ runner.halt({
 return;
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(2, __run, async (__run) => {
 await callHook(__run, {

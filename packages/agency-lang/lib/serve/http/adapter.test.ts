@@ -10,7 +10,7 @@ import { returnedOutcome, threwOutcome, unusedPublicInvoke } from "../testOutcom
 import { createLogger } from "../../logger.js";
 import type { Logger } from "../../logger.js";
 import { GuardExceededError } from "../../runtime/guard.js";
-import { CheckpointCodeChangedError, OldCheckpointError } from "../../runtime/errors.js";
+import { CheckpointCodeChangedError, CheckpointFormatError } from "../../runtime/errors.js";
 import { testRun, withTestFrame } from "../../runtime/__tests__/testHelpers.js";
 
 // These tests call runtime functions that keep a value on the frame.
@@ -743,17 +743,6 @@ describe("root-budget trips surface as a typed budgetExceeded", () => {
     expect(result.body).toEqual({ success: false, error: "Tool execution failed" });
   });
 
-  it("maps the refusal of an older version's checkpoint to 409 with its message", async () => {
-    const handler = handlerFor(async () => {
-      throw new OldCheckpointError();
-    });
-    const result = await handler("POST", "/node/run", {});
-    expect(result.status).toBe(409);
-    expect((result.body as { error: string }).error).toContain(
-      "This run was saved by an older version of Agency",
-    );
-  });
-
   it("maps a code-changed refusal to 409 with the module named", async () => {
     const handler = handlerFor(async () => {
       throw new CheckpointCodeChangedError("mod.agency", "oldhash0000000", "newhash0000000");
@@ -763,5 +752,13 @@ describe("root-budget trips surface as a typed budgetExceeded", () => {
     expect(result.body).toMatchObject({ success: false });
     expect((result.body as { error: string }).error).toContain("mod.agency");
     expect((result.body as { error: string }).error).toContain("oldhash00000…");
+  });
+  it("maps a checkpoint in an older format to 409", async () => {
+    const handler = handlerFor(async () => {
+      throw new CheckpointFormatError();
+    });
+    const result = await handler("POST", "/node/run", {});
+    expect(result.status).toBe(409);
+    expect((result.body as { error: string }).error).toContain("another version of Agency");
   });
 });

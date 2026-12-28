@@ -19,13 +19,15 @@ import type { RunUsage } from "../invocationUsage.js";
 import { copyHeldJob, type HeldJob } from "../jobs/heldJobs.js";
 import type { HeldConnection } from "../connections/heldConnections.js";
 
-/** Written on every checkpoint whose values are in tagged form
- *  (`toTaggedJSON`). A checkpoint without it is from an older version, which
- *  kept live values; see `oldCheckpoint.ts`. */
-const CHECKPOINT_FORMAT = 1;
-
 /** Label used for pinned checkpoints created at function entry for Result error handling. */
 export const RESULT_ENTRY_LABEL = "result-entry";
+
+/** The format of the checkpoints this version writes, and the only one it
+ *  restores. Raise it when a change to the state on the stack means an older
+ *  checkpoint would resume wrongly. A checkpoint with no number is from
+ *  before frames recorded which call they belong to, and its values may not
+ *  be in tagged form (`toTaggedJSON`). */
+export const CHECKPOINT_FORMAT = 2;
 
 let globalCheckpointCounter = 0;
 
@@ -199,7 +201,7 @@ export type CheckpointArgs = {
 
 export type CheckpointJSON = {
   id: number;
-  /** Absent on a checkpoint from an older version. */
+  /** Absent on a checkpoint from before `CHECKPOINT_FORMAT` was written. */
   format?: number;
   stack: StateStackJSON;
   globals: GlobalStoreJSON;
@@ -307,8 +309,9 @@ export function frameName(scopeName: string | null | undefined): string {
 
 export class Checkpoint implements SourceLocation {
   public id: number;
-  /** Which form the values are in. Absent on a checkpoint from an older
-   *  version. */
+  /** The `CHECKPOINT_FORMAT` it was written in. Checked when it is
+   *  restored and not when it is read, so the debugger and the logs viewer
+   *  still open an older one. */
   public format?: number;
   public stack: StateStackJSON;
   public globals: GlobalStoreJSON;

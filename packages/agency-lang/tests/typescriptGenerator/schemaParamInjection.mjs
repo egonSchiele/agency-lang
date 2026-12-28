@@ -241,6 +241,7 @@ runner.halt(await __callMethod(__run, __stack.args.s, "parseJSON", {
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -380,6 +381,7 @@ runner.halt(await __call(__run, parseValue, {
 return;
       });
     })
+    runner.refuseSkippedCalls(__run);
     if (runner.halted) {
       if (isFailure(runner.haltResult)) {
         stampFailureBoundary(runner.haltResult, __activation.__destructiveRan ?? false)
@@ -656,6 +658,7 @@ if (isAborted(__funcResult)) {
           }
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(11, __run, async (__run) => {
 await callHook(__run, {

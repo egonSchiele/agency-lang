@@ -1,6 +1,6 @@
 import type { Guard, GuardExceededError } from "./guard.js";
 import { GuardScope } from "./guardScope.js";
-import type { StateStack } from "./state/stateStack.js";
+import type { State, StateStack } from "./state/stateStack.js";
 import type { RuntimeContext } from "./state/context.js";
 import {
   checkpointInterrupts,
@@ -44,6 +44,8 @@ import type { Run } from "./asyncContext.js";
 export async function raiseGuardTripsUntilClear(
   run: Run,
   stack: StateStack,
+  /** The frame that would pause to ask. */
+  frame: State,
   detect: () => GuardExceededError | null = () => stack.detectTrippedGuard(),
 ): Promise<Interrupt[] | void> {
   const ctx = run.ctx;
@@ -69,7 +71,7 @@ export async function raiseGuardTripsUntilClear(
       continue;
     }
 
-    const outcome = await raiseOneTrip(run, ctx, stack, tripped, err);
+    const outcome = await raiseOneTrip(run, ctx, stack, frame, tripped, err);
     if (outcome !== undefined) return outcome; // unanswered: surface
   }
 }
@@ -82,6 +84,7 @@ async function raiseOneTrip(
   run: Run,
   ctx: RuntimeContext<any>,
   stack: StateStack,
+  frame: State,
   tripped: Guard,
   err: GuardExceededError,
 ): Promise<Interrupt[] | undefined> {
@@ -156,6 +159,7 @@ async function raiseOneTrip(
           // this guard cannot adjudicate it.
           eligible: (entry) => !entry.liveGuardIds.includes(tripped.guardId),
           stack,
+          frame,
         },
       );
       if (isApproved(verdict) || isRejected(verdict)) {
@@ -350,6 +354,7 @@ export async function raiseGuardTripsAtStep(args: {
   run: Run;
   ctx: RuntimeContext<any>;
   stack: StateStack;
+  frame: State;
   location: SourceLocationOpts;
   isNodeContext: boolean;
   threads: unknown;
@@ -362,7 +367,7 @@ export async function raiseGuardTripsAtStep(args: {
   // cost guard left over budget by a REJECTED gate question would be
   // re-asked at every following step, delivering its reject outside the
   // owning guard boundary.
-  const outcome = await raiseGuardTripsUntilClear(args.run, stack, () =>
+  const outcome = await raiseGuardTripsUntilClear(args.run, stack, args.frame, () =>
     stack.detectStepRaisableTrip(),
   );
   if (outcome === undefined) return false; // clear — run the step

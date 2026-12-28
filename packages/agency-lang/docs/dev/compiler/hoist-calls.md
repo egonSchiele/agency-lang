@@ -19,7 +19,9 @@ Each statement is a runner step, and step results live on `__stack.locals`, whic
 
 ## Why this exists
 
-Resume replay hands saved frames to functions positionally: `StateStack.getNewState()` in deserialize mode shifts the next saved frame to whoever asks. The statement in progress at a pause re-runs its whole body, including helpers that already completed and were not checkpointed. Those helpers consumed frames belonging to still-live functions. The still-live function then got a blank frame, believed it never ran, and re-issued work. The visible symptom was OpenAI rejecting a request whose thread ended with an unanswered tool call: `400 No tool output found for function call`.
+The statement in progress at a pause runs again from its start on the resume. In `llm(msg, llmOptions(...))`, a pause inside `llm` would run `llmOptions` a second time. If `llmOptions` spends money or writes a file, it does that twice.
+
+The runtime does not allow such a pause. When a step has finished one call and a later one raises an interrupt no handler settles, the interrupt is rejected. See "Refusing a pause that could not be resumed" in `docs/misc/stateStack.md`. So without this pass, ordinary code like the example above could not ask a person anything.
 
 The full position analysis lives in the header comment of `lib/utils/expressionSlots.ts`, next to the table it describes.
 
@@ -39,11 +41,12 @@ The full position analysis lives in the header comment of `lib/utils/expressionS
 | the fallback of `catch` | opaque | it runs only when the left side is a failure |
 | short-circuit right sides | opaque | may never execute |
 | if-expression branches | hoisted within, never across | an if-expression lowers to an `ifElse` whose branches are statement bodies, so a temp lands inside the branch it belongs to. `hoistPositions.test.ts` pins this against the pass |
-| a checked cast, `x as T!` | becomes a temp, under the same rules as a call | a `@validate` validator is an Agency function and can pause |
+| a checked cast, `x as T!` | becomes a temp, under the same rules as a call | a `@validate` validator is an Agency function, and a cast in the same statement as a pausing call would run it again on the resume |
 | the `?` operator, `expr?` | the chain is split at each `?`: a temp, an `isFailure` temp, and an `if` that returns the temp | it is an early return, which has to be a step; a bare `foo()?` statement gets its own dispatcher case. See `docs/dev/language/unwrap-operator.md` |
 | a `!` parameter check | not the pass's job: the check runs inside the function's step 0 | the check is emitted by codegen, not written in the source, so no statement exists to lift; step 0 runs once and a resume skips it. See the "step 0" section of `docs/dev/language/validation-annotations.md` |
 | pipe stages | opaque | already memoized per step and failure-gated |
 | pipe input | hoist | evaluated inline at statement level, outside the memoization |
+| a pipe chain that is returned or passed as an argument, `return a \|> f \|> g` | the whole chain becomes a temp, and the statement uses the temp | only a pipe that is the value of an assignment gets a step for each stage (`PipeChainEmitter`). Left where it was, the stages would run in one step, and a pause in `g` would be refused because `f` had finished before it. `tests/agency/result/pipe-interrupt-returned.agency` covers both |
 | a statement under `with approve`, `with reject` or `with propagate` | lowered like any other statement. One resulting statement keeps the `with`. More than one go in a `handle` block with the same handler | a `with` holds exactly one statement, and a temp outside it would run outside the handler the author wrote. See "A statement under `with`" below |
 | `static` wrapped statements | opaque | `static` belongs to init-topsort |
 | handler functions (`with (data) { }`) | never touched | a handler never pauses (the runtime refuses it), so no replay can re-run a call there; and handlers are safety infrastructure |
@@ -118,15 +121,29 @@ Rules:
 
 `tests/agency/handlers/with-modifier-argument.agency` covers the three builtins with an interrupt from the argument and from the outer call.
 
-## The tripwire
+## The error for a shape the pass does not cover
 
-Residual shapes the pass does not cover can still desync. There are four of them. Calls nested inside opaque positions, meaning short-circuit right sides, catch fallbacks, a `try` used as an argument of another call, and a `try` operand that holds a nested interrupt, a checked cast or another `try`. Block bodies nested inside opaque expressions. Mid-chain method calls inside a hoisted access chain: the chain BASE and every argument hoist, so what remains is a later chain segment re-running an earlier method call. Finally, one hole the expressionSlots refactor DISCOVERED in the original pass and preserved for behavior identity: bare expression statements, such as the parsed form of `print(...) + greet`. Closing it is a deliberate follow-up with its own fixtures, not a refactor side effect. Those now fail loudly instead of corrupting silently: every frame is stamped with its owner's scope name at CLAIM time, and a mismatched claim throws
+A statement the pass leaves whole can still make two calls. There are four such shapes. Calls nested inside opaque positions, meaning short-circuit right sides, catch fallbacks, a `try` used as an argument of another call, and a `try` operand that holds a nested interrupt, a checked cast or another `try`. Block bodies nested inside opaque expressions. Mid-chain method calls inside a hoisted access chain: the chain BASE and every argument hoist, so what remains is a later chain segment re-running an earlier method call. Finally, one hole the expressionSlots refactor DISCOVERED in the original pass and preserved for behavior identity: bare expression statements, such as the parsed form of `print(...) + greet`. Closing it is a deliberate follow-up with its own fixtures, not a refactor side effect. Here is one a user can write:
+
+```agency
+const saved = save(first) catch save(second)
+```
+
+Say `save(first)` fails and `save(second)` raises an interrupt that no handler settles. A resume would run `save(first)` again, so the interrupt is rejected and nobody is asked. The rejection says
+
+```
+`save` paused, and this step called `save` before it. Move the first call to its own line.
+```
+
+A pause that is not a raise, such as a debugger stop, is not refused. There the resume stops with the same message as an error, and logs a statelog `runtimeError` event. The event is needed as well as the throw, because a throw becomes a failure at a function's boundary and the code after it can drop the failure.
+
+Every frame also records its owner's scope name and module when it is claimed. A frame claimed by a function with another name throws
 
 ```
 Resume desync: function "X" tried to claim the saved state of "Y".
 ```
 
-plus a statelog `runtimeError` event. Seeing this error always means a toolchain bug, never a bug in the user's program — report it with the program that produced it. The statelog emit is not redundant with the throw: throws convert to Failures at def boundaries and can be laundered by fail-open code; the event survives.
+The call matched but the function did not, for example because the step called a variable that now holds another function.
 
 **Which code claims frames, and which merely runs on one.** Claiming (pulling a frame from the stack) and running on a frame are different events, and only claims stamp:
 

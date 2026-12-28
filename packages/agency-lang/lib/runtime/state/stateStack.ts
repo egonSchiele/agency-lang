@@ -9,6 +9,17 @@ import { type Clock, realClock } from "../clock.js";
 import type { StatelogClient } from "../../statelogClient.js";
 import type { GlobalStoreJSON } from "./globalStore.js";
 import { ThreadStoreJSON } from "./threadStore.js";
+import {
+  failResume,
+  fromSameStep,
+  isSameCall,
+  skippedCallMessage,
+  earlierCallMessage,
+  finishedBefore,
+  noteFinished,
+  type CalledFrom,
+  type CalledFromJSON,
+} from "./calledFrom.js";
 
 export type BranchState = {
   // each branch gets its own state stack
@@ -113,6 +124,19 @@ export class State {
    *  with no user module (runPrompt, TS helpers); null means never claimed.
    *  Keyed by the compile-time moduleId (the cwd-relative input path). */
   moduleId: string | null = null;
+
+  /** The call this frame belongs to. Null for a node's frame and for the
+   *  frame of a fork branch, which have no caller on their stack. */
+  calledFrom: CalledFrom | null = null;
+
+  /** Live-only: the saved frame another call of the same step is waiting
+   *  for. Set on the frame `getNewState` gives a call that is not that one.
+   *  The claim that follows, which knows the call's name, throws. */
+  insteadOf?: State;
+
+  /** Live-only: the scope running on this frame has stopped on interrupts.
+   *  Its frame is released like any other, and its call has not finished. */
+  paused = false;
 
   constructor(
     opts: {
@@ -378,6 +402,7 @@ export type StateJSON = {
   branches?: Record<string, BranchStateJSON>;
   scopedCallbacks?: Array<{ name: string; fn: any }>;
   savedDraft?: { value: any };
+  calledFrom?: CalledFromJSON | null;
 };
 
 /** Stamp-or-check a frame claim. First claim stamps; a mismatched later
@@ -388,55 +413,48 @@ export type StateJSON = {
  *  not stamp — so this is called from frame-claim sites only, never
  *  the Runner constructor. Empty names never stamp: they mean a claim
  *  site forgot its name (Runner defaults scopeName to "").
- *  The statelog emit is not redundant with the throw: throws convert
- *  to Failures at def boundaries and can be laundered downstream; the
- *  event is the signal that survives. It goes to `log`, the logger of the
- *  run making the claim (with no logger there is no emit; the throw still
- *  fires). */
+ *
+ *  A frame marked `insteadOf` was given to a call that is not the one that
+ *  paused in this step. That is an error in the program, and this is where
+ *  the call's name is known. */
 export function claimFrameForScope(
   frame: State,
   scopeName: string,
   moduleId: string,
   log: StatelogClient | undefined,
 ): void {
+  if (frame.insteadOf !== undefined) {
+    failResume(log, earlierCallMessage(frame.insteadOf.scopeName, scopeName), scopeName);
+  }
   if (!scopeName) return;
   if (frame.scopeName === null || frame.scopeName === undefined) {
     frame.scopeName = scopeName;
     frame.moduleId = moduleId;
     return;
   }
-  if (frame.scopeName === scopeName) {
-    if (frame.moduleId === null || frame.moduleId === undefined) {
-      // A frame from a checkpoint written before moduleId existed: backfill on
-      // the matching re-claim so the next checkpoint covers this module again.
-      frame.moduleId = moduleId;
-      return;
-    }
-    if (moduleId && frame.moduleId && frame.moduleId !== moduleId) {
-      const msg =
-        `Resume desync: "${scopeName}" in module "${moduleId}" tried to claim ` +
-        `the saved state of "${scopeName}" in module "${frame.moduleId}". This ` +
-        `is a compiler/runtime bug — please report it with the program that produced it.`;
-      log?.error?.({
-        errorType: "runtimeError",
-        message: msg,
-        functionName: scopeName,
-      });
-      throw new Error(msg);
-    }
+  if (frame.scopeName !== scopeName) {
+    failResume(
+      log,
+      `Resume desync: function "${scopeName}" tried to claim the saved ` +
+        `state of "${frame.scopeName}". This is a compiler/runtime bug — ` +
+        `please report it with the program that produced it.`,
+      scopeName,
+    );
+  }
+  if (frame.moduleId === null || frame.moduleId === undefined) {
+    // A frame from a checkpoint written before moduleId existed: backfill on
+    // the matching re-claim so the next checkpoint covers this module again.
+    frame.moduleId = moduleId;
     return;
   }
-  if (frame.scopeName !== scopeName) {
-    const msg =
-      `Resume desync: function "${scopeName}" tried to claim the saved ` +
-      `state of "${frame.scopeName}". This is a compiler/runtime bug — ` +
-      `please report it with the program that produced it.`;
-    log?.error?.({
-      errorType: "runtimeError",
-      message: msg,
-      functionName: scopeName,
-    });
-    throw new Error(msg);
+  if (moduleId && frame.moduleId && frame.moduleId !== moduleId) {
+    failResume(
+      log,
+      `Resume desync: "${scopeName}" in module "${moduleId}" tried to claim ` +
+        `the saved state of "${scopeName}" in module "${frame.moduleId}". This ` +
+        `is a compiler/runtime bug — please report it with the program that produced it.`,
+      scopeName,
+    );
   }
 }
 
@@ -589,6 +607,11 @@ export class StateStack {
    *  starts empty.
    *  See docs/superpowers/specs/2026-07-19-issue-616-no-pause-inside-handlers-design.md */
   executingHandlerEntries: HandlerEntry[] = [];
+
+  /** Live-only: for the stack of a branch, the frame that holds the branch
+   *  and the stack that frame is on. `runBatch` sets it on every branch it
+   *  starts. */
+  holder?: { frame: State; stack: StateStack };
 
   /** Snapshot the parent mark into this branch stack. runBatch calls
    *  this alongside guard rehydration for every branch it starts: a
@@ -1077,33 +1100,93 @@ export class StateStack {
     this.mode = mode;
   }
 
-  getNewState(): State {
+  /** The saved frames no call has taken yet. They are at the front of
+   *  `stack`; a frame a call takes moves to the end. */
+  private waitingFrames(): State[] {
+    return this.mode === "deserialize" ? this.stack.slice(0, this.deserializeStackLength) : [];
+  }
+
+  private removeWaiting(frame: State): void {
+    this.stack.splice(this.stack.indexOf(frame), 1);
+    this.deserializeStackLength -= 1;
+  }
+
+  /** Drop the saved frames of the calls `caller` had made, and of the calls
+   *  those had made. Once `caller` is gone, nothing can take them. */
+  private dropCallsOf(caller: State): void {
+    const calls = this.waitingFrames().filter((frame) => frame.calledFrom?.frame === caller);
+    for (const call of calls) {
+      this.removeWaiting(call);
+      this.dropCallsOf(call);
+    }
+  }
+
+  /** The frame for a call made at `calledFrom`: the saved frame of that
+   *  same call when one is waiting, else a new one. A node and a fork
+   *  branch pass nothing, since their frame has no caller on this stack.
+   *
+   *  When another call of the same step is the one that paused, the new
+   *  frame says so in `insteadOf`, and is left off the stack: the claim that
+   *  follows throws. */
+  getNewState(calledFrom: CalledFrom | null = null): State {
     if (this.mode === "deserialize" && this.deserializeStackLength <= 0) {
       // console.log("Forcing mode to serialize, nothing left to deserialize");
       this.mode = "serialize";
     }
-    if (this.mode === "serialize") {
-      const newState = new State();
-      this.stack.push(newState);
-      return newState;
-    } else if (this.mode === "deserialize") {
-      this.deserializeStackLength -= 1;
-      const item = this.stack.shift();
-      if (item === undefined) {
-        throw new Error(
-          `Tried to deserialize state but stack is empty. This likely means there is a bug in the serialization/deserialization logic. Stack: ${JSON.stringify(this.toJSON())}`,
-        );
-      }
-      this.stack.push(item);
-      return item;
+    const from = calledFrom === null ? null : this.onThisStack(calledFrom);
+    const waiting = this.waitingFrames();
+    const saved = waiting.find((frame) => isSameCall(frame.calledFrom, from));
+    if (saved !== undefined) {
+      this.removeWaiting(saved);
+      this.stack.push(saved);
+      saved.calledFrom = from;
+      return saved;
     }
-    throw new Error(`Invalid mode: ${this.mode}`);
+    const frame = new State();
+    frame.calledFrom = from;
+    frame.insteadOf = waiting.find((other) => fromSameStep(other.calledFrom, from));
+    if (frame.insteadOf === undefined) {
+      this.stack.push(frame);
+    }
+    return frame;
+  }
+
+  /** `calledFrom` with a caller that is on another stack left out, as a
+   *  checkpoint of this stack would record it. */
+  private onThisStack(calledFrom: CalledFrom): CalledFrom {
+    const { frame } = calledFrom;
+    return frame === null || this.stack.includes(frame)
+      ? calledFrom
+      : { ...calledFrom, frame: null };
   }
 
   deserializeMode(): void {
     this.mode = "deserialize";
     this.deserializeStackLength = this.stack.length;
+    // A checkpoint taken inside a handler or a callback holds its frames.
+    // The statement that ran it runs again and starts it afresh, so nothing
+    // takes them.
+    for (const frame of this.waitingFrames()) {
+      if (frame.calledFrom?.number === null) {
+        this.removeWaiting(frame);
+        this.dropCallsOf(frame);
+      }
+    }
     this.stack.forEach((frame) => frame.deserializeMode());
+  }
+
+  /** Throw when a saved frame is waiting for a call that `caller` should
+   *  have made again by now and did not. With a `stepPath` it looks at the
+   *  calls of that step, without one at every call of the frame. */
+  refuseSkippedCall(caller: State, log: StatelogClient | undefined, stepPath?: string): void {
+    const skipped = this.waitingFrames().find(
+      ({ calledFrom }) =>
+        calledFrom?.frame === caller &&
+        (stepPath === undefined || calledFrom.stepPath === stepPath),
+    );
+    if (skipped !== undefined) {
+      failResume(log, skippedCallMessage(skipped), caller.scopeName ?? "");
+    }
   }
 
   /** True while a resume is still on its way back to the frame that
@@ -1136,26 +1219,18 @@ export class StateStack {
   }
 
   /**
-   * Drop the saved frames a call refused before it began would have
-   * claimed. On a resume, the frames still to be handed out are the paused
-   * chain in call order, and the next one belongs to the call now being
-   * made. When that call never starts (`enterCallable` refused it, because
-   * the host it resumed on lacks a capability), its frame and every frame
-   * below it are stale: they belong to a body that will not run. Left in
-   * place, the next call would claim them and fail with a resume desync.
-   * Does nothing outside a resume, or when the next frame is not this
-   * call's, since then the frames belong to something else.
+   * Drop the saved frames of a call that was refused before it began.
+   * `enterCallable` refuses one when the host it resumed on lacks a
+   * capability. Its body will not run, so nothing would take its frame or
+   * the frames of the calls it had made. Does nothing outside a resume.
    */
-  discardPausedChainFor(scopeName: string): void {
-    if (!this.hasUnclaimedFrames()) {
-      return;
+  discardPausedCall(calledFrom: CalledFrom): void {
+    const from = this.onThisStack(calledFrom);
+    const saved = this.waitingFrames().find((frame) => isSameCall(frame.calledFrom, from));
+    if (saved !== undefined) {
+      this.removeWaiting(saved);
+      this.dropCallsOf(saved);
     }
-    if (this.stack[0]?.scopeName !== scopeName) {
-      return;
-    }
-    this.stack.splice(0, this.deserializeStackLength);
-    this.deserializeStackLength = 0;
-    this.mode = "serialize";
   }
 
   /** Remove the top frame. Code compiled by an earlier version of Agency
@@ -1174,7 +1249,10 @@ export class StateStack {
    *  forwards, or callbacks fired from a child, each start on a copy of the
    *  same run. The first to finish must take its own frame, not the other's.
    *  A frame that is not on the stack is a desync, so that throws instead of
-   *  removing someone else's frame. */
+   *  removing someone else's frame.
+   *
+   *  A scope that ends by an error on a resume may not have reached the call
+   *  it had paused in. The saved frames of that call go with it. */
   release(frame: State): void {
     const index = this.stack.lastIndexOf(frame);
     if (index === -1) {
@@ -1185,6 +1263,29 @@ export class StateStack {
       );
     }
     this.stack.splice(index, 1);
+    this.dropCallsOf(frame);
+    if (!frame.paused) {
+      noteFinished(frame);
+    }
+  }
+
+  /**
+   * Why a pause in `frame` could never be resumed, or null when it could.
+   *
+   * A resume runs the step in progress again in every frame up to the root.
+   * When one of those steps had finished a call before the one it is in, the
+   * resume would make that call a second time, and stop with an error. This
+   * looks for one, so that a raise can be refused before a person is asked.
+   */
+  whyPauseCannotResume(frame: State | null): string | null {
+    if (frame === null) {
+      return this.holder ? this.holder.stack.whyPauseCannotResume(this.holder.frame) : null;
+    }
+    const finished = finishedBefore(frame);
+    if (finished !== null) {
+      return earlierCallMessage(frame.scopeName, finished.scopeName);
+    }
+    return this.whyPauseCannotResume(frame.calledFrom?.frame ?? null);
   }
 
   lastFrame(): State {
@@ -1277,9 +1378,19 @@ export class StateStack {
     }
   }
 
+  private calledFromJSON(calledFrom: CalledFrom | null): CalledFromJSON | null {
+    if (calledFrom === null) return null;
+    const { frame, stepPath, number } = calledFrom;
+    const position = frame === null ? -1 : this.stack.indexOf(frame);
+    return { frame: position === -1 ? null : position, stepPath, number };
+  }
+
   toJSON(): StateStackJSON {
     const json: StateStackJSON = {
-      stack: this.stack.map((frame) => frame.toJSON()),
+      stack: this.stack.map((frame) => ({
+        ...frame.toJSON(),
+        calledFrom: this.calledFromJSON(frame.calledFrom),
+      })),
       other: toTaggedJSON(this.other),
       mode: this.mode,
       deserializeStackLength: this.deserializeStackLength,
@@ -1335,7 +1446,16 @@ export class StateStack {
    *  and in the branch stacks under it, keeps it. */
   static fromJSON(json: StateStackJSON, clock: Clock = realClock): StateStack {
     const stateStack = new StateStack([], "serialize");
-    stateStack.stack = (json.stack || []).map((frame) => State.fromJSON(frame, clock));
+    const frames = (json.stack || []).map((frame) => State.fromJSON(frame, clock));
+    // A caller can come after a frame it called, in a checkpoint taken in
+    // the middle of a resume, so the callers are filled in once every frame
+    // is made.
+    (json.stack || []).forEach(({ calledFrom }, index) => {
+      if (!calledFrom) return;
+      const caller = calledFrom.frame === null ? null : (frames[calledFrom.frame] ?? null);
+      frames[index].calledFrom = { ...calledFrom, frame: caller };
+    });
+    stateStack.stack = frames;
     stateStack.nodesTraversed = json.nodesTraversed || [];
     stateStack.other = json.other || {};
     stateStack.mode = json.mode || "serialize";

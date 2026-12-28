@@ -516,7 +516,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
   // what makes resume sound: the gate body is idempotent (re-detect,
   // apply the recorded answer), while the llm-call bodies are not
   // (they push messages). See lib/runtime/guardTripInterrupt.ts.
-  const guardGate = () => raiseGuardTripsUntilClear(run, stateStack);
+  const guardGate = () => raiseGuardTripsUntilClear(run, stateStack, stack);
 
   // Message delivery at turn boundaries (attachments, guard feedback,
   // queueMessage entries, the round warning) lives in turnBoundary.ts.

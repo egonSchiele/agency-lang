@@ -239,6 +239,7 @@ __stack.locals.str = `hello`;
 __stack.locals.stringSlice = __stack.locals.str.slice(1, 3);
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(9, __run, async (__run) => {
 await callHook(__run, {

@@ -262,6 +262,7 @@ if (isAborted(__funcResult)) {
           });
         });
       })
+      runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
       await runner.hook(6, __run, async (__run) => {
 await callHook(__run, {

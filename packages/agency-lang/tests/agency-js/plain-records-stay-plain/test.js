@@ -39,33 +39,12 @@ const pausedVerdicts = (data) => ({
   real: data.real,
 });
 
-const tagged = records[1];
 const setLocal = [{ op: "setLocal", name: "local", value: records }];
 const schema = {
   type: "object",
   properties: { __nativeType: { type: "string" } },
   required: ["__nativeType"],
 };
-
-async function refusal(interrupts) {
-  try {
-    await resume(interrupts);
-    return "resumed";
-  } catch (error) {
-    return error.message;
-  }
-}
-
-/** A checkpoint as an older version saved it with `JSON.stringify`: no
- *  format, and a function left as its own fields. */
-function fromOlderVersion(interrupts, fn) {
-  const old = saved(interrupts);
-  for (const { checkpoint } of old) {
-    delete checkpoint.format;
-    checkpoint.stack.stack[0].locals.real = fn;
-  }
-  return old;
-}
 
 const result = {
   forked: eachVerdict((await forked(records)).data),
@@ -82,8 +61,6 @@ const result = {
   ).local,
   schemaWithTagName: await resume(saved(await pause(schemaWithTagName, schema))),
   registersRecord: await resume(await pause(registersRecord, records)),
-  olderWithFunction: await refusal(fromOlderVersion(await pause(paused, records), records[0])),
-  olderWithReference: (await resume(fromOlderVersion(await pause(paused, []), tagged), [])).real,
 };
 
 const again = await resume(saved(await pause(checkpointInVariable, records)), "restore");

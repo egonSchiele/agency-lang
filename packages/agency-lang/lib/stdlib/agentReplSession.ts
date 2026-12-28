@@ -7,11 +7,11 @@ import { isAborted } from "../runtime/abortedResult.js";
 import { currentRun, type Run } from "../runtime/asyncContext.js";
 import { __call } from "../runtime/call.js";
 import { checkpointFor, getCheckpointFor } from "../runtime/checkpoint.js";
-import { hasInterrupts } from "../runtime/interrupts.js";
+import { hasInterrupts, type Interrupt } from "../runtime/interrupts.js";
 import { getModuleFingerprint } from "../runtime/moduleFingerprintRegistry.js";
 import { processSlot } from "../runtime/processSlot.js";
-import { canRestore } from "../runtime/oldCheckpoint.js";
-import { Checkpoint } from "../runtime/state/checkpointStore.js";
+import { withResumableScope } from "../runtime/resumableScope.js";
+import { Checkpoint, CHECKPOINT_FORMAT } from "../runtime/state/checkpointStore.js";
 import { _saveSession, reportHerdrSession, type SessionRecord } from "./agentSessions.js";
 import { printAgentTrace } from "./agentToolTrace.js";
 import { _setReplResubmit } from "./cli.js";
@@ -70,12 +70,67 @@ async function save(run: Run, target: SaveTarget, checkpoint: unknown): Promise<
   }
 }
 
+/** Runs one line through the agent's `dispatch`. `asks` says whether an
+ *  approval no rule decides is asked about, or left unanswered. */
+async function dispatchLine(hooks: Hooks, line: string, asks: boolean): Promise<unknown> {
+  const run = currentRun();
+  let reply: unknown;
+  _setDefersUndecided(!asks);
+  try {
+    reply = await call(run, hooks.onSubmit, line);
+  } finally {
+    // Outside a submitted line the handler asks, as it does at startup.
+    _setDefersUndecided(false);
+  }
+  // A cancelled line (Esc) comes back as a value. It is thrown on, as the
+  // error the REPL reports as "cancelled", and nothing is saved for it.
+  if (isAborted(reply)) throw reply.toError();
+  return reply;
+}
+
+/** What came of running a line. `waiting` holds the interrupts of a line
+ *  that stopped on an approval and is to be picked up again. */
+type Dispatched = { reply: unknown; waiting: Interrupt[] | null };
+
+type LineOutcome = Dispatched & { target: SaveTarget };
+
+/** The line's calls into the agent, each in a step of its own: a step may
+ *  make one call that can pause. Comes back as interrupts when a call
+ *  stopped and is not to be picked up. */
+function runLine(hooks: Hooks, line: string, asks: boolean): Promise<LineOutcome | Interrupt[]> {
+  return withResumableScope({ name: "agentLine" }, async (s): Promise<LineOutcome> => {
+    const dispatched = await s.step(async (): Promise<Dispatched | Interrupt[]> => {
+      const reply = await dispatchLine(hooks, line, asks);
+      if (!hasInterrupts(reply)) {
+        return { reply, waiting: null };
+      }
+      // When the person was asked and the line still stopped, the interrupts
+      // are returned as they are, which stops this scope too.
+      return asks ? reply : { reply: null, waiting: reply };
+    });
+    if (hasInterrupts(dispatched)) {
+      // The scope returns the interrupts, whatever is returned here.
+      return { reply: null, waiting: dispatched, target: null };
+    }
+    const { reply, waiting } = dispatched as Dispatched;
+    // False ends the REPL.
+    if (reply === false) {
+      return { reply, waiting, target: null };
+    }
+    const target = await s.step(() =>
+      waiting ? call(currentRun(), hooks.whileWaiting) : call(currentRun(), hooks.afterLine, line),
+    );
+    return { reply, waiting, target: target as SaveTarget };
+  });
+}
+
 /**
  * The REPL's `onSubmit` for the agent.
  *
- * A line that runs to its end is saved once its Agency frames have
- * returned, so the checkpoint is "the REPL waiting at its prompt". A
- * checkpoint taken inside the line would carry the line's own frame.
+ * A line that runs to its end is saved once its frames have returned, the
+ * scope of `runLine` included, so the checkpoint is "the REPL waiting at
+ * its prompt". A checkpoint taken inside the scope would hold the finished
+ * line, and a resume would go back into it.
  *
  * While the line runs, an approval no rule decides is left unanswered. The
  * line then stops and comes back as its interrupts, the first of which
@@ -93,31 +148,19 @@ export async function _sessionOnSubmit(line: string): Promise<unknown> {
   const pickingUp = state.pickingUp;
   session.set({ ...state, pickingUp: false });
 
-  let reply: unknown;
-  _setDefersUndecided(!pickingUp);
-  try {
-    reply = await call(run, hooks.onSubmit, line);
-  } finally {
-    // Outside a submitted line the handler asks, as it does at startup.
-    _setDefersUndecided(false);
-  }
-  // A cancelled line (Esc) comes back as a value. It is thrown on, as the
-  // error the REPL reports as "cancelled", and nothing is saved for it.
-  if (isAborted(reply)) throw reply.toError();
-  // False ends the REPL.
-  if (reply === false) return reply;
-  if (hasInterrupts(reply)) {
-    // The person was asked, and the line still stopped: the REPL says so.
-    // Restoring again would ask the same thing forever.
-    if (pickingUp) return reply;
-    const checkpoint: unknown = reply[0].checkpoint;
-    if (checkpoint === undefined) return reply;
-    await save(run, (await call(run, hooks.whileWaiting)) as SaveTarget, checkpoint);
+  const outcome = await runLine(hooks, line, pickingUp);
+  // The REPL says that the line stopped. Restoring again would ask the same
+  // thing forever.
+  if (hasInterrupts(outcome)) return outcome;
+  const { reply, waiting, target } = outcome;
+  if (waiting) {
+    const checkpoint: unknown = waiting[0].checkpoint;
+    if (checkpoint === undefined) return waiting;
+    await save(run, target, checkpoint);
     session.set({ ...session.get(), toRestore: checkpoint, pickingUp: true });
     _setReplResubmit(line);
     return false;
   }
-  const target = (await call(run, hooks.afterLine, line)) as SaveTarget;
   if (target) {
     await save(run, target, getCheckpointFor(run, await checkpointFor(run)));
   }
@@ -147,17 +190,17 @@ export function _pickUpOnResume(): void {
 }
 
 /** Whether the code loaded now can go on from a saved checkpoint. A
- *  checkpoint records a hash of the generated code of each module it is
- *  paused in, and the runtime refuses to restore when one differs. This is
- *  the same comparison, made before the saved conversation is printed. */
+ *  checkpoint records its format and a hash of the generated code of each
+ *  module it is paused in, and the runtime refuses to restore when one
+ *  differs. This is the same comparison, made before the saved conversation
+ *  is printed. */
 export function _checkpointFitsThisCode(checkpoint: unknown): boolean {
   const saved = Checkpoint.fromJSON(checkpoint);
-  if (saved !== null && !canRestore(saved)) {
+  if (saved?.format !== CHECKPOINT_FORMAT) {
     return false;
   }
-  const fingerprints = saved?.moduleFingerprints ?? {};
-  return Object.entries(fingerprints).every(([moduleId, before]) => {
+  return Object.entries(saved.moduleFingerprints ?? {}).every(([moduleId, fingerprint]) => {
     const now = getModuleFingerprint(moduleId)?.hash;
-    return now === undefined || now === before.hash;
+    return now === undefined || now === fingerprint.hash;
   });
 }

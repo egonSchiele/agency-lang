@@ -60,10 +60,10 @@ A checkpoint is plain JSON from the moment it is created: a `Date`, a `Set`,
 or a function in it is already in its tagged form (`checkpointing.md`, "How a
 value is stored"). So the bytes signed are the bytes a file or a request holds.
 
-A signed checkpoint from an older version still verifies, unless it holds a
-raw copy of a function. That one is refused with `OldCheckpointError`, and the
-command line makes that check before the signature check. It prints the
-refusal as a message and exits with code 1, with no crash banner.
+A checkpoint from an older version is refused whether or not it is signed
+(`checkpointing.md`, "Checkpoints from an older version"). The command line
+makes that check before the signature check. It prints the refusal as a
+message and exits with code 1, with no crash banner.
 
 `canonicalize` (`lib/utils/canonicalize.ts`) key-sorts objects at every depth,
 so a checkpoint that was stored, parsed, and re-serialized with different key

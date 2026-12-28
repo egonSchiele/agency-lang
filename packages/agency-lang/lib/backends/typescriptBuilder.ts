@@ -2677,6 +2677,7 @@ export class TypeScriptBuilder {
             threads: $(ts.id("__setupData")).prop("threads").done(),
             body: [...onFunctionStartHook, ...bodyCode],
           }),
+          ts.raw("runner.refuseSkippedCalls(__run);"),
           // if (runner.halted) { if (isFailure(runner.haltResult)) { <stamp>; }
           //   return runner.haltResult; }
           // The stamp expression comes from DestructiveTracking; the halt
@@ -3504,6 +3505,7 @@ export class TypeScriptBuilder {
           threads: $(ts.id("__setupData")).prop("threads").done(),
           body: [this.nodeStartHook(nodeName, parameters), ...bodyCode],
         }),
+        ts.raw("runner.refuseSkippedCalls(__run);"),
         ts.raw("if (runner.halted) return runner.haltResult;"),
         ts.runnerHookStep({
           id: onNodeEndId,

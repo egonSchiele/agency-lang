@@ -70,6 +70,12 @@ describe("TraceReader", () => {
     expect(cp.nodeId).toBe("start");
   });
 
+  it("opens a trace from before checkpoints had a format number", async () => {
+    await writeSimpleTrace(1);
+    expect(fs.readFileSync(tracePath, "utf8")).not.toContain('"format"');
+    expect(TraceReader.fromFile(tracePath).checkpoints[0].format).toBe(undefined);
+  });
+
   it("roundtrips complex checkpoint data", async () => {
     const writer = new TraceWriter(RUN_ID, "test.agency", [await FileSink.open(files, tracePath)]);
 

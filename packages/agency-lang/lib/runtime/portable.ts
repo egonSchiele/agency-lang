@@ -186,7 +186,7 @@ export type { FetchMock } from "./fetchMock.js";
 export {
   CheckpointError,
   CheckpointCodeChangedError,
-  OldCheckpointError,
+  CheckpointFormatError,
   RestoreSignal,
   PauseSignal,
   RunControlSignal,

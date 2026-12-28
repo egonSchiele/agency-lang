@@ -4,6 +4,8 @@ import { DiagnosticSeverity, DiagnosticTag } from "vscode-languageserver-protoco
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import { nanoid } from "nanoid";
+import { safeDeleteDirectory } from "../utils.js";
 import { runDiagnostics } from "./diagnostics.js";
 import { lintSource } from "../linter/registry.js";
 import { SymbolTable } from "../symbolTable.js";
@@ -20,6 +22,32 @@ describe("runDiagnostics", () => {
     const { diagnostics } = runDiagnostics(doc, "/test.agency", {}, emptySymbolTable);
     expect(diagnostics).toHaveLength(0);
   });
+
+  it("reports a splice whose generator does not compile", () => {
+    // Inside the package, because the generator module imports std::agency.
+    const dir = path.join(process.cwd(), ".agency-tmp", `lsp-splice-${nanoid()}`);
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      fs.writeFileSync(
+        path.join(dir, "gen.agency"),
+        'import { Code } from "std::agency"\n\nexport def g(): Code {\n  eval("1")\n  return [| 1 + 2 |]\n}\n',
+      );
+      const main = path.join(dir, "main.agency");
+      const source = 'import { g } from "./gen.agency"\n\nnode main() {\n  return $( g() )\n}\n';
+      fs.writeFileSync(main, source);
+      const { diagnostics } = runDiagnostics(
+        makeDoc(source),
+        main,
+        {},
+        SymbolTable.build(main, {}),
+      );
+      const found = diagnostics.filter((d) => d.message.includes("AG4014"));
+      expect(found).toHaveLength(1);
+      expect(found[0].message).toContain("AG8008");
+    } finally {
+      safeDeleteDirectory(dir, false);
+    }
+  }, 60_000);
 
   it("reports a decorator of the wrong shape once", () => {
     // The decorator stage and the checker both find this; the editor

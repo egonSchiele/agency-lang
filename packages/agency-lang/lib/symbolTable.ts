@@ -247,7 +247,7 @@ export class SymbolTable {
       if (override === undefined && !fs.existsSync(absPath)) return;
 
       if (config.verbose) {
-        console.log(`[SymbolTable] Processing ${absPath}`);
+        console.error(`[SymbolTable] Processing ${absPath}`);
       }
 
       const applyTemplate = !isNonTemplatedStdlib(absPath);

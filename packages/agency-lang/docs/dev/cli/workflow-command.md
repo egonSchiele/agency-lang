@@ -119,11 +119,11 @@ The text output in `output.ts` is colored with `ttyColor`, which colors on a ter
 
 The driver goes in `<project>/.agency-tmp/workflow-<id>/`, which `makeAgencyTempDir` makes. It has to be inside the project, so Node resolves the driver's imports of `agency-lang` through the project's own `node_modules`. The spawn tests make their project inside the package for the same reason.
 
-`runDriver` deletes the folder in a `finally`. `compile()` calls `process.exit(1)` on a compile error, which skips the `finally`, so an `exit` listener deletes it too. An `exit` listener runs only synchronous work, and `safeDeleteDirectoryWithin` is synchronous.
+`runDriver` deletes the folder in a `finally`. A driver that does not compile is an ordinary failure, so the `finally` runs for it too.
 
 ## What a broken tool module looks like
 
-The driver compiles each tool module it imports. A type error in a tool makes `compile()` print its errors and exit 1, and the output names `driver.agency` in `.agency-tmp`, a file the person never wrote. Compiling a tool module also writes a `.js` beside it, as `agency run` does. The user page says so, and a spawn test pins it, so a later change to it is deliberate.
+The driver compiles each tool module it imports. A tool that does not compile makes the driver fail with the compile errors, and the output names `driver.agency` in `.agency-tmp`, a file the person never wrote. Compiling a tool module also writes a `.js` beside it, as `agency run` does. The user page says so, and a spawn test pins it, so a later change to it is deliberate.
 
 ## Files
 

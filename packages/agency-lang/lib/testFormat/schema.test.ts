@@ -2,6 +2,8 @@ import { describe, test, expect } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import {
+  caseArgs,
+  caseArgsText,
   parseTestFileSandbox,
   parseTestFileFull,
   parseTestFileEvalHarness,
@@ -286,6 +288,50 @@ describe("parseTestFileFull", () => {
     expect(() =>
       parseTestFileFull(JSON.stringify({ ...VALID, skipUnlessPlatform: "amiga" }), "x.test.json"),
     ).toThrow(/skipUnlessPlatform/);
+  });
+
+  const caseWith = (fields: Record<string, unknown>) =>
+    parseTestFileFull(
+      JSON.stringify({
+        tests: [
+          {
+            nodeName: "n",
+            expectedOutput: "1",
+            evaluationCriteria: [{ type: "exact" }],
+            ...fields,
+          },
+        ],
+      }),
+      "x.test.json",
+    ).tests![0];
+
+  test("args are read by name, and input in parameter order", () => {
+    expect(caseArgs(caseWith({ args: { n: 10 } }))).toEqual({ n: 10 });
+    expect(caseArgs(caseWith({ input: '10, "a, b", null, { "x": [1] }' }))).toEqual([
+      10,
+      "a, b",
+      null,
+      { x: [1] },
+    ]);
+    expect(caseArgs(caseWith({ input: "" }))).toEqual([]);
+    expect(caseArgs(caseWith({}))).toEqual([]);
+  });
+
+  test("the text of the arguments is input as written, or args as JSON", () => {
+    expect(caseArgsText(caseWith({ input: "1, 2" }))).toBe("1, 2");
+    expect(caseArgsText(caseWith({ args: { n: 10 } }))).toBe('{"n":10}');
+    expect(caseArgsText(caseWith({}))).toBe("");
+  });
+
+  test.each(["foo()", "1); foo(", "1] + [2", "{ n: 10 }", "'a'", "undefined", "1,"])(
+    "input that is not JSON is refused with guidance toward args: %s",
+    (input) => {
+      expect(() => caseWith({ input })).toThrow(/input must be JSON values.*use args/);
+    },
+  );
+
+  test("a case with both args and input is refused", () => {
+    expect(() => caseWith({ args: {}, input: "" })).toThrow(/args or input, not both/);
   });
 
   test("input is optional: a no-argument case may omit it", () => {

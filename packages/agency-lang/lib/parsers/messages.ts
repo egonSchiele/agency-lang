@@ -214,7 +214,29 @@ export const HANDLER_BODY_MESSAGE = `expected \`{\` to open handler body:
     return reject()
   }
 
-The handler takes the interrupt and returns \`approve()\`, \`reject()\`, \`propagate()\` or \`pass()\`. \`with approve\` is shorthand for a handler that approves everything.`;
+The handler takes the interrupt and returns \`approve()\`, \`reject()\`, \`propagate()\` or \`pass()\`. \`with approve\` is shorthand for a handler that approves everything. To use one function you already have, write its name without parentheses: \`with myHandler\`.`;
+
+/** `with (first, second)` where an entry is not a name, or there are fewer
+ *  than two. */
+export const HANDLER_LIST_MESSAGE = `the parentheses after \`with\` hold the names of two or more handler functions:
+
+  handle {
+    read("./notes.md")
+  } with (logHandler, policyHandler)
+
+Each entry is a name, and there are no comments inside the parentheses. To list a call such as \`limit.partial(max: 3)\`, store it in a \`const\` first and list that name. To write the handler here, use one handler: \`with (intr) { ... }\`.`;
+
+/** `with (intr, data) { ... }`. */
+export const HANDLER_ONE_PARAMETER_MESSAGE = `a handler function takes one parameter, the interrupt:
+
+  handle {
+    read("./notes.md")
+  } with (intr) {
+    if (intr.data.dir == ".") { return approve() }
+    return reject()
+  }
+
+The interrupt has the fields \`effect\`, \`message\` and \`data\`.`;
 
 export const EMPTY_HANDLER_BLOCK = `a handler needs at least one \`on\` clause:
 

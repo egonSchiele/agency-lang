@@ -465,7 +465,9 @@ with `@always`, `@alwaysUnder`, and `@alwaysPrefix` (see
 [effect-always-tag.md](../language/effect-always-tag.md)); the agent
 passes no table of its own. `cliPolicyHandler`'s `fields:` argument is an
 override: an entry replaces the declared scope for that effect, and an
-empty list turns the option off. Interrupts that expect a value (a
+empty list turns the option off. For another agent's interrupt the fields
+are the ones that agent sent, and only an empty list has an effect (see
+"'Always' for another agent" below). Interrupts that expect a value (a
 question, a review) get no "always" answers at all.
 
 The answers are one table, `PROMPT_OPTION_ROWS` in
@@ -1182,6 +1184,13 @@ never matches, so no rule matches inside `std::edit`'s list of edits. A
 list pattern is by position, which suits arguments; a rule cannot say
 "some item matches".
 
+A pattern says one backslash as two. picomatch 4.0.4 misreads several in a
+row: a rule saved for `\\-` matched `-`, and one saved for `(a)` followed by
+two backslashes made it loop forever. So when a pattern holds an escaped
+backslash, `matchesGlob` puts another character in place of the backslash,
+in the pattern and in the value, before it calls picomatch. Rules already
+in a policy file need no change.
+
 A question's field can hold a glob. `cat config/*.json` through safeBash
 asks `std::read { dir: ".../config", filename: "*.json" }`, and bash, not
 the read, expands the glob. So a reject or propagate rule matches a scalar
@@ -1444,9 +1453,13 @@ both can be used exactly as sent. A field that cannot be used is never left
 out of the rule, because a rule with fewer fields covers more.
 
 - `scopeSentByAgent` (`lib/runtime/alwaysScope.ts`) refuses a scope that is
-  missing or malformed, names more than 32 fields, names one twice, or
-  names one that a rule does not read from the data: anything that starts
-  with `from.`, and `origin`, `message` and `__proto__`.
+  missing or malformed, names more than 32 fields, or names one twice. It
+  refuses `origin`, `message` and `__proto__`, which a rule does not read
+  from the data. Every other name must be a bare identifier, as in an
+  `@always` tag. A person is shown the name, and `bookId = B, chapterId`
+  would read as two fields.
+- It also refuses more than one `@alwaysPrefix` field. The command step
+  shows one list, and the pick would cut the others too, unseen.
 - `pinsWhatWasSent` refuses a value that is an object, and text a rule reads
   as a folder on this machine (`.`, `./x`, `<home>/x`). A rule saved for an
   agent's folder `.` would match every absolute path.
@@ -1459,6 +1472,10 @@ machine's home folder, the agent home, a folder holding either, or a root,
 the rule covers that folder alone (`tooBroad`). That can only narrow the
 rule, and an agent often runs on the same machine, where `~/.ssh` is below
 that folder.
+
+**An effect named `*` gets the two once answers only** (`canSaveRuleFor`).
+The rules under `"*"` are for every effect, so a rule saved from one
+would approve everything the agent does.
 
 An agent built before `alwaysScope` was on a paused interrupt sends none
 when it pauses. Its interrupt then offers `aa` and `rr`, and no `ap`.

@@ -5,6 +5,7 @@
 // tests/agency/subprocess are those cases, with a connection where the
 // child process was.
 import { chat, connect, tool } from "std::connect"
+import { cliPolicyHandler, flushPolicy } from "std::policy"
 import { getCost } from "std::thread"
 
 import { describeSource } from "./describe.js"
@@ -226,6 +227,21 @@ export node readUnderPolicy(address: string, book: string, chapter: string) {
   const readChapter = hawkTool(address, "readChapter")?
   const answer = readChapter(book: book, chapter: chapter)?
   return answer
+}
+
+// Two reads of one book, answered at the terminal prompt. test.js types
+// one answer, so the second read must not prompt.
+export node readsAtThePrompt(address: string, policyFile: string, policy: any) {
+  const handler = cliPolicyHandler(file: policyFile, policy: policy)
+  let answers: string[] = []
+  handle {
+    const readChapter = hawkTool(address, "readChapter")?
+    const one = readChapter(book: "B", chapter: "one")?
+    const two = readChapter(book: "B", chapter: "two")?
+    answers = [one, two]
+  } with handler
+  flushPolicy() with approve
+  return answers
 }
 
 // A chat turn, which pauses on the agent's raise as a tool does.

@@ -140,6 +140,16 @@ describe("scopeSentByAgent", () => {
     ["the interrupt's origin", [book, { ...book, field: "origin" }]],
     ["the interrupt's message", [book, { ...book, field: "message" }]],
     ["a key that sets a prototype", [book, { ...book, field: "__proto__" }]],
+    ["a name with a hidden character", [{ ...book, field: "book\u200b" }]],
+    ["a name that reads as two fields", [{ ...book, field: "book = B, chapter" }]],
+    ["an empty name", [{ ...book, field: "" }]],
+    [
+      "two prefix fields",
+      [
+        { ...book, matchPrefix: true },
+        { field: "words", matchSubpaths: false, matchPrefix: true },
+      ],
+    ],
   ])("returns nothing at all for %s", (_name, sent) => {
     expect(scopeSentByAgent(sent)).toEqual([]);
   });

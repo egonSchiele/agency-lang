@@ -91,6 +91,18 @@
     "anotherChapter": "read two of B",
     "anotherBook": "paused on app::readChapter"
   },
+  "alwaysApproveWhenAtThePrompt": {
+    "answers": ["read one of B", "read two of B"],
+    "saved": [
+      {
+        "match": {
+          "book": "B",
+          "from.address": "<address>"
+        },
+        "action": "approve"
+      }
+    ]
+  },
   "chat": {
     "pausedOn": "paused on app::confirm",
     "from": "Hawk",

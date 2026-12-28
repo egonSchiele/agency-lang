@@ -11,6 +11,8 @@
  * program that connected to this one and never imports those modules.
  */
 
+import { LEGAL_IDENTIFIER } from "@/utils/identifier.js";
+
 /** One payload field a rule pins. `matchSubpaths` pins a folder and
  *  everything below it (`@alwaysUnder`). `matchPrefix` pins the leading
  *  items of a list, and the prompt asks how many (`@alwaysPrefix`). At
@@ -84,8 +86,13 @@ const MAX_SENT_FIELDS = 32;
  *  policy.ts), or that cannot be an ordinary key of a rule. */
 const UNPINNABLE_FIELDS = ["origin", "message", "__proto__"];
 
+/** Whether another agent may name this field. Only a bare identifier, which
+ *  is all an `@always` tag accepts: the prompt shows the name to a person,
+ *  and a name such as `bookId = B, chapterId` or one that holds a
+ *  zero-width space would read as other fields than the rule pins. It
+ *  also leaves out the `from.` keys. */
 function isPinnableName(field: string): boolean {
-  return !field.startsWith("from.") && !UNPINNABLE_FIELDS.includes(field);
+  return LEGAL_IDENTIFIER.test(field) && !UNPINNABLE_FIELDS.includes(field);
 }
 
 /**
@@ -94,6 +101,10 @@ function isPinnableName(field: string): boolean {
  * than the agent's effect says it should. It is returned and never
  * registered, because the registry is one for the whole process and this
  * scope is for one agent's interrupt.
+ *
+ * At most one field may be a prefix field. The prompt asks how much of one
+ * list to pin and shows that list alone, so a second would be cut the same
+ * way without being shown.
  */
 export function scopeSentByAgent(sent: unknown): ScopedField[] {
   const wellFormed =
@@ -103,7 +114,8 @@ export function scopeSentByAgent(sent: unknown): ScopedField[] {
   }
   const names = sent.map((field) => field.field);
   const distinct = names.every((name, index) => names.indexOf(name) === index);
-  return distinct && names.every(isPinnableName) ? copyOf(sent) : [];
+  const onePrefix = sent.filter((field) => field.matchPrefix === true).length <= 1;
+  return distinct && onePrefix && names.every(isPinnableName) ? copyOf(sent) : [];
 }
 
 export function __registerAlwaysScope(effect: string, fields: ScopedField[]): void {

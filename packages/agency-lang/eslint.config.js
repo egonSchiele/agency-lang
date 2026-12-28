@@ -71,6 +71,7 @@ export const BROWSER_FILES = [
   "lib/utils/formatElapsed.ts",
   "lib/utils/formatType.ts",
   "lib/utils/hash.ts",
+  "lib/utils/identifier.ts",
   "lib/utils/isPlainObject.ts",
   "lib/utils/iteration.ts",
   "lib/utils/paramDocs.ts",

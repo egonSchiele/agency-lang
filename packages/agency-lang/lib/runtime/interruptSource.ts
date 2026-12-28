@@ -69,13 +69,18 @@ export function describeInterruptSource(from: InterruptSource): string {
 
 type MaybeFromAnother = { effect: string; from?: InterruptSource | null };
 
+/** The key of a policy whose rules are for every effect. */
+const EVERY_EFFECT = "*";
+
 /** Whether an "always" answer can save a policy rule for an interrupt:
  *  its own code's, or one from an agent at an address this program
  *  connected to, which the rule names. One a child process relayed has no
- *  address a rule could name, so it is answered once, each time. */
-export function canSaveRuleFor(intr: { from?: InterruptSource | null }): boolean {
+ *  address a rule could name, so it is answered once, each time. So is one
+ *  whose effect an agent named `*`: a rule saved under that name would be
+ *  for every effect of the agent. */
+export function canSaveRuleFor(intr: MaybeFromAnother): boolean {
   const from = intr.from ?? null;
-  return from === null || typeof from.address === "string";
+  return from === null || (typeof from.address === "string" && intr.effect !== EVERY_EFFECT);
 }
 
 /** What an answer `agency run --interactive` remembers is kept under: the

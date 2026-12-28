@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { escapeGlob } from "./index.js";
 import { describe, it, expect, vi } from "vitest";
 import {
@@ -967,6 +968,49 @@ describe("escapeGlob", () => {
     };
     expect(checkPolicy(policy, intr("std::read", { dir: "/tmp/[x]/sub" })).type).toBe("approve");
     expect(checkPolicy(policy, intr("std::read", { dir: "/tmp/x/sub" })).type).not.toBe("approve");
+  });
+});
+
+describe("a value that holds backslashes", () => {
+  /** Runs `check`, and throws when it takes over five seconds. A glob that
+   *  never finishes would hang the test run, and vitest cannot stop it. */
+  const within = <T>(check: () => T): T =>
+    runInNewContext("check()", { check }, { timeout: 5000 }) as T;
+  const approves = (pattern: string, id: string): boolean => {
+    const policy: Policy = { "x::y": [{ match: { id: pattern }, action: "approve" }] };
+    const intr = { effect: "x::y", message: "", data: { id }, origin: "" };
+    return within(() => checkPolicy(policy, intr).type) === "approve";
+  };
+
+  it.each([
+    "a/b\\\\",
+    "(a)\\\\",
+    '"a"\\\\',
+    "[a]\\\\\\",
+    "{a}\\\\",
+    "\\-",
+    "\\\\server\\share",
+    "C:\\Users\\me",
+    "a\\*b",
+    "a\ue000\\b",
+  ])("is matched by the rule saved for %j, and only as written", (value) => {
+    const literal = escapeGlob(value);
+    const folder = `{${literal},${literal}/**}`;
+    expect(approves(literal, value)).toBe(true);
+    expect(approves(folder, value)).toBe(true);
+    expect(approves(folder, `${value}/below`)).toBe(true);
+    expect(approves(literal, value.replaceAll("\\", ""))).toBe(false);
+    expect(approves(literal, value.replaceAll("\\", "\ue000"))).toBe(false);
+    expect(approves(literal, `${value}\\`)).toBe(false);
+  });
+
+  it("keeps the wildcards of a pattern that also holds an escaped backslash", () => {
+    expect(approves("C:\\\\Users\\\\**", "C:\\Users\\me")).toBe(true);
+    expect(approves("C:\\\\Users\\\\**", "C:\\Windows")).toBe(false);
+  });
+
+  it("still matches a pattern written the same as the value", () => {
+    expect(approves("\\\\server\\share", "\\\\server\\share")).toBe(true);
   });
 });
 

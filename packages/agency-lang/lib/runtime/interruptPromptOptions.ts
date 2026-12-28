@@ -211,8 +211,8 @@ function pinsWhatWasSent(value: unknown, pattern: MatchPattern): boolean {
  *  key is for the program's own code. The other agent's address for one
  *  from another agent, so the rule covers neither the program's own code
  *  nor any other agent. Null when no rule can be saved: the interrupt was
- *  relayed by a child process, so there is no address to name, or the
- *  address is longer than a pattern may be. Every rule built from an
+ *  relayed by a child process, so there is no address to name, the agent
+ *  named its effect `*`, or the address is longer than a pattern may be. Every rule built from an
  *  interrupt takes this, so none is saved for another agent's interrupt
  *  without the key. */
 function sourceMatch(intr: Intr): Record<string, string> | null {
@@ -220,7 +220,7 @@ function sourceMatch(intr: Intr): Record<string, string> | null {
   if (from === null) {
     return {};
   }
-  if (typeof from.address !== "string") {
+  if (typeof from.address !== "string" || !canSaveRuleFor(intr)) {
     return null;
   }
   const pattern = escapeGlob(from.address);
@@ -356,8 +356,8 @@ function isOffered(row: PromptOptionRow, intr: Intr, offer: Offer): boolean {
   if (intr.expectsValue === true) {
     return false;
   }
-  // An interrupt a child process relayed from an agent it called names no
-  // address a rule could be saved for.
+  // One a child process relayed from an agent it called, or whose effect
+  // an agent named `*`.
   if (!canSaveRuleFor(intr)) {
     return false;
   }

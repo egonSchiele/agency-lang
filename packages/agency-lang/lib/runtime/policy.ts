@@ -264,7 +264,39 @@ export function tooBroad(folder: string, dirs: { home: string; agentHome: string
  *  says otherwise: a `.` rule in a run launched in a folder that is too
  *  wide. */
 function matchesGlob(value: string, pattern: string, dot = true): boolean {
-  return pattern === "" ? value === "" : picomatch.isMatch(value, pattern, { dot });
+  if (pattern === "") {
+    return value === "";
+  }
+  if (!pattern.includes(ESCAPED_BACKSLASH)) {
+    return picomatch.isMatch(value, pattern, { dot });
+  }
+  // As picomatch has it: a value written the same as the pattern matches.
+  if (value === pattern) {
+    return true;
+  }
+  const standIn = characterNotIn(value + pattern);
+  const plainPattern = pattern.replace(/\\([^])/g, (pair) =>
+    pair === ESCAPED_BACKSLASH ? standIn : pair,
+  );
+  return picomatch.isMatch(value.replaceAll("\\", standIn), plainPattern, { dot });
+}
+
+/** A pattern's way to say one backslash. picomatch 4.0.4 misreads two or
+ *  more in a row: it matches the wrong values, and for some patterns, such
+ *  as the one that pins `(a)` and two backslashes, it never returns. So it
+ *  is given another character in place of a backslash, in the pattern and
+ *  the value alike, and a match means what it did. */
+const ESCAPED_BACKSLASH = "\\\\";
+
+const FIRST_PRIVATE_USE_CHARACTER = 0xe000;
+
+/** A character with no meaning in a glob that `text` does not hold. */
+function characterNotIn(text: string): string {
+  let code = FIRST_PRIVATE_USE_CHARACTER;
+  while (text.includes(String.fromCodePoint(code))) {
+    code += 1;
+  }
+  return String.fromCodePoint(code);
 }
 
 /** The interrupt fields a policy reads. `from` is set on an interrupt that

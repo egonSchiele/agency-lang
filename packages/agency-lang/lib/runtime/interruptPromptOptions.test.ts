@@ -6,6 +6,7 @@ import {
   decisionForOfferedKey,
   folderOptions,
   picksWithoutAsking,
+  policyAfterDecision,
   promptOptions,
   resolvePromptOption,
   stripControlChars,
@@ -767,6 +768,18 @@ describe("the fields another agent sends with its interrupt", () => {
   it("are ignored on this program's own interrupt", () => {
     const own: Intr = { ...envRead, alwaysScope: [exact("other")] };
     expect(buildScopedMatch(own, context)).toEqual({ name: "HOME" });
+  });
+
+  it("save no rule for an effect named *, which would be for every effect", () => {
+    const every = sent({ book: "B" }, [exact("book")], "*");
+    expect(keys(every)).toEqual(["a", "r"]);
+    expect(buildScopedMatch(every, context)).toEqual({});
+    for (const decision of ["approve-always", "approve-always-here", "reject-always"] as const) {
+      const picks = { items: "", folder: "" };
+      expect(policyAfterDecision({ policy: {}, intr: every, decision, picks, context })).toEqual(
+        {},
+      );
+    }
   });
 
   it("give no scoped option, and never a shorter rule, when one of them cannot be pinned", () => {

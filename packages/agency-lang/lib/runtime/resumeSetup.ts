@@ -174,6 +174,8 @@ export function applyRestoreSignal(
   execCtx: RuntimeContext<GraphState>,
   signal: RestoreSignal,
 ): string {
+  // The restored program is not the one that paused.
+  execCtx.pauseTaken = null;
   if (execCtx._nextRestoreUncounted) {
     execCtx._nextRestoreUncounted = false;
   } else {

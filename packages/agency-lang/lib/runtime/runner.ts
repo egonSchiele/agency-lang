@@ -6,9 +6,9 @@ import { raiseGuardTripsAtStep } from "./guardTripInterrupt.js";
 import { debugStep } from "./debugger.js";
 import { RunControlSignal, readCause } from "./errors.js";
 import { HaltSignal } from "./haltSignal.js";
-import { hasCallbackConsumer, invokeCallbacks, isInsideCallback } from "./hooks.js";
+import { hasCallbackConsumer, invokeCallbacks } from "./hooks.js";
 import { checkpointInterrupts, hasInterrupts } from "./interrupts.js";
-import { pauseAtStep } from "./pause.js";
+import { canStopHere, pauseAtStep, throwIfPauseTaken } from "./pause.js";
 import { __pipeBind } from "./result.js";
 import { nativeTypeReplacer, nativeTypeReviver } from "./revivers/index.js";
 import { makeScrubReplacer, statelogScrubRules } from "./redactForStatelog.js";
@@ -169,8 +169,19 @@ export class Runner {
    *  child counts the calls of this step from zero.
    *
    *  A Runner built without a stack or a thread store (some unit tests)
-   *  makes no child, and `fn` runs under `run` itself. */
+   *  makes no child, and `fn` runs under `run` itself.
+   *
+   *  A pause taken inside `fn` is thrown again however `fn` ended, in place
+   *  of what it returned or threw. */
   private async runInScope<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
+    try {
+      return await this.runInChild(run, fn);
+    } finally {
+      throwIfPauseTaken(this.ctx);
+    }
+  }
+
+  private async runInChild<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
     if (!this.stack || !this.threads) {
       return fn(run);
     }
@@ -261,6 +272,16 @@ export class Runner {
     else this.frame.locals[`__substep_${this.key()}`] = val;
   }
 
+  /** Move past statement `id`, which has completed. A statement the run
+   *  could not stop at does not count as getting back to where a resume
+   *  stopped: a handler or a callback can run on the way there. */
+  private completeStatement(id: number, run: Run): void {
+    this.setCounter(id + 1);
+    if (this.stack && canStopHere(run, this.stack)) {
+      this.stack.noteStatementCompleted();
+    }
+  }
+
   // ── Halt ──
 
   /** Stop this runner: every later step is skipped. A halt never pauses a
@@ -279,7 +300,8 @@ export class Runner {
     return hasInterrupts(this.nodeContext ? this.haltResult?.data : this.haltResult);
   }
 
-  /** Resume any paused guards on the active stack. Idempotent — a
+  /** Throw a pause that has already been taken, so that no step starts after
+   *  it. Then resume any paused guards on the active stack. Idempotent — a
    *  guard already in "running" state no-ops. Called at the top of
    *  every step-equivalent entry point (step, hook, pipe, thread,
    *  fork, debugger). After a pause (an input() wait, a fork), the
@@ -288,6 +310,7 @@ export class Runner {
    *  non-serialized runtime state (AbortController, abortSignal
    *  composition) after deserialization. */
   private beforeStep(): void {
+    throwIfPauseTaken(this.ctx);
     this.stack?.guards.forEach((g) => g.resume(this.stack!));
   }
 
@@ -397,8 +420,12 @@ export class Runner {
   /** Cancel wins over a pause; otherwise honour a pending pause request at
    *  this step. The flag stays set, and the next step that can take it
    *  does, when this step is:
-   *  - inside a handler or callback body, which has no step address a
-   *    resume can re-enter;
+   *  - one the run cannot stop at (`canStopHere`);
+   *  - on the way back to where the program stopped, on a resume
+   *    (`StateStack.isReentering`);
+   *  - in a call that its caller's step made after another call. A resume
+   *    runs that step again and would make the first call a second time, so
+   *    it refuses. A raise asks the same question before a person sees it;
    *  - on a branch stack (a tool call, fork, or parallel block). Interrupts
    *    from a branch are re-stamped against the parent stack where the
    *    branches join, after the join saves branch threads and globals. A
@@ -413,7 +440,10 @@ export class Runner {
     if (!stack || stack !== this.ctx.stateStack || this.ctx.isInsideToolCall()) {
       return;
     }
-    if (stack.hasExecutingHandlers() || isInsideCallback(run)) {
+    if (!canStopHere(run, stack) || stack.isReentering()) {
+      return;
+    }
+    if (stack.whyPauseCannotResume(this.frame) !== null) {
       return;
     }
     await pauseAtStep({
@@ -455,13 +485,12 @@ export class Runner {
     isUserAdded: boolean = false,
   ): Promise<boolean> {
     if (!this.recordsStepCheckpoints()) return false;
-    // A handler body and a callback body have no step address, so a stop
-    // taken inside one could never be resumed; the same rule as
-    // pauseIfRequested. A tool call is ordinary stepped code on a branch
-    // stack, and a tool called from a handler body still does not stop:
-    // runBatch copies the handler mark into every branch it starts.
+    // The same rule as pauseIfRequested. A tool call is ordinary stepped
+    // code on a branch stack, and a tool called from a handler body still
+    // does not stop: runBatch copies the handler mark into every branch it
+    // starts.
     const stack = this.stack;
-    if (stack === undefined || stack.hasExecutingHandlers() || isInsideCallback(run)) {
+    if (stack === undefined || !canStopHere(run, stack)) {
       return false;
     }
 
@@ -628,7 +657,7 @@ export class Runner {
 
     if (this.halted) return;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: hook ──
@@ -673,7 +702,7 @@ export class Runner {
     }
 
     if (this.halted) return;
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   async debugger(id: number, run: Run, label: string): Promise<void> {
@@ -685,7 +714,7 @@ export class Runner {
 
     if (this.halted) return;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: pipe ──
@@ -716,7 +745,7 @@ export class Runner {
     }
 
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
     return result;
   }
 
@@ -923,7 +952,7 @@ export class Runner {
 
     if (this.halted) return;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: handle ──
@@ -934,6 +963,7 @@ export class Runner {
     handlerFn: RunHandlerFn,
     callback: (runner: Runner, run: Run) => Promise<void>,
   ): Promise<void> {
+    throwIfPauseTaken(this.ctx);
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);
     // A COMPLETED handle block returns here, before pushHandler — its
@@ -990,7 +1020,7 @@ export class Runner {
 
     if (this.halted) return;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: ifElse ──
@@ -1011,6 +1041,7 @@ export class Runner {
   ): Promise<void> {
     // The top skip stays OUTSIDE the try: when we skip here an OUTER construct
     // owns the pending flag, so we must not clear it.
+    throwIfPauseTaken(this.ctx);
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);
     try {
@@ -1057,7 +1088,7 @@ export class Runner {
 
       if (this.halted) return;
       this.clearDebugFlag(id);
-      this.setCounter(id + 1);
+      this.completeStatement(id, run);
     } finally {
       // The owning ifElse consumes the pending match exit — even when the
       // branch body threw — so subsequent steps resume normally.
@@ -1118,6 +1149,7 @@ export class Runner {
     // Second arg is the numeric index for arrays, or the value for records.
     callback: (item: any, second: any, runner: Runner, run: Run) => Promise<void>,
   ): Promise<void> {
+    throwIfPauseTaken(this.ctx);
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);
     if (this.getCounter() > id) return;
@@ -1209,7 +1241,7 @@ export class Runner {
     this._break = false;
     this._continue = false;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: whileLoop ──
@@ -1223,6 +1255,7 @@ export class Runner {
     condition: (run: Run) => boolean | Promise<boolean>,
     callback: (runner: Runner, run: Run) => Promise<void>,
   ): Promise<void> {
+    throwIfPauseTaken(this.ctx);
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);
     if (this.getCounter() > id) return;
@@ -1275,7 +1308,7 @@ export class Runner {
     this._break = false;
     this._continue = false;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
   }
 
   // ── Specialized: fork/race (parallel execution with isolation) ──
@@ -1406,7 +1439,7 @@ export class Runner {
 
     this.frame.locals[this.forkResultKey(id)] = result;
     this.clearDebugFlag(id);
-    this.setCounter(id + 1);
+    this.completeStatement(id, run);
     return result;
   }
 

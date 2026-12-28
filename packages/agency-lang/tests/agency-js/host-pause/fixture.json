@@ -1,0 +1,169 @@
+{
+  "inACall": {
+    "stops": [
+      "asked a",
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "asked a"
+  },
+  "inAFork": {
+    "stops": [
+      "asked a",
+      "asked b",
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": [
+      "asked a",
+      "asked b"
+    ]
+  },
+  "inAThread": {
+    "stops": [
+      "asked thread",
+      "paused with 0 guards"
+    ],
+    "recorded": [
+      "callback",
+      "callback",
+      "callback"
+    ],
+    "value": "answered"
+  },
+  "threeSteps": {
+    "asked": [],
+    "pausedMoreThanOnce": true,
+    "recorded": [],
+    "value": "note a, note b, note c"
+  },
+  "askInLoop": {
+    "asked": [
+      "asked a",
+      "asked b"
+    ],
+    "pausedMoreThanOnce": true,
+    "recorded": [],
+    "value": "asked a, asked b"
+  },
+  "guarded": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "ran out of time"
+  },
+  "nestedGuards": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "ran out of time, note after"
+  },
+  "trippedAfterAnswer": {
+    "stops": [
+      "asked inside the guard",
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "note ran out of time"
+  },
+  "extendedAfterAnswer": {
+    "stops": [
+      "asked inside the guard",
+      "paused with 1 guards"
+    ],
+    "recorded": [],
+    "value": "answered"
+  },
+  "inFinalize": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "partial answer"
+  },
+  "inFinalizeCall": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "note partial answer"
+  },
+  "debuggerInFinalize": {
+    "stops": [],
+    "recorded": [],
+    "value": "partial answer"
+  },
+  "debuggerAtGuard": {
+    "stoppedMoreThanOnce": true,
+    "recorded": [],
+    "value": "ran out of time"
+  },
+  "pauseAfterDebuggerStop": {
+    "stops": [
+      "asked debug",
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "note a, note b, note c"
+  },
+  "twoCalls": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": [
+      "real first",
+      "real second"
+    ]
+  },
+  "fallback": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "real"
+  },
+  "throwsItsOwn": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "real"
+  },
+  "retriesFiveTimes": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [
+      "attempt 1 failed",
+      "attempt 2 failed",
+      "attempt 3 failed",
+      "attempt 4 failed",
+      "attempt 5 failed"
+    ],
+    "value": "real"
+  },
+  "cancelledInCatch": {
+    "stops": [],
+    "recorded": [],
+    "threw": "AgencyCancelledError"
+  },
+  "raiseInCatch": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [],
+    "value": "real"
+  },
+  "listOfALoop": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [
+      "real"
+    ],
+    "value": null
+  }
+}

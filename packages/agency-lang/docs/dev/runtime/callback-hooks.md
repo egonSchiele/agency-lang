@@ -240,7 +240,10 @@ Only the top-level stack is reported. A statement inside a fork, a
 parallel block, or a tool call runs on a branch stack, and a checkpoint
 taken there cannot be re-entered from outside. This is the rule a pause
 follows (`pause.md`). Such statements report nothing; the next
-top-level statement does.
+top-level statement does. A statement the run cannot stop at, such as
+one inside a `finalize` block or the one `_guard` runs while its guard
+is held, reports nothing either (`canStopHere` in
+`lib/runtime/pause.ts`).
 
 The payload is `Checkpoint.toJSON()`, which is plain JSON: a scoped Agency
 callback in a frame is a function ref. A host can `JSON.stringify` it, and

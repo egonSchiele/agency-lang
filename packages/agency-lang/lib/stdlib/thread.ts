@@ -22,6 +22,7 @@ import {
   type QueuedReplyAttachment,
   type ReplyAttachmentPart,
 } from "../runtime/replyAttachments.js";
+import { isAborted } from "../runtime/abortedResult.js";
 import { __tryCall, type ResultValue } from "../runtime/result.js";
 import {
   REFUSED_ATTACHMENT,
@@ -753,12 +754,13 @@ export async function _pushGuard(
 }
 
 /**
- * Close the most-recently-opened guard scopes on the caller's stack — one
- * per id in `ids`. Paired with `pushGuard`'s returned id array so the caller
- * pops exactly the guards it pushed.
+ * Close the guard scope whose guards are `ids`, the array `pushGuard`
+ * returned. A guard above them belongs to a scope an abort ended before that
+ * scope could pop it, so it goes too. Left on the stack it would stay held,
+ * and the run could never pause again.
  */
 function popGuardImpl(stack: StateStack, ids: string[]): void {
-  for (let i = 0; i < ids.length; i++) {
+  while (stack.guards.some((guard) => ids.includes(guard.guardId))) {
     stack.popGuard();
   }
 }
@@ -813,6 +815,7 @@ export async function _runGuarded(ids: string[], block: unknown): Promise<Result
   const run = currentRun();
   const { ctx, stack } = run;
   stack.releaseGuards(ids);
+  let result: ResultValue;
   try {
     // Invoke the block through __call (NOT a plain block()) so it runs through
     // the same Agency call machinery the codegen `try block()` used — that is
@@ -820,25 +823,31 @@ export async function _runGuarded(ids: string[], block: unknown): Promise<Result
     // guardTrip cause instead of a generic error. `stack.lastFrame()` is
     // guard()'s own frame here (a TS call pushes no agency frame), so `.args`
     // matches what the codegen `try block()` captured via `__stack.args`.
-    return await __tryCall(run.log, () => __call(run, block, { type: "positional", args: [] }), {
+    result = await __tryCall(run.log, () => __call(run, block, { type: "positional", args: [] }), {
       ownedGuardIds: ids,
       checkpoint: ctx.getResultCheckpoint(),
       functionName: "guard",
       args: stack.lastFrame()?.args,
     });
-  } finally {
-    // The block has exited and the Result (or a rethrown outer trip) is
-    // this guard()'s answer, whatever it is. Between here and _popGuard
-    // there is exactly one more runner step, and the owned guards must
-    // not be able to trip during it: a clock crossing its limit AFTER
-    // the work concluded would raise a question about nothing (approve
-    // grants time to work that is already done) or, via a late timer
-    // fire, flip a computed success into a failure. The guards are
-    // popped at the very next step. A hold is never serialized, so a
-    // checkpoint taken during the _popGuard step resumes with the guards
-    // free. Only a pause request or a debugger stop can take one there. If
-    // the guard is over its limit, that one replayed step asks about work
-    // that is already done, and a rejection leaves the node as an abort.
-    stack.holdGuards(ids);
+  } catch (error) {
+    popGuardImpl(stack, ids);
+    throw error;
   }
+  // An outer guard's trip or a cancel. It stops `_guard` here, so its
+  // _popGuard statement never runs.
+  if (isAborted(result)) {
+    popGuardImpl(stack, ids);
+    return result;
+  }
+  // The block has exited and the Result is this guard()'s answer, whatever
+  // it is. Between here and _popGuard there is exactly one more runner step,
+  // and the owned guards must not be able to trip during it: a clock crossing
+  // its limit AFTER the work concluded would raise a question about nothing
+  // (approve grants time to work that is already done) or, via a late timer
+  // fire, flip a computed success into a failure. The guards are popped at
+  // the very next step. A hold is never serialized, so no checkpoint to
+  // resume from may be taken at that step: a pause and a debugger stop both
+  // wait until the guards are popped (`canStopHere`).
+  stack.holdGuards(ids);
+  return result;
 }

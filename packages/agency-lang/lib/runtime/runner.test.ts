@@ -1534,6 +1534,65 @@ describe("Runner — external pause", () => {
   });
 });
 
+// A TypeScript helper calls an Agency function from inside a step, the pause
+// lands in that function, and the helper's `catch` catches it.
+describe("Runner — a pause that has been taken", () => {
+  async function takePauseAndCatchIt(ctx: any, run: Run): Promise<void> {
+    ctx.pauseRequested = true;
+    const called = new Runner(ctx, makeFrame(), { stack: ctx.stateStack });
+    await expect(called.step(0, run, async () => {})).rejects.toBeInstanceOf(PauseSignal);
+  }
+
+  it("is thrown again when the step's body returns", async () => {
+    const ctx = makeMockCtx();
+    const frame = makeFrame();
+    const runner = new Runner(ctx, frame, { stack: ctx.stateStack });
+    const step = runner.step(0, testRun(), (_runner, run) => takePauseAndCatchIt(ctx, run));
+    await expect(step).rejects.toBeInstanceOf(PauseSignal);
+    expect(frame.step).toBe(0);
+  });
+
+  it("is thrown in place of an error the step's body throws", async () => {
+    const ctx = makeMockCtx();
+    const runner = new Runner(ctx, makeFrame(), { stack: ctx.stateStack });
+    const step = runner.step(0, testRun(), async (_runner, run) => {
+      await takePauseAndCatchIt(ctx, run);
+      throw new Error("the helper failed");
+    });
+    await expect(step).rejects.toBeInstanceOf(PauseSignal);
+  });
+
+  it("gives way to a cancel that comes while the step's body goes on", async () => {
+    const ctx = makeMockCtx();
+    const runner = new Runner(ctx, makeFrame(), { stack: ctx.stateStack });
+    const step = runner.step(0, testRun(), async (_runner, run) => {
+      await takePauseAndCatchIt(ctx, run);
+      ctx.abortController.abort(new AgencyCancelledError("stop"));
+    });
+    await expect(step).rejects.toBeInstanceOf(AgencyCancelledError);
+  });
+
+  it("is thrown by a statement that starts after it, before a guard trip is raised", async () => {
+    vi.useFakeTimers();
+    try {
+      const ctx = makeMockCtx();
+      const stack = ctx.stateStack;
+      const outer = new Runner(ctx, makeFrame(), { stack });
+      const later = new Runner(ctx, makeFrame(), { stack });
+      const step = outer.step(0, testRun(), async (_runner, run) => {
+        await takePauseAndCatchIt(ctx, run);
+        stack.pushGuard(new TimeGuard(20));
+        vi.advanceTimersByTime(20);
+        await expect(later.step(0, run, async () => {})).rejects.toBeInstanceOf(PauseSignal);
+      });
+      await expect(step).rejects.toBeInstanceOf(PauseSignal);
+      expect(later.halted).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("Runner.fork — mainThread", () => {
   // The `async` lowering passes `mainThread: 1` so the main arm writes to
   // the conversation and the side call gets a subthread of its own. Each

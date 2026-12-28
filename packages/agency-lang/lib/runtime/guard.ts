@@ -207,6 +207,10 @@ export type Guard = {
    *  unmetered. */
   suspend(): void;
   unsuspend(): void;
+  /** Whether `suspend()` was called on this object and `unsuspend()` has not
+   *  been called since. Ask `StateStack.hasSuspendedGuard` instead: a cost
+   *  guard keeps no flag of its own, and the stack knows about it. */
+  isSuspended(): boolean;
   /** True iff this guard's limit has been exceeded — even if `check`
    *  has already returned the trip once. Lets `Runner.shouldSkip`
    *  distinguish a still-aborted signal that originated from a
@@ -413,6 +417,10 @@ export class CostGuard implements Guard {
 
   unsuspend(): void {
     /* nothing — see above */
+  }
+
+  isSuspended(): boolean {
+    return false;
   }
 
   /** CostGuards don't compose into `stack.abortSignal`, so they can't
@@ -693,6 +701,10 @@ export class TimeGuard implements Guard {
     // The clock restarts at the next beforeStep resume, not here — the
     // suspension bracket sits in runtime code, outside any step.
     this.suspended = false;
+  }
+
+  isSuspended(): boolean {
+    return this.suspended;
   }
 
   charge(_amount: number): void {

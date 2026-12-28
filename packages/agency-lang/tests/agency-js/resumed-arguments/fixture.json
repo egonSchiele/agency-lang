@@ -77,6 +77,24 @@
     "did": [],
     "ended": "hello Bob"
   },
+  "liveInside": {
+    "asked": [
+      [
+        "run safe?"
+      ]
+    ],
+    "did": [],
+    "ended": "safe"
+  },
+  "liveUnchanged": {
+    "asked": [
+      [
+        "go on?"
+      ]
+    ],
+    "did": [],
+    "ended": "DB://LIVE"
+  },
   "updates": {
     "asked": [
       [

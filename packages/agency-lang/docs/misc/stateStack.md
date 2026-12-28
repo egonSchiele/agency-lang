@@ -95,14 +95,29 @@ function and a block both store their arguments with `__storeArguments`
 
 - The passed value equals the saved one: use the passed value. For a list or
   an object it is the one the caller holds, so a function that changes it
-  still changes the caller's.
-- They differ: keep the saved value. It is what the finished steps used.
-- A checkpoint could not have kept the value whole, such as a JavaScript
-  function, a class instance or a block: use the passed value.
+  still changes the caller's. A JavaScript function, a class instance or a
+  block that is passed again unchanged is equal too, so the function keeps
+  the live value.
+- They differ: keep the saved value. It is what the finished steps used, and
+  what the function's questions were asked about.
 
 "Equal" means equal once written to a checkpoint (`sameInCheckpointForm`).
 An override given with `restore(cp, { args })` or `agency resume --arg` is
 written after this.
+
+The rule holds for an argument with a live value inside it:
+
+```agency
+def runJob(job: any): string {
+  job = { cmd: "safe", client: job.client }
+  interrupt("run ${job.cmd}?")
+  return job.cmd
+}
+```
+
+`runJob({ cmd: "risky", client: liveClient })` asks "run safe?" and returns
+"safe". `job.client` is then the saved copy of the client, a plain object
+with its fields and no methods.
 
 So a change to the caller's local does not reach a function that is already
 paused. Take a caller with `const name = "Ada"` that calls `greet(name)`, and
@@ -111,8 +126,43 @@ caller's later lines see. `greet` goes on with "Ada". To change what `greet`
 sees, edit its own argument with `setArg`
 (`docs/dev/runtime/checkpoint-patch.md`).
 
-A package compiled before this rule stores its arguments itself. It keeps
-overwriting the saved ones until it is compiled again.
+A package compiled before this rule stores its arguments itself, and keeps
+overwriting the saved ones. A published package is compiled by the oldest
+agency-lang that its peer range allows
+(`docs/dev/stdlib/published-packages.md`). So it gets this rule only when the
+floor of that range is raised to a release that has the rule.
+
+### What the rule does not do
+
+**A live object whose own fields changed is replaced by its saved copy.**
+Take a connection that counts its uses. If the count changes while the run
+waits for an answer, the passed and the saved connection differ, and the
+function goes on with the saved one. A call such as `client.where()` then
+fails with "client.where is not a function". The function fails. It does not
+go on with an object that differs from the one it paused with.
+
+**A difference that a checkpoint cannot hold is not seen.** A JavaScript
+function is left out of a checkpoint, and an object with its own `toJSON` is
+saved as whatever that returns. So a function that assigns another JavaScript
+function to its parameter and then pauses gets the caller's function back
+after the resume.
+
+**A copy the function made of its argument is lost.**
+
+```agency
+def plan(tasks: string[]): string[] {
+  tasks = tasks.concat([])
+  interrupt("go on?")
+  tasks.push("extra")
+  return tasks
+}
+```
+
+Call it as `plan(mine)` with `mine` set to `["first"]`. With no pause, `mine`
+is still `["first"]` afterwards. With a pause and an approval, `mine` is
+`["first", "extra"]`. The copy equals the list that was passed, so the resume
+gives `plan` the caller's list. Telling the two apart would need the frame to
+record which parameters the function assigned to, and it does not.
 
 ## Serialization and deserialization
 ### Serialization

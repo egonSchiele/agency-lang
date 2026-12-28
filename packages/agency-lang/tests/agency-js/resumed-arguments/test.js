@@ -47,6 +47,8 @@ try {
     edits: [{ op: "setLocal", frame: { scope: "callerEdited" }, name: "name", value: "Grace" }],
   });
   results.restored = await play(agent.restored);
+  results.liveInside = await play(agent.liveInside);
+  results.liveUnchanged = await play(agent.liveUnchanged);
 
   writeVisits({ n: 1 });
   results.updates = await play(agent.updates, { args: [store] });

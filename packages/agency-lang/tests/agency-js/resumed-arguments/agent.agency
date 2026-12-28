@@ -1,7 +1,7 @@
 import { setAgentCwd } from "std::index"
 import { exec } from "std::shell"
 import { updateData } from "std::store"
-import { note } from "./helpers.mjs"
+import { liveClient, note, shout, useLive } from "./helpers.mjs"
 
 // Each function here pauses at a question. The resume calls it again with
 // the arguments its caller works out the second time.
@@ -72,6 +72,29 @@ node callerEdited() {
   const name = "Ada"
   const greeting = greet(name)
   return "${greeting}, says ${name}"
+}
+
+// The record holds a value a checkpoint cannot bring back whole. The
+// function still goes on with the record it asked about.
+def runJob(job: any): string {
+  job = { cmd: "safe", client: job.client }
+  interrupt("run ${job.cmd}?")
+  return job.cmd
+}
+
+node liveInside() {
+  return runJob({ cmd: "risky", client: liveClient })
+}
+
+// Passed again unchanged, a class instance and a JavaScript function are
+// still the caller's own after the resume.
+def callsLive(client: any, onDone: any): string {
+  interrupt("go on?")
+  return useLive(client, onDone)
+}
+
+node liveUnchanged() {
+  return callsLive(liveClient, shout)
 }
 
 def greetTwice(name: string): string {

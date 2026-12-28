@@ -1,7 +1,14 @@
 import { describe, it, expect } from "vitest";
 import { agency } from "./agency.js";
-import { callPlain, detachedRun, getRuntimeContext } from "./asyncContext.js";
+import {
+  callPlain,
+  detachedRun,
+  getRuntimeContext,
+  withCallsite,
+  type Run,
+} from "./asyncContext.js";
 import { approve, isApproved, isRejected, reject, type Interrupt } from "./interrupts.js";
+import { countRootCalls } from "./state/calledFrom.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { makeMockCtx } from "./__tests__/testHelpers.js";
 
@@ -442,12 +449,13 @@ describe("agency.interrupt — raising inside a handler", () => {
       agency.withResumableScope({ name: "parallel" }, async (s) => {
         await s.step(async () => {
           await agency.withHandler(approveHandler, async () => {
-            // Each dispatch raises on a run of its own, as each tool call in
-            // one round does. TypeScript code may raise once per run.
+            // Each dispatch gets a call count of its own, as each tool call
+            // in one round does. TypeScript code may raise once per step,
+            // and the count is where the step keeps that mark.
             const run = getRuntimeContext();
             results = await Promise.all(
               Array.from({ length: N }, (_, i) =>
-                callPlain(detachedRun(run, {}), agency.interrupt, [
+                callPlain(detachedRun(run, { calls: countRootCalls() }), agency.interrupt, [
                   { effect: "read-file", message: `read file ${i}`, data: { i } },
                 ]),
               ),
@@ -485,12 +493,13 @@ describe("agency.interrupt — raising inside a handler", () => {
       agency.withResumableScope({ name: "parallel-nested" }, async (s) => {
         await s.step(async () => {
           await agency.withHandler(handler, async () => {
-            // Each dispatch raises on a run of its own, as each tool call in
-            // one round does. TypeScript code may raise once per run.
+            // Each dispatch gets a call count of its own, as each tool call
+            // in one round does. TypeScript code may raise once per step,
+            // and the count is where the step keeps that mark.
             const run = getRuntimeContext();
             results = await Promise.all(
               Array.from({ length: N }, (_, i) =>
-                callPlain(detachedRun(run, {}), agency.interrupt, [
+                callPlain(detachedRun(run, { calls: countRootCalls() }), agency.interrupt, [
                   { effect: "outer", message: `outer ${i}`, data: { i } },
                 ]),
               ),
@@ -505,9 +514,9 @@ describe("agency.interrupt — raising inside a handler", () => {
   });
 });
 
-// Every raise from TypeScript on one run is stored under one key. Two of
+// Every raise from TypeScript in one step is stored under one key. Two of
 // them would share it, and on resume one would be handed the other's answer
-// with nobody asked. So a run takes one raise from TypeScript.
+// with nobody asked. So a step takes one raise from TypeScript.
 describe("agency.interrupt — one raise per step", () => {
   it("refuses a second raise made at the same time, and asks the handler about the first only", async () => {
     const ctx = makeMockCtx();
@@ -535,6 +544,48 @@ describe("agency.interrupt — one raise per step", () => {
     expect(String((outcomes[1] as PromiseRejectedResult).reason)).toContain(
       "has already raised an interrupt in this step",
     );
+    expect(askedAbout).toEqual(["Delete notes.txt?"]);
+  });
+
+  // `run.call` and `agency.withCallsite` each make a new run. The raises
+  // still share the step's key, so the second is refused (issue #1749).
+  const files = ["notes.txt", "taxes.pdf"];
+  const deleteFile = (file: string) =>
+    agency.interrupt({ effect: "delete", message: `Delete ${file}?`, data: {} });
+  const here = { moduleId: "test", scopeName: "loop", stepPath: "0" };
+  const loops = [
+    {
+      through: "run.call",
+      raise: (run: Run, file: string) =>
+        callPlain(run, () => agency.current().call(deleteFile, file), []),
+    },
+    {
+      through: "agency.withCallsite",
+      raise: (run: Run, file: string) => withCallsite(run, here, () => deleteFile(file)),
+    },
+  ];
+  it.each(loops)("refuses a second raise made through $through", async ({ raise }) => {
+    const ctx = makeMockCtx();
+    const askedAbout: string[] = [];
+    const approveHandler = async (intr: { message: string }) => {
+      askedAbout.push(intr.message);
+      return approve("ok");
+    };
+    let refusal: unknown = null;
+    await inFrame(ctx, () =>
+      agency.withResumableScope({ name: "loop" }, async (s) => {
+        await s.step(async () => {
+          await agency.withHandler(approveHandler, async () => {
+            // The run is current only until the first await, so keep it.
+            const run = getRuntimeContext();
+            await raise(run, files[0]);
+            refusal = await Promise.resolve(raise(run, files[1])).catch((error: unknown) => error);
+          });
+        });
+        return "done";
+      }),
+    );
+    expect(String(refusal)).toContain("has already raised an interrupt in this step");
     expect(askedAbout).toEqual(["Delete notes.txt?"]);
   });
 });

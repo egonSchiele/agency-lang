@@ -424,7 +424,8 @@ const current = (): RunHandle => {
       withRun(detachedRun(run, {}), (callRun) => __call(callRun, fn, { type: "positional", args })),
     callWith: (fn, descriptor) =>
       withRun(detachedRun(run, {}), (callRun) => __call(callRun, fn, descriptor)),
-    // One raise per handle: `interruptFor` refuses a second raise on a run.
+    // One raise per step: `interruptFor` refuses a second raise in a step,
+    // through this handle or any other.
     interrupt: (opts) => interruptFor(run, opts),
     addCost: (amount) => addCostTo(run, amount),
     addTokens: (amount) => addTokensTo(run, amount),

@@ -146,9 +146,6 @@ export type Run = {
 export type RunState = {
   waiting: number;
   waitingFor: string;
-  /** True once TypeScript code has raised an interrupt on this run. A run
-   *  takes one such raise. See lib/runtime/agencyInterrupt.ts. */
-  raisedFromTypeScript: boolean;
   /** True for the run a file's top-level code gets while the file is still
    *  loading. Such a run can start nothing. See `runWhileModuleLoads`. */
   moduleLoading: boolean;
@@ -156,7 +153,7 @@ export type RunState = {
 
 /** The state of a run that is waiting for nothing. */
 export function freshState(): RunState {
-  return { waiting: 0, waitingFor: "", raisedFromTypeScript: false, moduleLoading: false };
+  return { waiting: 0, waitingFor: "", moduleLoading: false };
 }
 
 /** Thrown when top-level code tries to start work while its file is still

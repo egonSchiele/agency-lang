@@ -1187,9 +1187,17 @@ list pattern is by position, which suits arguments; a rule cannot say
 A pattern says one backslash as two. picomatch 4.0.4 misreads several in a
 row: a rule saved for `\\-` matched `-`, and one saved for `(a)` followed by
 two backslashes made it loop forever. So when a pattern holds an escaped
-backslash, `matchesGlob` puts another character in place of the backslash,
-in the pattern and in the value, before it calls picomatch. Rules already
-in a policy file need no change.
+backslash, `matchesGlob` puts a private-use character in place of the
+backslash, in the pattern and in the value, before it calls picomatch. The
+character is one the pattern does not hold. A pattern that holds nearly all
+6,400 of them cannot be compared: its approve rule never matches, and its
+reject or propagate rule matches whenever the interrupt has the field.
+
+A rule the prompt saved needs no change. A rule written by hand with one
+escape too many may have worked by accident, and no longer does. As glob
+text, `\\-rf` used to match `-rf`, `rm \\-rf*` used to match `rm -rf x`, and
+`a\\.b` used to match `a.b`. A reject rule like that now lets the value
+through. Write `rm -rf*`, with no backslash.
 
 A question's field can hold a glob. `cat config/*.json` through safeBash
 asks `std::read { dir: ".../config", filename: "*.json" }`, and bash, not

@@ -274,29 +274,53 @@ function matchesGlob(value: string, pattern: string, dot = true): boolean {
   if (value === pattern) {
     return true;
   }
-  const standIn = characterNotIn(value + pattern);
+  const [standIn, other] = twoCharactersNotIn(pattern);
   const plainPattern = pattern.replace(/\\([^])/g, (pair) =>
     pair === ESCAPED_BACKSLASH ? standIn : pair,
   );
-  return picomatch.isMatch(value.replaceAll("\\", standIn), plainPattern, { dot });
+  // The value may hold the stand-in already. The pattern names neither
+  // character, so to the pattern they are the same, and one can take the
+  // other's place.
+  const plainValue = value.replaceAll(standIn, other).replaceAll("\\", standIn);
+  return picomatch.isMatch(plainValue, plainPattern, { dot });
 }
 
 /** A pattern's way to say one backslash. picomatch 4.0.4 misreads two or
  *  more in a row: it matches the wrong values, and for some patterns, such
  *  as the one that pins `(a)` and two backslashes, it never returns. So it
  *  is given another character in place of a backslash, in the pattern and
- *  the value alike, and a match means what it did. */
+ *  the value alike. */
 const ESCAPED_BACKSLASH = "\\\\";
 
-const FIRST_PRIVATE_USE_CHARACTER = 0xe000;
+/** The first and last of Unicode's private-use characters that are one
+ *  UTF-16 unit long. None has a meaning in a glob, and none is half of a
+ *  longer character. */
+const FIRST_PRIVATE_USE = 0xe000;
+const LAST_PRIVATE_USE = 0xf8ff;
 
-/** A character with no meaning in a glob that `text` does not hold. */
-function characterNotIn(text: string): string {
-  let code = FIRST_PRIVATE_USE_CHARACTER;
-  while (text.includes(String.fromCodePoint(code))) {
-    code += 1;
+/** Thrown for a pattern that holds an escaped backslash and nearly every
+ *  private-use character, so nothing is left to stand in for the
+ *  backslash. `matchesRule` decides what that means for the rule. */
+class NoStandInError extends Error {}
+
+/** Two private-use characters that `pattern` does not hold. Only the
+ *  pattern is searched, once: the value may come from another agent, and
+ *  must not decide how long this takes or whether it succeeds. */
+function twoCharactersNotIn(pattern: string): [string, string] {
+  const held: boolean[] = [];
+  for (let index = 0; index < pattern.length; index += 1) {
+    held[pattern.charCodeAt(index)] = true;
   }
-  return String.fromCodePoint(code);
+  const free: string[] = [];
+  for (let code = FIRST_PRIVATE_USE; code <= LAST_PRIVATE_USE && free.length < 2; code += 1) {
+    if (held[code] !== true) {
+      free.push(String.fromCharCode(code));
+    }
+  }
+  if (free.length < 2) {
+    throw new NoStandInError("a pattern holds too many private-use characters to be compared");
+  }
+  return [free[0], free[1]];
 }
 
 /** The interrupt fields a policy reads. `from` is set on an interrupt that
@@ -320,10 +344,27 @@ function matchesRule(rule: PolicyRule, interrupt: PolicyInterrupt, dirs: PolicyD
   if (!rule.match) return true; // catch-all
   const seesGlobs = rule.action !== "approve";
   return Object.entries(rule.match).every(([key, pattern]) =>
-    key.startsWith(FROM_PREFIX)
-      ? matchesSource(key, pattern, from)
-      : matchesField(key, pattern, fieldValue(key, interrupt), seesGlobs, dirs),
+    orWhenNotComparable(seesGlobs, () =>
+      key.startsWith(FROM_PREFIX)
+        ? matchesSource(key, pattern, from)
+        : matchesField(key, pattern, fieldValue(key, interrupt), seesGlobs, dirs),
+    ),
   );
+}
+
+/** What `compare` says, or `otherwise` for a pattern that cannot be
+ *  compared. Such a pattern counts as no match in an approve rule and as a
+ *  match in a reject or propagate rule, so the rule never lets more
+ *  through than it says. */
+function orWhenNotComparable(otherwise: boolean, compare: () => boolean): boolean {
+  try {
+    return compare();
+  } catch (error) {
+    if (error instanceof NoStandInError) {
+      return otherwise;
+    }
+    throw error;
+  }
 }
 
 function fieldValue(key: string, interrupt: PolicyInterrupt): unknown {

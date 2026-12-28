@@ -1009,6 +1009,41 @@ describe("a value that holds backslashes", () => {
     expect(approves("C:\\\\Users\\\\**", "C:\\Windows")).toBe(false);
   });
 
+  /** `count` different characters, from the first private-use one up. */
+  const characters = (count: number): string =>
+    Array.from({ length: count }, (_, index) => String.fromCodePoint(0xe000 + index)).join("");
+  const PRIVATE_USE_COUNT = 6400;
+  const EVERY_PRIVATE_USE = characters(PRIVATE_USE_COUNT);
+
+  const decides = (action: "approve" | "reject", pattern: string, id: string): string => {
+    const policy: Policy = { "x::y": [{ match: { id: pattern }, action }] };
+    const intr = { effect: "x::y", message: "", data: { id }, origin: "" };
+    return within(() => checkPolicy(policy, intr).type);
+  };
+
+  it.each(["approve", "reject"] as const)(
+    "is compared exactly by a %s rule, and soon, when it holds every private-use character",
+    (action) => {
+      for (const text of [EVERY_PRIVATE_USE, characters(200_000)]) {
+        expect(decides(action, "C:\\\\**", `C:\\${text}`)).toBe(action);
+        expect(decides(action, "C:\\\\**", `C:${text}`)).toBe("propagate");
+        expect(decides(action, "C:\\\\**", `D:\\${text}`)).toBe("propagate");
+      }
+    },
+  );
+
+  it("is never approved, and always rejected, when the pattern leaves no character free", () => {
+    // One free character is not enough: the value may hold it.
+    for (const text of [EVERY_PRIVATE_USE, EVERY_PRIVATE_USE.slice(1)]) {
+      const pattern = `${text}\\\\*`;
+      expect(decides("approve", pattern, `${text}\\a`)).toBe("propagate");
+      expect(decides("reject", pattern, `${text}\\a`)).toBe("reject");
+    }
+    const twoFree = EVERY_PRIVATE_USE.slice(2);
+    expect(decides("approve", `${twoFree}\\\\*`, `${twoFree}\\a`)).toBe("approve");
+    expect(decides("approve", `${twoFree}\\\\*`, `${twoFree}\ue000a`)).toBe("propagate");
+  });
+
   it("still matches a pattern written the same as the value", () => {
     expect(approves("\\\\server\\share", "\\\\server\\share")).toBe(true);
   });

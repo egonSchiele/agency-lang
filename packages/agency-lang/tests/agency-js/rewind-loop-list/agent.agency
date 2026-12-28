@@ -1,0 +1,16 @@
+// test.js runs main, then rewinds to the checkpoint taken inside the first
+// round with `items` replaced. The round in progress keeps its item, and
+// the rounds after it read the new list.
+node main(): object {
+  let items = ["a", "b"]
+  let seen: string[] = []
+  let cp: any = null
+  for (item in items) {
+    if (item == "a") {
+      const cid = checkpoint()
+      cp = getCheckpoint(cid)
+    }
+    seen.push(item)
+  }
+  return { seen: seen, cp: cp }
+}

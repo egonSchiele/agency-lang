@@ -162,6 +162,15 @@ describe("seeding", () => {
     );
   });
 
+  it("an agent that does not compile throws its errors", () => {
+    const workdirPath = tmp();
+    fs.writeFileSync(
+      path.join(workdirPath, "agent.agency"),
+      'node main() {\n  return eval("1")\n}\n',
+    );
+    expect(() => compileAgent(workdirPath, "agent.agency", {})).toThrow(/AG4014/);
+  });
+
   it("size guard: a seeded workdir stays under 1 MB even in a 2 MB project", () => {
     const { seed } = makeProject();
     const filesDir = tmp();

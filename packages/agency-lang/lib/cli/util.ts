@@ -9,13 +9,13 @@ import os from "os";
 import path from "path";
 import { execFile, execFileSync } from "child_process";
 import { promisify } from "util";
+import { fileURLToPath, pathToFileURL } from "url";
 
 export const execFileAsync = promisify(execFile);
 import { AgencyProgram, GraphNodeDefinition, ImportStatement, VariableType } from "@/types.js";
-import { resolveAgencyImportPath, isNonTemplatedStdlib } from "../importPaths.js";
+import { getPackageRoot, resolveAgencyImportPath, isNonTemplatedStdlib } from "../importPaths.js";
 import { getImports } from "@/analysis/imports.js";
 import renderEvaluate from "@/templates/cli/evaluate.js";
-import renderJudgeEvaluate from "@/templates/cli/judgeEvaluate.js";
 import { compile } from "@/compiler/defaultSession.js";
 import { RunStrategy } from "../importStrategy.js";
 import { AgencyConfig } from "@/config/config.js";
@@ -24,7 +24,13 @@ import type { LLMMock, ScopedLLMMocks } from "../runtime/deterministicClient.js"
 import type { FetchMock } from "../runtime/fetchMock.js";
 import { writeFetchMocksTempFile } from "./fetchMockResolve.js";
 import { withRootCarriers, type RootCarriers } from "./childEnv.js";
-import { compiledOutputNodeArgs } from "./commands.js";
+import { compiledOutputNodeArgs, compileToRun } from "./commands.js";
+// The synchronous file operations of nodeHost, not host.files: the CLI has
+// no run to take a host from.
+import { resolveUnder, root, writeText } from "@/host/node/nodeFiles.js";
+import type { InterruptHandler, NodeArgs, NodeCall } from "./nodeCall.js";
+
+export type { InterruptHandler, NodeArgs };
 export async function promptForTarget(): Promise<{
   filename: string;
   nodeName: string;
@@ -93,52 +99,53 @@ export async function pickANode(nodes: GraphNodeDefinition[]): Promise<string> {
   return response.node;
 }
 
-export async function promptForArgs(selectedNode: GraphNodeDefinition): Promise<{
-  hasArgs: boolean;
-  argsString: string;
-}> {
-  let hasArgs = false;
-  let argsString = "";
+/** Asks for each of the node's arguments. A parameter left out keeps its
+ *  default, so declining gives no arguments at all. */
+export async function promptForArgs(
+  selectedNode: GraphNodeDefinition,
+): Promise<Record<string, unknown>> {
+  if (selectedNode.parameters.length === 0) {
+    return {};
+  }
+  const paramNames = selectedNode.parameters.map((p) => p.name).join(", ");
+  const confirmArgs = await prompts(
+    {
+      type: "confirm",
+      name: "provideArgs",
+      message: `This node has parameters (${paramNames}). Provide arguments?`,
+      initial: true,
+    },
+    { onCancel },
+  );
+  if (!confirmArgs.provideArgs) {
+    return {};
+  }
 
-  if (selectedNode.parameters.length > 0) {
-    const paramNames = selectedNode.parameters.map((p) => p.name).join(", ");
-    const confirmArgs = await prompts(
+  const args: Record<string, unknown> = {};
+  for (const param of selectedNode.parameters) {
+    const typeLabel = param.typeHint ? ` (${formatTypeHint(param.typeHint)})` : "";
+    const argResponse = await prompts(
       {
-        type: "confirm",
-        name: "provideArgs",
-        message: `This node has parameters (${paramNames}). Provide arguments?`,
-        initial: true,
+        type: "text",
+        name: "value",
+        message: `Value for ${param.name}${typeLabel} (JSON or plain string):`,
       },
       { onCancel },
     );
-
-    if (confirmArgs.provideArgs) {
-      const argValues: string[] = [];
-      for (const param of selectedNode.parameters) {
-        const typeLabel = param.typeHint ? ` (${formatTypeHint(param.typeHint)})` : "";
-        const argResponse = await prompts(
-          {
-            type: "text",
-            name: "value",
-            message: `Value for ${param.name}${typeLabel}:`,
-          },
-          { onCancel },
-        );
-        argValues.push(serializeArgValue(argResponse.value));
-      }
-      argsString = argValues.join(", ");
-      hasArgs = true;
-    }
+    args[param.name] = jsonOrString(argResponse.value);
   }
-
-  return { hasArgs, argsString };
+  return args;
 }
 
-export type InterruptHandler = {
-  action: "approve" | "reject" | "resolve";
-  resolvedValue?: any;
-  expectedMessage?: string;
-};
+/** What a person typed at a prompt: a JSON value, or the text as it is. */
+export function jsonOrString(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Not JSON, so it is a plain string.
+    return text;
+  }
+}
 
 /**
  * Resolve the compiled .js file for an .agency file from a distDir.
@@ -156,12 +163,30 @@ export function resolveCompiledFile(distDir: string, agencyFile: string): string
   return compiledPath;
 }
 
+/** `runNodeCall`'s file, in the package's build. Under vitest too, so a test
+ *  that runs a node needs a build first. */
+const NODE_CALL_IN_BUILD = path.join("dist", "lib", "cli", "nodeCall.js");
+
+/** The script a child process runs to call one node. It holds two import
+ *  addresses and one JSON string, each written by `JSON.stringify`. The
+ *  addresses are file URLs, because Node reads a relative import as a URL
+ *  too, and `?`, `#` and `%` in a file name would change which file it
+ *  loads. */
+export function nodeCallScript(compiledPath: string, call: NodeCall): string {
+  const programUrl = pathToFileURL(fs.realpathSync(compiledPath)).href;
+  const runnerUrl = pathToFileURL(path.join(getPackageRoot(), NODE_CALL_IN_BUILD)).href;
+  return renderEvaluate({
+    programUrl: JSON.stringify(programUrl),
+    runnerUrl: JSON.stringify(runnerUrl),
+    callJson: JSON.stringify(JSON.stringify(call)),
+  });
+}
+
 type ExecuteNodeArgs = {
   config: AgencyConfig;
   agencyFile: string;
   nodeName: string;
-  hasArgs: boolean;
-  argsString: string;
+  args: NodeArgs;
   interruptHandlers?: InterruptHandler[];
   // Per-call timeout (ms). When exceeded, execFile sends `killSignal` to
   // the child (we use SIGKILL — these are spinning subprocesses we want
@@ -226,8 +251,7 @@ export type RunAgencyNodeArgs = {
   config: AgencyConfig;
   agencyFile: string;
   nodeName: string;
-  hasArgs: boolean;
-  argsString: string;
+  args: NodeArgs;
   interruptHandlers?: InterruptHandler[];
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -268,8 +292,7 @@ export async function runAgencyNode({
   config,
   agencyFile,
   nodeName,
-  hasArgs,
-  argsString,
+  args,
   interruptHandlers,
   timeoutMs,
   signal,
@@ -283,8 +306,8 @@ export async function runAgencyNode({
   allowTestImports,
   configDir,
 }: RunAgencyNodeArgs): Promise<{ data: any; stdout: string; stderr: string; costUsd?: number }> {
-  let evaluateFile = "";
-  let resultsFile = "";
+  // Set once the script is written, so a refused name is never deleted.
+  let writtenFiles: string[] = [];
   try {
     const agencyOnly = rootCarriers?.agencyOnly ?? false;
     const distDir = agencyOnly ? undefined : config.distDir;
@@ -298,37 +321,32 @@ export async function runAgencyNode({
       // instead of recompiling the same unchanging source every call.
       compiledPath = siblingJs;
     } else {
-      compiledPath = compile(config, agencyFile, undefined, {
-        importStrategy: new RunStrategy(),
+      const compiled = compileToRun(config, agencyFile, {
+        agencyOnly,
         quiet: quietCompile,
         allowTestImports,
         configDir,
-      })!;
+      });
+      if (!compiled.ok) {
+        throw new Error(compiled.errors.join("\n"));
+      }
+      compiledPath = compiled.scriptPath;
     }
 
-    const baseName = agencyFile.replace(".agency", "");
+    const baseName = agencyFile.replace(/\.agency$/, "");
     const evaluateBase = scratchDir ? path.join(scratchDir, path.basename(baseName)) : baseName;
-    evaluateFile = `${evaluateBase}.evaluate.js`;
-    resultsFile = `${evaluateBase}.evaluate.json`;
-    // The template imports via "./${filename}", so compute a relative path
-    // from the evaluate script's directory to the compiled module.
-    const evaluateDir = fs.realpathSync(path.dirname(evaluateFile));
-    const compiledRealPath = fs.realpathSync(compiledPath);
-    let importSpecifier = path.relative(evaluateDir, compiledRealPath).replace(/\\/g, "/");
-    if (!importSpecifier.startsWith(".")) {
-      importSpecifier = `./${importSpecifier}`;
-    }
-    const evaluateScript = renderEvaluate({
-      filename: importSpecifier,
+    // Absolute, so that Node cannot read a name starting with `-` as a flag.
+    const evaluateFile = path.resolve(`${evaluateBase}.evaluate.js`);
+    const resultsFile = path.resolve(`${evaluateBase}.evaluate.json`);
+    const evaluateScript = nodeCallScript(compiledPath, {
       nodeName,
-      hasArgs,
-      args: argsString,
-      hasInterruptHandlers: !!interruptHandlers,
-      interruptHandlersJSON: interruptHandlers ? JSON.stringify(interruptHandlers) : undefined,
+      args,
+      interruptHandlers,
       ignoreScriptedApprovals: agencyOnly,
-      resultsFilename: resultsFile,
+      resultsFile,
     });
-    fs.writeFileSync(evaluateFile, evaluateScript);
+    writeEvaluateScript(evaluateFile, resultsFile, evaluateScript);
+    writtenFiles = [evaluateFile, resultsFile];
     // SIGKILL (not SIGTERM) for both the `timeout` AND `signal` paths:
     // these can be spinning subprocesses (`while(true)`) where SIGTERM
     // might be ignored. SIGKILL is uncatchable. Setting `killSignal`
@@ -360,8 +378,7 @@ export async function runAgencyNode({
       ...(typeof costUsd === "number" ? { costUsd } : {}),
     };
   } finally {
-    safeUnlink(evaluateFile);
-    safeUnlink(resultsFile);
+    writtenFiles.forEach(safeUnlink);
   }
 }
 
@@ -434,6 +451,16 @@ export async function executeNodeAsync({
   }
 }
 
+/** Write the script that runs a compiled program, and check the name of the
+ *  file it will put the result in. Both can sit beside a program nobody
+ *  trusts, whose folder may hold a symlink with either name, so a symlink is
+ *  refused. The two files are in one folder. */
+function writeEvaluateScript(scriptFile: string, resultsFile: string, script: string): void {
+  const folder = root(path.dirname(scriptFile));
+  resolveUnder(folder, path.basename(resultsFile));
+  writeText(folder, path.basename(scriptFile), script);
+}
+
 export function safeUnlink(filePath: string) {
   try {
     if (fs.existsSync(filePath) && !fs.lstatSync(filePath).isDirectory()) {
@@ -460,29 +487,18 @@ export function executeNode(args: ExecuteNodeArgs): {
     })!;
   }
 
-  const evaluateFile = "__evaluate.js";
-  // The template imports via "./${filename}", so compute a relative path
-  // from the evaluate script's directory to the compiled module.
-  let importSpecifier = path.relative(path.dirname(evaluateFile), compiledPath).replace(/\\/g, "/");
-  if (!importSpecifier.startsWith(".")) {
-    importSpecifier = `./${importSpecifier}`;
-  }
-  const evaluateScript = renderEvaluate({
-    filename: importSpecifier,
+  const evaluateFile = path.resolve("__evaluate.js");
+  const resultsFile = path.resolve("__evaluate.json");
+  const evaluateScript = nodeCallScript(compiledPath, {
     nodeName: args.nodeName,
-    hasArgs: args.hasArgs,
-    args: args.argsString,
-    hasInterruptHandlers: !!args.interruptHandlers,
-    interruptHandlersJSON: args.interruptHandlers
-      ? JSON.stringify(args.interruptHandlers)
-      : undefined,
+    args: args.args,
+    interruptHandlers: args.interruptHandlers,
     ignoreScriptedApprovals: false,
-    resultsFilename: "__evaluate.json",
+    resultsFile,
   });
   fs.writeFileSync(evaluateFile, evaluateScript);
   execFileSync(process.execPath, [evaluateFile], { stdio: "inherit" });
-  const results = readFileSync("__evaluate.json", "utf-8");
-  return JSON.parse(results);
+  return JSON.parse(readFileSync(resultsFile, "utf-8"));
 }
 
 // Re-exported for backward compatibility. The implementation lives in
@@ -491,64 +507,12 @@ export function executeNode(args: ExecuteNodeArgs): {
 export { formatTypeHint, formatTypeHintTs, TS_PRIMITIVE_ALIASES } from "../utils/formatType.js";
 import { formatTypeHint } from "../utils/formatType.js";
 
-function serializeArgValue(value: string): string {
-  const num = Number(value);
-  if (!isNaN(num) && value.trim() !== "") return value;
-  if (value === "true" || value === "false") return value;
-  return JSON.stringify(value);
-}
-
 type ExecuteJudgeArgs = {
   actualOutput: string;
   expectedOutput: string;
   judgePrompt: string;
   interruptHandlers?: InterruptHandler[];
 };
-
-type RunAgencyJudgeArgs<TemplateData> = {
-  judgeAgencyFile: string;
-  renderRunner: (data: TemplateData & { judgeFilename: string; resultsFilename: string }) => string;
-  templateData: TemplateData;
-  agencyFileBaseName: string;
-};
-
-async function runAgencyJudge<TemplateData, RawResult>({
-  judgeAgencyFile,
-  renderRunner,
-  templateData,
-  agencyFileBaseName,
-}: RunAgencyJudgeArgs<TemplateData>): Promise<{
-  raw: RawResult;
-  stdout: string;
-  stderr: string;
-}> {
-  compile({}, judgeAgencyFile);
-  const judgeCompiledFile = judgeAgencyFile.replace(".agency", ".js");
-  const judgeEvaluateFile = `${agencyFileBaseName}.judge_evaluate.js`;
-  const judgeResultsFile = `${agencyFileBaseName}.judge_evaluate.json`;
-  const judgeEvaluateDir = path.dirname(path.resolve(judgeEvaluateFile));
-  const judgeRelativePath = path
-    .relative(judgeEvaluateDir, judgeCompiledFile)
-    .split(path.sep)
-    .join("/");
-  const judgeScript = renderRunner({
-    ...templateData,
-    judgeFilename: judgeRelativePath,
-    resultsFilename: judgeResultsFile,
-  });
-
-  fs.writeFileSync(judgeEvaluateFile, judgeScript);
-  try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, [judgeEvaluateFile], {
-      maxBuffer: 10 * 1024 * 1024,
-    });
-    const results = readFileSync(judgeResultsFile, "utf-8");
-    return { raw: JSON.parse(results).data, stdout, stderr };
-  } finally {
-    safeUnlink(judgeEvaluateFile);
-    safeUnlink(judgeResultsFile);
-  }
-}
 
 export async function executeJudgeAsync(
   agencyFileBaseName: string,
@@ -559,30 +523,32 @@ export async function executeJudgeAsync(
   stdout: string;
   stderr: string;
 }> {
-  const currentDir = path.dirname(new URL(import.meta.url).pathname);
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const judgeAgencyFile = path.resolve(currentDir, "../agents/eval/judge.agency");
-  const { raw, stdout, stderr } = await runAgencyJudge<
-    {
-      actualOutput: string;
-      expectedOutput: string;
-      judgePrompt: string;
-      hasInterruptHandlers: boolean;
-      interruptHandlersJSON?: string;
-    },
-    { score: number; reasoning: string }
-  >({
-    judgeAgencyFile,
-    renderRunner: renderJudgeEvaluate,
-    templateData: {
-      actualOutput: JSON.stringify(actualOutput),
-      expectedOutput: JSON.stringify(expectedOutput),
-      judgePrompt: JSON.stringify(judgePrompt),
-      hasInterruptHandlers: !!interruptHandlers,
-      interruptHandlersJSON: interruptHandlers ? JSON.stringify(interruptHandlers) : undefined,
-    },
-    agencyFileBaseName,
+  // quiet: under `agency test --json`, stdout holds one JSON document.
+  compile({}, judgeAgencyFile, undefined, { quiet: true });
+  // Absolute, as in runAgencyNode: both names come from the tested file's.
+  const evaluateFile = path.resolve(`${agencyFileBaseName}.judge_evaluate.js`);
+  const resultsFile = path.resolve(`${agencyFileBaseName}.judge_evaluate.json`);
+  const evaluateScript = nodeCallScript(judgeAgencyFile.replace(/\.agency$/, ".js"), {
+    nodeName: "judge",
+    args: { actualOutput, expectedOutput, judgePrompt },
+    interruptHandlers,
+    ignoreScriptedApprovals: false,
+    resultsFile,
   });
-  return { score: raw.score, reasoning: raw.reasoning, stdout, stderr };
+
+  writeEvaluateScript(evaluateFile, resultsFile, evaluateScript);
+  try {
+    const { stdout, stderr } = await execFileAsync(process.execPath, [evaluateFile], {
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    const { score, reasoning } = JSON.parse(readFileSync(resultsFile, "utf-8")).data;
+    return { score, reasoning, stdout, stderr };
+  } finally {
+    safeUnlink(evaluateFile);
+    safeUnlink(resultsFile);
+  }
 }
 
 export function getImportsRecursively(filename: string, visited = new Set<string>()): string[] {

@@ -81,6 +81,15 @@ export type RouteResult = {
    *  outcomes as `usage` (absent on /list, 404, validation 400). Lets a host
    *  correlate a call to its trace even when it did not pre-supply an id. */
   traceId?: string;
+  /** True when the run paused on an interrupt, and absent otherwise. Lets a
+   *  host tell a pause from a node that returned an object shaped like the
+   *  pause body, `{ interrupts, state }`. Read in-process by the host, like
+   *  `usage`; not part of the standalone HTTP body.
+   *
+   *  One return value still reads as a pause: a bare array whose items all
+   *  have `type: "interrupt"`, which is how the runtime itself reports one
+   *  (`hasInterrupts`). */
+  interrupted?: true;
 };
 
 function ok(value: unknown): RouteResult {
@@ -96,7 +105,7 @@ function notFound(error: string): RouteResult {
 }
 
 function interruptResult(data: unknown): RouteResult {
-  return ok({ interrupts: data, state: JSON.stringify(data) });
+  return { ...ok({ interrupts: data, state: JSON.stringify(data) }), interrupted: true };
 }
 
 /**

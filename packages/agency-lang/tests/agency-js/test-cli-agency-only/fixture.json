@@ -142,6 +142,13 @@
     "builds-code": "blocked by the Node flag",
     "compiles-another": "returned refused"
   },
+  "plantedControl": {
+    "exitCode": 0,
+    "loaded": [
+      "package",
+      "provider"
+    ]
+  },
   "plantedRun": {
     "exitCode": 0,
     "loaded": []
@@ -150,5 +157,143 @@
     "loaded": [],
     "passed": true,
     "walkBlocked": true
+  },
+  "linkedOutputs": {
+    "runNoLink": {
+      "exitCode": 0,
+      "targetKept": true,
+      "saysSymlink": false,
+      "casesPassed": false
+    },
+    "runCompiled": {
+      "exitCode": 1,
+      "targetKept": true,
+      "saysSymlink": true,
+      "casesPassed": false
+    },
+    "testNoLink": {
+      "exitCode": 0,
+      "targetKept": true,
+      "saysSymlink": false,
+      "casesPassed": true
+    },
+    "testCompiled": {
+      "exitCode": 1,
+      "targetKept": true,
+      "saysSymlink": true,
+      "casesPassed": false
+    },
+    "testScript": {
+      "exitCode": 1,
+      "targetKept": true,
+      "saysSymlink": true,
+      "casesPassed": false
+    },
+    "testResult": {
+      "exitCode": 1,
+      "targetKept": true,
+      "saysSymlink": true,
+      "casesPassed": false
+    }
+  },
+  "plantedRemoves": {
+    "exitCode": 0,
+    "loaded": []
+  },
+  "plantedSplice": {
+    "exitCode": 0,
+    "loaded": []
+  },
+  "plantedEntry": {
+    "exitCode": 1,
+    "compiled": true,
+    "loaded": [],
+    "helperWritten": false
+  },
+  "plantedCoverage": {
+    "exitCode": 2,
+    "loaded": []
+  },
+  "injected": {
+    "controlInput": {
+      "exitCode": 0,
+      "marker": false
+    },
+    "controlArgs": {
+      "exitCode": 0,
+      "marker": false
+    },
+    "controlWrite": {
+      "exitCode": 0,
+      "marker": false
+    },
+    "controlImport": {
+      "exitCode": 0,
+      "marker": false
+    },
+    "input": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "nodeName": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "policyOption": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "logFileOption": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "quoteInName": {
+      "exitCode": 0,
+      "marker": false
+    },
+    "queryInName": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "hashInName": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "percentInName": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "flagInName": {
+      "exitCode": 0,
+      "marker": false
+    },
+    "importQuery": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "importQueryFolder": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "importBackslash": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "importTab": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "importPackage": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "importMap": {
+      "exitCode": 1,
+      "marker": false
+    },
+    "importDataUrl": {
+      "exitCode": 1,
+      "marker": false
+    }
   }
 }

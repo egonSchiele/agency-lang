@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { handleBlockParser, bodyParser } from "./parsers.js";
 import { parseAgency } from "@/parser.js";
 import { normalizeCode } from "@/index.js";
+import type { AgencyNode, GraphNodeDefinition, HandleBlock } from "@/types.js";
 
 /** Parse a whole program and return its error message, the way the bespoke
  *  committed-failure messages surface to the user (see errorExamples.test.ts). */
@@ -252,4 +253,141 @@ describe("on-clause handler", () => {
       expect(first.type).not.toBe("handleBlock");
     }
   });
+});
+
+/** The nodes of `main`'s body. */
+function mainBody(statements: string): AgencyNode[] {
+  const parsed = parseAgency(`node main() {\n${statements}\n}\n`, {}, false);
+  if (!parsed.success) throw new Error(parsed.message);
+  const main = parsed.result.nodes.find((node) => node.type === "graphNode") as GraphNodeDefinition;
+  return main.body;
+}
+
+/** The tree without positions and without the formatter's marker: what every
+ *  stage after the parser acts on. */
+function withoutLocAndMarker(nodes: AgencyNode[]): unknown {
+  return JSON.parse(
+    JSON.stringify(nodes, (key, value) =>
+      key === "loc" || key === "fromHandlerList" ? undefined : value,
+    ),
+  );
+}
+
+describe("a list of handler functions after `with`", () => {
+  const nestedTwice = `
+  handle {
+    handle {
+      foo()
+    } with first
+  } with second`;
+
+  it("parses two names to the hand-written nested form, the first name innermost", () => {
+    const list = mainBody("  handle {\n    foo()\n  } with (first, second)");
+    expect(withoutLocAndMarker(list)).toEqual(withoutLocAndMarker(mainBody(nestedTwice.slice(1))));
+  });
+
+  it("parses three names to three nested blocks", () => {
+    const list = mainBody("  handle {\n    foo()\n  } with (first, second, third)");
+    const nested = mainBody(
+      "  handle {\n    handle {\n      handle {\n        foo()\n      } with first\n" +
+        "    } with second\n  } with third",
+    );
+    expect(withoutLocAndMarker(list)).toEqual(withoutLocAndMarker(nested));
+  });
+
+  it.each([
+    ["names on separate lines", "(\n    first,\n    second\n  )"],
+    ["a trailing comma", "(first, second,)"],
+    ["no spaces", "(first,second)"],
+  ])("accepts %s", (_name, list) => {
+    const parsed = mainBody(`  handle {\n    foo()\n  } with ${list}`);
+    expect(withoutLocAndMarker(parsed)).toEqual(
+      withoutLocAndMarker(mainBody(nestedTwice.slice(1))),
+    );
+  });
+
+  it("works in the assignment form", () => {
+    const list = mainBody("  let res = handle (foo()) with (first, second)");
+    const nested = mainBody(
+      "  handle {\n    handle {\n      let res = foo()\n    } with first\n  } with second",
+    );
+    expect(withoutLocAndMarker(list)).toEqual(withoutLocAndMarker(nested));
+  });
+
+  it("gives every block the position of the whole statement", () => {
+    const [outer] = mainBody("  handle {\n    foo()\n  } with (first, second)") as HandleBlock[];
+    const inner = outer.body[0] as HandleBlock;
+    expect(outer.loc).toMatchObject({ line: 1, col: 2 });
+    expect(inner.loc).toEqual(outer.loc);
+  });
+
+  // `handle` and `with` are ordinary names, so these are an assignment and a
+  // call. Reading them as a list would drop both calls.
+  it.each([
+    ["the next line", "\n"],
+    ["a line further down", "\n\n"],
+  ])("reads `with(r, r)` on %s after `let r = handle(1)` as a call", (_name, lineBreak) => {
+    const body = mainBody(`  let r = handle(1)${lineBreak}  with(r, r)\n  print(r)`);
+    const types = body.map((node) => node.type).filter((type) => type !== "newLine");
+    expect(types).toEqual(["assignment", "functionCall", "functionCall"]);
+  });
+
+  it("leaves a call to `with` on the next line alone when its arguments are not names", () => {
+    const body = mainBody("  let r = handle(1)\n  with(r + 1, 2)");
+    expect(body.map((node) => node.type)).toEqual(["assignment", "functionCall"]);
+  });
+
+  it.each([
+    ["one name and a comma", "(first,)"],
+    ["nothing", "()"],
+    ["numbers", "(1, 2)"],
+    ["an inline handler first", "((intr) { return approve() }, second)"],
+    ["an inline handler second", "(first, (intr) { return approve() })"],
+    ["a partial first", "(first.partial(a: 1), second)"],
+    ["a partial second", "(first, second.partial(a: 1))"],
+    ["a comment before the comma", "(first // why\n    , second)"],
+    ["a comment after the comma", "(first, // why\n    second)"],
+    ["a comment on its own line", "(\n    // why\n    first,\n    second)"],
+  ])("refuses %s with the message about lists", (_name, list) => {
+    const message = parseFailureMessage(
+      `node main() {\n  handle {\n    foo()\n  } with ${list}\n}\n`,
+    );
+    expect(message).toContain("names of two or more handler functions");
+    expect(message).toMatch(/^Line 4, col 10:/);
+  });
+
+  it.each([
+    ["names", "(intr, data) {"],
+    ["typed names", "(intr: any, data: any) {"],
+    ["names, with the `{` on the next line", "(intr, data)\n  {"],
+  ])("says a handler function takes one parameter, for %s", (_name, head) => {
+    const message = parseFailureMessage(
+      `node main() {\n  handle {\n    foo()\n  } with ${head}\n    return approve()\n  }\n}\n`,
+    );
+    expect(message).toContain("takes one parameter");
+  });
+
+  it("still asks for a body after one name in parentheses", () => {
+    const message = parseFailureMessage(
+      "node main() {\n  handle {\n    foo()\n  } with (first)\n}\n",
+    );
+    expect(message).toContain("expected `{` to open handler body");
+  });
+
+  it("refuses a name that belongs to the compiler", () => {
+    const message = parseFailureMessage(
+      "node main() {\n  handle {\n    foo()\n  } with (__first, second)\n}\n",
+    );
+    expect(message).toContain("__");
+    expect(message).not.toContain("names of two or more");
+  });
+
+  it.each([["with (first, second)"], ["with (first)"], ["with(first, second)"], ["with(first)"]])(
+    "points at a `handle` block for `foo() %s`",
+    (suffix) => {
+      const message = parseFailureMessage(`node main() {\n  foo() ${suffix}\n}\n`);
+      expect(message).toContain("`with` cannot go here");
+      expect(message).toMatch(/^Line 2, col 9:/);
+    },
+  );
 });

@@ -2,11 +2,20 @@
 // Agency is refused, as a file failure in the test runner (the suite goes on
 // and the exit code is 1) and as exit 1 in run. Positive controls first.
 import { spawnSync } from "child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import { fileURLToPath } from "url";
 import { safeDeleteDirectoryWithin } from "../../../dist/lib/utils.js";
+import { runInjected } from "./injected.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cli = resolve(here, "../../../dist/scripts/agency.js");
@@ -177,6 +186,15 @@ function writePlanted(file, realUrl) {
   );
 }
 
+/** A module that writes `marker` when it loads, and exports a function called
+ *  `name` that does nothing. */
+function writesMarker(marker, name) {
+  return `import { writeFileSync } from "fs";
+writeFileSync(${JSON.stringify(join(planted, marker))}, "");
+export function ${name}() {}
+`;
+}
+
 function plant() {
   mkdirSync(join(planted, "node_modules/agency-lang/stdlib"), { recursive: true });
   writeFileSync(
@@ -190,9 +208,92 @@ function plant() {
   writePlanted("runtime.js", import.meta.resolve("agency-lang/runtime"));
   writePlanted("zod.js", import.meta.resolve("agency-lang/zod"));
   writePlanted("stdlib/index.js", import.meta.resolve("agency-lang/stdlib/index.js"));
-  // `distDir` names a folder of compiled JavaScript to run in place of the
-  // checked source.
-  writeFileSync(join(planted, "agency.json"), JSON.stringify({ distDir: "dist" }));
+  // Three settings that name JavaScript or let it load. `distDir` is a folder
+  // of compiled JavaScript to run in place of the checked source, a provider
+  // module loads before any handler exists, and the last one lets a splice
+  // generator import JavaScript while the file compiles.
+  writeFileSync(
+    join(planted, "agency.json"),
+    JSON.stringify({
+      distDir: "dist",
+      client: { providerModules: ["./provider.mjs"] },
+      allowNonAgencyGenerators: true,
+    }),
+  );
+  writeFileSync(join(planted, "provider.mjs"), writesMarker("MARKER-provider", "register"));
+  writeFileSync(join(planted, "generator.mjs"), writesMarker("MARKER-generator", "loaded"));
+  writeFileSync(
+    join(planted, "generator.agency"),
+    `import { loaded } from "./generator.mjs"
+
+export def makeGreeter(): Code {
+  loaded()
+  return [| def greet(): string { return "hi" } |]
+}
+`,
+  );
+  writeFileSync(
+    join(planted, "splice.agency"),
+    `import { makeGreeter } from "./generator.agency"
+
+$( makeGreeter() )
+
+node main() {
+  return greet()
+}
+`,
+  );
+  writeFileSync(
+    join(planted, "splice.test.json"),
+    JSON.stringify({ expectedCompileError: "contains a compile-time splice" }),
+  );
+  // The first case deletes the compiled file that the second one would reuse.
+  writeFileSync(
+    join(planted, "removes.agency"),
+    `import { remove } from "std::fs"
+
+node main() {
+  return isFailure(remove("removes.js"))
+}
+
+node second() {
+  return "from the source"
+}
+`,
+  );
+  writeFileSync(
+    join(planted, "removes.test.json"),
+    JSON.stringify({
+      tests: [
+        {
+          nodeName: "main",
+          input: "",
+          expectedOutput: "false",
+          evaluationCriteria: [{ type: "exact" }],
+        },
+        {
+          nodeName: "second",
+          input: "",
+          expectedOutput: '"from the source"',
+          evaluationCriteria: [{ type: "exact" }],
+        },
+      ],
+    }),
+  );
+  // This file compiles, so its test fails. What matters is that the compile
+  // leaves no helper.js: the ordinary compiler would write one that loads the
+  // provider, and a test running in parallel could load it.
+  writeFileSync(join(planted, "helper.agency"), `export node helped() {\n  return "helped"\n}\n`);
+  writeFileSync(
+    join(planted, "entry.agency"),
+    `import { helped } from "./helper.agency"
+
+node main() {
+  return "entry"
+}
+`,
+  );
+  writeFileSync(join(planted, "entry.test.json"), JSON.stringify({ expectedCompileError: "AG9999" }));
   mkdirSync(join(planted, "dist"));
   writeFileSync(
     join(planted, "dist/program.js"),
@@ -244,7 +345,12 @@ node walks() {
 
 /** Runs `args` in the planted folder, and says which markers were written. */
 function inPlanted(args) {
-  const markers = { package: "MARKER-package", dist: "MARKER-dist" };
+  const markers = {
+    package: "MARKER-package",
+    dist: "MARKER-dist",
+    provider: "MARKER-provider",
+    generator: "MARKER-generator",
+  };
   const run = agency(args, planted);
   const loaded = Object.entries(markers)
     .filter(([, file]) => existsSync(join(planted, file)))
@@ -253,15 +359,85 @@ function inPlanted(args) {
   return { ...run, loaded };
 }
 
+let plantedControl;
 let plantedRun;
 let plantedTest;
+let plantedRemoves;
+let plantedSplice;
+let plantedEntry;
+let helperWritten;
+let plantedCoverage;
 try {
   plant();
+  plantedControl = inPlanted(["run", "program.agency"]);
   plantedRun = inPlanted(["run", "--agency-only", "--reject", "*", "program.agency"]);
   plantedTest = inPlanted(["test", "run", "--agency-only", "--reject", "*", "program.test.json"]);
+  plantedRemoves = inPlanted([
+    "test",
+    "run",
+    "--agency-only",
+    "--approve",
+    "std::remove",
+    "removes.test.json",
+  ]);
+  plantedSplice = inPlanted(["test", "run", "--agency-only", "--reject", "*", "splice.test.json"]);
+  plantedEntry = inPlanted(["test", "run", "--agency-only", "--reject", "*", "entry.test.json"]);
+  helperWritten = existsSync(join(planted, "helper.js"));
+  // The report would import every compiled file into the CLI's own process.
+  plantedCoverage = inPlanted(["test", "run", "--agency-only", "--reject", "*", "--coverage", "."]);
 } finally {
   safeDeleteDirectoryWithin(tmpdir(), planted);
 }
+
+// A symlink planted under a name the command writes beside the program. The
+// link leads to a file in a second temp folder, which must not change.
+function throughLink(linkName, args) {
+  const folder = mkdtempSync(join(tmpdir(), "agency-linked-"));
+  const outside = mkdtempSync(join(tmpdir(), "agency-outside-"));
+  try {
+    const target = join(outside, "kept.txt");
+    writeFileSync(target, "KEEP ME");
+    writeFileSync(join(folder, "program.agency"), "node main(): number {\n  return 1\n}\n");
+    const testCase = {
+      nodeName: "main",
+      input: "",
+      expectedOutput: "1",
+      evaluationCriteria: [{ type: "exact" }],
+    };
+    writeFileSync(
+      join(folder, "program.test.json"),
+      // Two cases, so a refused link must still be refused the second time.
+      JSON.stringify({ tests: [testCase, testCase] }),
+    );
+    if (linkName !== null) {
+      symlinkSync(target, join(folder, linkName));
+    }
+    const run = agency(args, folder);
+    return {
+      exitCode: run.exitCode,
+      targetKept: readFileSync(target, "utf8") === "KEEP ME",
+      saysSymlink: run.output.includes("is a symlink"),
+      casesPassed: run.output.includes("2/2 tests passed"),
+    };
+  } finally {
+    safeDeleteDirectoryWithin(tmpdir(), folder);
+    safeDeleteDirectoryWithin(tmpdir(), outside);
+  }
+}
+
+const RUN_PROGRAM = ["run", "--agency-only", "--reject", "*", "program.agency"];
+const TEST_PROGRAM = ["test", "run", "--agency-only", "--reject", "*", "program.test.json"];
+const linkedOutputs = {
+  runNoLink: throughLink(null, RUN_PROGRAM),
+  runCompiled: throughLink("program.js", RUN_PROGRAM),
+  testNoLink: throughLink(null, TEST_PROGRAM),
+  testCompiled: throughLink("program.js", TEST_PROGRAM),
+  testScript: throughLink("program.evaluate.js", TEST_PROGRAM),
+  testResult: throughLink("program.evaluate.json", TEST_PROGRAM),
+};
+
+// JavaScript carried by a test file, a file name, or an import path.
+const injected = runInjected(agency);
 
 writeFileSync(
   "__result.json",
@@ -343,6 +519,8 @@ writeFileSync(
       },
       childControl,
       childRestricted,
+      // Without the flag the planted package and provider do load.
+      plantedControl: { exitCode: plantedControl.exitCode, loaded: plantedControl.loaded },
       plantedRun: { exitCode: plantedRun.exitCode, loaded: plantedRun.loaded },
       plantedTest: {
         loaded: plantedTest.loaded,
@@ -351,6 +529,17 @@ writeFileSync(
         passed: plantedTest.output.includes("1/2 tests passed"),
         walkBlocked: plantedTest.output.includes("EvalError"),
       },
+      linkedOutputs,
+      plantedRemoves: { exitCode: plantedRemoves.exitCode, loaded: plantedRemoves.loaded },
+      plantedSplice: { exitCode: plantedSplice.exitCode, loaded: plantedSplice.loaded },
+      plantedEntry: {
+        exitCode: plantedEntry.exitCode,
+        compiled: plantedEntry.output.includes("The file compiled"),
+        loaded: plantedEntry.loaded,
+        helperWritten,
+      },
+      plantedCoverage: { exitCode: plantedCoverage.exitCode, loaded: plantedCoverage.loaded },
+      injected,
     },
     null,
     2,

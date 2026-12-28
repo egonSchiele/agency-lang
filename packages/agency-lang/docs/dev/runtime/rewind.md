@@ -114,6 +114,10 @@ address.
 into a checkpoint in place, re-signing a signed one; `patchCheckpoint`
 beside it takes edits and returns a new checkpoint or the refusals.
 
+### A loop round in progress keeps its item
+
+A checkpoint taken inside a `for` round holds that round's item. An override that changes the loop's list does not change it: the round in progress runs with the item it had, and the rounds after it read the new list. See "A loop goes back into the round it paused in" in `interrupts.md`.
+
 ## Handlers
 
 Rewind works with `handle` blocks, including nested handlers across function

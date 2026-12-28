@@ -10,6 +10,7 @@ import {
   executeNode,
   executeNodeAsync,
   InterruptHandler,
+  jsonOrString,
   pickANode,
   promptForArgs,
   promptForTarget,
@@ -26,16 +27,17 @@ import {
 import { safeDeleteFile } from "@/utils.js";
 import { AgencyConfig } from "@/config/config.js";
 import path from "path";
-import { mergeFixture, mergeFixtureConfig } from "./commands.js";
-import { compile } from "@/compiler/defaultSession.js";
+import { mergeFixture } from "./commands.js";
+import { createBuildSession, type CompileFailures } from "@/compiler/buildSession.js";
 import { precompileTestSources } from "./precompile.js";
-import { CompileClosureError } from "../compiler/compileClosure.js";
 import type { LLMMock, ScopedLLMMocks } from "../runtime/deterministicClient.js";
 import type { FetchMock } from "../runtime/fetchMock.js";
 import { resolveFetchMocks, writeFetchMocksTempFile } from "./fetchMockResolve.js";
 import { checkCapabilityLog } from "./capabilityCheck.js";
 import { CAPABILITY_LOG_SETTING, parseCapabilityLog } from "../runtime/capabilityLog.js";
 import {
+  caseArgs,
+  caseArgsText,
   parseTestFileFull,
   resolveSourceFile,
   type FullTestCase,
@@ -43,7 +45,7 @@ import {
 } from "../testFormat/schema.js";
 import { exactVerdict } from "../testFormat/verdict.js";
 import type { ResolvedRunPolicy } from "./runPolicy.js";
-import { compileAgencyOnly } from "@/compiler/compileSandboxed.js";
+import { compileAgencyOnly, compileSandboxed } from "@/compiler/compileSandboxed.js";
 import {
   buildTestReport,
   fileFailureReport,
@@ -189,7 +191,7 @@ function readFile(filename: string): string {
 function writeTestCase(
   agencyFilename: string,
   nodeName: string,
-  input: string,
+  args: Record<string, unknown>,
   expectedOutput: string,
   evaluationCriteria: Criteria[],
   interruptHandlers?: InterruptHandler[],
@@ -203,7 +205,7 @@ function writeTestCase(
   }
   const testCase: TestCase = {
     nodeName,
-    input,
+    ...(Object.keys(args).length > 0 ? { args } : {}),
     expectedOutput,
     evaluationCriteria,
   };
@@ -258,15 +260,14 @@ export async function fixtures(config: AgencyConfig, target?: string) {
 
   // Find the selected node and prompt for args
   const selectedNode = nodes.find((n) => n.nodeName === nodeName)!;
-  const { hasArgs, argsString } = await promptForArgs(selectedNode);
+  const args = await promptForArgs(selectedNode);
 
   console.log("Running program from entrypoint", nodeName);
   let json = executeNode({
     config,
     agencyFile: filename,
     nodeName,
-    hasArgs,
-    argsString,
+    args,
     allowTestImports: true,
   });
 
@@ -313,11 +314,7 @@ export async function fixtures(config: AgencyConfig, target?: string) {
         console.log("Interrupt handling cancelled.");
         return;
       }
-      try {
-        handler.resolvedValue = JSON.parse(resolveResponse.value);
-      } catch {
-        handler.resolvedValue = resolveResponse.value;
-      }
+      handler.resolvedValue = jsonOrString(resolveResponse.value);
     }
 
     interruptHandlers.push(handler);
@@ -327,8 +324,7 @@ export async function fixtures(config: AgencyConfig, target?: string) {
       config,
       agencyFile: filename,
       nodeName,
-      hasArgs,
-      argsString,
+      args,
       allowTestImports: true,
       interruptHandlers,
     });
@@ -404,11 +400,10 @@ export async function fixtures(config: AgencyConfig, target?: string) {
     ];
   }
 
-  const inputStr = hasArgs ? argsString : "";
   const testFilePath = writeTestCase(
     filename,
     nodeName,
-    inputStr,
+    args,
     expectedOutput,
     criteria,
     interruptHandlers.length > 0 ? interruptHandlers : undefined,
@@ -541,7 +536,6 @@ async function runSingleTest(
   log: Logger,
   options: TestRunOptions,
 ): Promise<CaseOutcome> {
-  const hasArgs = testCase.input !== undefined && testCase.input !== "";
   const relativeSourceFilePath = sourceFilePath;
   const capabilityLog = options.checkCapabilities ? newCapabilityLogFile() : null;
   try {
@@ -560,8 +554,7 @@ async function runSingleTest(
         config,
         agencyFile: relativeSourceFilePath,
         nodeName: testCase.nodeName,
-        hasArgs,
-        argsString: testCase.input ?? "",
+        args: caseArgs(testCase),
         allowTestImports: true,
         sandboxAgentHome: true,
         // The precompile pass in test() already compiled this source (with
@@ -602,7 +595,7 @@ async function runSingleTest(
 
     let testPassed = true;
     const feedback: string[] = [];
-    const baseName = relativeSourceFilePath.replace(".agency", "");
+    const baseName = relativeSourceFilePath.replace(/\.agency$/, "");
     if (capabilityLog) {
       const { uncovered, outside } = checkCapabilityLog(
         parseCapabilityLog(readCapabilityLog(capabilityLog)),
@@ -818,6 +811,37 @@ async function compileInSubprocess(
   }
 }
 
+/** Compile a file nobody trusts, and report what happened. A plain `agency compile` would read the
+ *  `agency.json` beside it, run its splice generators, and write a `.js` for
+ *  each imported file that another test could load. This does none of those. */
+function compileUntrusted(sourcePath: string): CompileAttempt {
+  const compiled = compileSandboxed({
+    entry: { file: path.basename(sourcePath) },
+    dir: path.dirname(sourcePath),
+    enforceJsGlobals: true,
+  });
+  return compiled.success
+    ? { exitCode: 0, output: "" }
+    : { exitCode: 1, output: compiled.errors.join("\n") };
+}
+
+/** Compile in a child process, and leave no `.js` for the file behind. */
+async function compileAndDiscard(
+  sourcePath: string,
+  timeoutMs: number,
+  signal: AbortSignal,
+  refuseSplices: boolean,
+): Promise<CompileAttempt> {
+  const siblingJs = sourcePath.replace(/\.agency$/, ".js");
+  // Any .js here is from an earlier run, and these sources exist to be
+  // broken — preferCompiled (lib/cli/util.ts) would happily execute one.
+  // safeDeleteFile no-ops quietly when there is nothing to delete.
+  safeDeleteFile(siblingJs, false);
+  const attempt = await compileInSubprocess(sourcePath, timeoutMs, signal, refuseSplices);
+  safeDeleteFile(siblingJs, false);
+  return attempt;
+}
+
 /**
  * Run a `.test.json` whose `expectedCompileError` is set. The file counts
  * as exactly one test so suite totals and sharding stay honest.
@@ -827,13 +851,12 @@ async function runExpectedCompileError(
   testFile: string,
   suite: SuiteContext,
   log: (msg: string) => void,
-  refuseSplices: boolean,
+  compileMode: { agencyOnly: boolean; refuseSplices: boolean },
 ): Promise<TestFileReport> {
   const expected = tests.expectedCompileError;
   // Absolute, because the child runs with cwd set to the fixture's
   // directory — a runner-relative path would no longer resolve there.
   const sourcePath = path.resolve(resolveTestSourcePath(tests, testFile));
-  const siblingJs = sourcePath.replace(/\.agency$/, ".js");
 
   log(color.cyan(`Expecting compile to fail with: ${expected}`));
   if (tests.description) {
@@ -880,17 +903,14 @@ async function runExpectedCompileError(
     );
   }
 
-  // Any .js here is from an earlier run, and these sources exist to be
-  // broken — preferCompiled (lib/cli/util.ts) would happily execute one.
-  // safeDeleteFile no-ops quietly when there is nothing to delete.
-  safeDeleteFile(siblingJs, false);
-  const attempt = await compileInSubprocess(
-    sourcePath,
-    resolveTimeoutMs(undefined, tests),
-    suite.abortController.signal,
-    refuseSplices,
-  );
-  safeDeleteFile(siblingJs, false);
+  const attempt = compileMode.agencyOnly
+    ? compileUntrusted(sourcePath)
+    : await compileAndDiscard(
+        sourcePath,
+        resolveTimeoutMs(undefined, tests),
+        suite.abortController.signal,
+        compileMode.refuseSplices,
+      );
 
   // Matches the per-case path: a file that ran to a verdict is completed,
   // pass or fail. Only an abort leaves it off the list.
@@ -914,6 +934,8 @@ async function runTestFile(
   testFile: string,
   suite: SuiteContext,
   options: TestRunOptions,
+  /** The sources the shared compile could not compile. */
+  compileFailures: CompileFailures,
 ): Promise<TestFileReport> {
   const logger = createBufferedLogger(options.output);
   const log = logger.log;
@@ -925,13 +947,6 @@ async function runTestFile(
     log(color.yellow(`Running tests for ${testFile}...`));
 
     const tests: Tests = loadTests(testFile);
-
-    // Merge the config files beside the .test.json over the project config,
-    // so fixtures can opt into config-driven features.
-    // The same anchor precompile groups by (lib/cli/precompile.ts), so a
-    // declared sourceFile elsewhere never runs JS compiled under one config
-    // against another.
-    config = mergeFixtureConfig(config, path.dirname(testFile));
 
     const cases = Array.isArray(tests.tests) ? tests.tests : [];
     const total = cases.length;
@@ -961,17 +976,33 @@ async function runTestFile(
       };
     }
 
+    // Merge the config files beside the .test.json over the project config,
+    // so fixtures can opt into config-driven features.
+    // The same anchor precompile groups by (lib/cli/precompile.ts), so a
+    // declared sourceFile elsewhere never runs JS compiled under one config
+    // against another.
+    const merged = mergeFixture(config, undefined, path.dirname(testFile));
+    if (!merged.ok) {
+      log(color.red(`  ✗ ${merged.error}`));
+      suite.completed.push(testFile);
+      return fileFailureReport({
+        file: testFile,
+        sourceFile,
+        status: "error",
+        error: merged.error,
+        caseNodes: cases.map((c) => c.nodeName),
+      });
+    }
+    config = merged.config;
+
     // After the skip check — a skipped file is skipped no matter what
     // else it declares — and before any per-case machinery, because a
     // file in this mode has no cases: the compile is the test.
     if (tests.expectedCompileError !== undefined) {
-      return await runExpectedCompileError(
-        tests,
-        testFile,
-        suite,
-        log,
-        config.refuseSplices === true,
-      );
+      return await runExpectedCompileError(tests, testFile, suite, log, {
+        agencyOnly: options.agencyOnly ?? false,
+        refuseSplices: config.refuseSplices === true,
+      });
     }
 
     // Neither cases nor a compile expectation: the file is malformed.
@@ -991,22 +1022,24 @@ async function runTestFile(
       });
     }
 
-    // A refusal is this file's failure; the suite continues. The compiled
-    // sibling .js is what the cases run (preferCompiled).
-    if (options.agencyOnly) {
-      const compiled = compileAgencyOnly(sourceFile);
-      if (!compiled.ok) {
-        log(color.red(`  ✗ ${testFile}: agency-only compile refused`));
-        for (const error of compiled.errors) log(color.red(`    ${error}`));
-        suite.completed.push(testFile);
-        return fileFailureReport({
-          file: testFile,
-          sourceFile,
-          status: "compile-failed",
-          error: compiled.errors.join("\n"),
-          caseNodes: cases.map((c) => c.nodeName),
-        });
-      }
+    // A failed compile is this file's failure; the suite continues. The
+    // cases run the compiled sibling .js (preferCompiled), and one from an
+    // earlier compile may still be there, so no case may start.
+    const compileErrors = options.agencyOnly
+      ? agencyOnlyErrors(sourceFile)
+      : (compileFailures[path.resolve(sourceFile)] ?? []);
+    if (compileErrors.length > 0) {
+      const what = options.agencyOnly ? "agency-only compile refused" : "did not compile";
+      log(color.red(`  ✗ ${testFile}: ${what}`));
+      for (const error of compileErrors) log(color.red(`    ${error}`));
+      suite.completed.push(testFile);
+      return fileFailureReport({
+        file: testFile,
+        sourceFile,
+        status: "compile-failed",
+        error: compileErrors.join("\n"),
+        caseNodes: cases.map((c) => c.nodeName),
+      });
     }
 
     const { aborted, caseReports } = await runCases({
@@ -1035,6 +1068,11 @@ async function runTestFile(
   }
 }
 
+function agencyOnlyErrors(sourceFile: string): string[] {
+  const compiled = compileAgencyOnly(sourceFile);
+  return compiled.ok ? [] : compiled.errors;
+}
+
 /** Run a file's cases in order. On a suite abort the remaining cases are
  *  reported `aborted`, so every declared case has an entry. */
 async function runCases(args: {
@@ -1053,7 +1091,7 @@ async function runCases(args: {
   const describeCase = (c: TestCase): Pick<TestCaseReport, "node" | "description" | "input"> => ({
     node: c.nodeName,
     ...(c.description === undefined ? {} : { description: c.description }),
-    ...(c.input === undefined || c.input === "" ? {} : { input: c.input }),
+    ...(caseArgsText(c) === "" ? {} : { input: caseArgsText(c) }),
   });
 
   let i = 0;
@@ -1071,7 +1109,7 @@ async function runCases(args: {
       : "";
     const testNum = color.cyan(`Test ${i + 1}/${total}:`);
     log(
-      `\n${testNum} node=${testCase.nodeName} input=${testCase.input || "(none)"}${interruptInfo}`,
+      `\n${testNum} node=${testCase.nodeName} input=${caseArgsText(testCase) || "(none)"}${interruptInfo}`,
     );
     if (testCase.description) {
       log(color.cyan("Description:", testCase.description) + "\n");
@@ -1198,24 +1236,15 @@ export async function test(
 
   // Compile every unique source exactly once, up front (grouped by merged
   // config). Test cases then run with `preferCompiled: true` and reuse the
-  // sibling `.js` instead of recompiling per case. Parse/typecheck failures
-  // exit here, matching the old per-case compile behavior (those compiles
-  // ran in this process and exited too).
-  try {
-    // --agency-only compiles each file itself, through the validator.
-    if (!options.agencyOnly) {
-      precompileTestSources(config, testFiles, {
+  // sibling `.js` instead of recompiling per case. runTestFile reports a
+  // file that failed here. --agency-only compiles each file itself, through
+  // the validator.
+  const compileFailures = options.agencyOnly
+    ? {}
+    : precompileTestSources(config, testFiles, {
         quiet: output.kind === "json",
         configDir: options.configDir,
       });
-    }
-  } catch (e) {
-    if (e instanceof CompileClosureError) {
-      output.line(color.red(e.message), "stderr");
-      process.exit(1);
-    }
-    throw e;
-  }
 
   const suite = createSuiteContext(testFiles);
 
@@ -1244,7 +1273,7 @@ export async function test(
     results = await runWithConcurrency(
       testFiles,
       sanitizeParallel(parallel),
-      (testFile) => runTestFile(config, testFile, suite, options),
+      (testFile) => runTestFile(config, testFile, suite, options, compileFailures),
       (testFile, error) => {
         const message = `Test file error: ${testFile}: ${error}`;
         output.line(color.red(`  ✗ ${message}`), "stderr");
@@ -1336,13 +1365,17 @@ async function runTsTestDir(
 
     const agencyPath = path.join(dir, agencyFile);
     const merged = mergeFixture(config, configDir, dir);
-    try {
-      compile(merged.config, agencyPath, undefined, {
-        allowTestImports: true,
-        configDir: merged.configDir,
-      });
-    } catch (e) {
-      log(color.red(`  ✗ Compilation failed: ${e}`));
+    if (!merged.ok) {
+      log(color.red(`  ✗ ${merged.error}`));
+      return { success: false, dir };
+    }
+    const compiled = createBuildSession().compile(merged.config, {
+      entries: [agencyPath],
+      allowTestImports: true,
+      configDir: merged.configDir,
+    });
+    if (!compiled.ok) {
+      log(color.red(`  ✗ Compilation failed: ${compiled.errors.join("\n")}`));
       return { success: false, dir };
     }
 

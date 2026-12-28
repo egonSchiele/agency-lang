@@ -166,6 +166,10 @@ Agency from):
 export AGENCY_PROVIDER_MODULES="/abs/path/to/llama-setup.mjs"
 ```
 
+Under `--agency-only`, Agency ignores `providerModules` in `agency.json`, because
+the file may have come with a program you do not trust. Use the environment
+variable there.
+
 Both sources are merged. A module that fails to load, lacks a `register`
 export, or throws during `register` is a fatal startup error — Agency will not
 silently fall back.

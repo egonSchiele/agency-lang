@@ -41,6 +41,8 @@ import {
   INTERRUPT_KEYWORD_ALONE_MESSAGE,
   INTERRUPT_KEYWORD_AS_NAME_MESSAGE,
   UNREADABLE_STATEMENT_MESSAGE,
+  HANDLER_LIST_MESSAGE,
+  HANDLER_ONE_PARAMETER_MESSAGE,
 } from "./messages.js";
 import {
   buildOnClauseHandler,
@@ -211,7 +213,11 @@ import {
 import { ExportFromStatement, NamedExportBody } from "../types/exportFromStatement.js";
 import { DefaultCase, MatchBlock, MatchBlockCase } from "../types/matchBlock.js";
 import { MessageThread } from "@/types/messageThread.js";
-import { HandleBlock } from "@/types/handleBlock.js";
+import {
+  type HandleBlock,
+  nestedHandleBlocks,
+  type WrittenHandleBlock,
+} from "@/types/handleBlock.js";
 import { FinalizeBlock } from "@/types/finalizeBlock.js";
 import { GuardBlock } from "@/types/guardBlock.js";
 import { WithModifier } from "@/types/withModifier.js";
@@ -2144,6 +2150,13 @@ const IMPORT_NODE_LIST: CommaListPolicy = {
 
 const EXPORT_NAME_LIST: CommaListPolicy = {
   closer: "}",
+  cardinality: "one-or-more",
+  trailingComma: "allow",
+};
+
+/** `with (first, second)`. */
+const HANDLER_NAME_LIST: CommaListPolicy = {
+  closer: ")",
   cardinality: "one-or-more",
   trailingComma: "allow",
 };
@@ -6357,7 +6370,7 @@ function readsAsStatements(entry: Parser<AgencyNode>, input: string): boolean {
  *  message of their own, because the general one tells their author to add
  *  a `;`, which would not help. */
 function textAfterStatementMessage(statement: AgencyNode, after: string): string {
-  if (/^with[ \t]/.test(after)) return WITH_NOT_ALLOWED_HERE_MESSAGE;
+  if (/^with[ \t(]/.test(after)) return WITH_NOT_ALLOWED_HERE_MESSAGE;
   if (statement.type === "variableName") return NAME_BEFORE_STATEMENT_MESSAGE(statement.value);
   return TEXT_AFTER_STATEMENT_MESSAGE;
 }
@@ -6376,9 +6389,11 @@ export function statementOnItsLine(statement: Parser<AgencyNode>): Parser<Agency
     if (!result.success) return result;
     const read = input.slice(0, input.length - result.rest.length);
     const after = pastBlockComments(result.rest);
-    if (endsItsLine(result.result, read, after) || !readsAsStatements(entry, after)) {
-      return result;
-    }
+    if (endsItsLine(result.result, read, after)) return result;
+    // `foo() with (first, second)` does not read as statements, and the
+    // author still needs to hear that `with` cannot go here.
+    const handlersInParens = /^with[ \t]*\(/.test(after);
+    if (!handlersInParens && !readsAsStatements(entry, after)) return result;
     const declined = committedFailure(textAfterStatementMessage(result.result, after), after);
     getParseState().committedFailure = declined;
     return declined as ParserResult<AgencyNode>;
@@ -6665,11 +6680,11 @@ const onClauseParser: Parser<ParsedOnClause> = (input) => {
 // Record a committed failure so its message surfaces instead of a generic
 // backtracked one. Once `{` opens the block, no other handler form can match
 // (inline needs `(`, functionRef an identifier), so failures here are the real
-// error. Mirrors the probe pattern at parsers.ts:2563 / :5446.
-function commitHandlerFailure(message: string, pos: string): ParserResult<HandleBlock["handler"]> {
+// error. The same holds for a `(` that did not open an inline handler. Mirrors the probe pattern at parsers.ts:2563 / :5446.
+function commitHandlerFailure(message: string, pos: string): ParserResult<never> {
   const declined = committedFailure(message, pos);
   getParseState().committedFailure = declined;
-  return declined as ParserResult<HandleBlock["handler"]>;
+  return declined as ParserResult<never>;
 }
 
 // `{ on ... on ... }` → the built inline handler.
@@ -6732,15 +6747,71 @@ const onClauseHandlerParser: Parser<HandleBlock["handler"]> = (input) => {
   return success(buildOnClauseHandler(clauses), close.rest);
 };
 
-// The three things that can follow `with`: an inline handler `(intr) { ... }`,
-// a function name, or an `on`-clause block. Shared by `handleBlockParser` and
-// the expression-position `handleExprAssignmentParser` below. on-clause is last
-// so the older forms win first.
-const handlerAfterWithParser: Parser<HandleBlock["handler"]> = or(
-  inlineHandlerParser,
-  functionRefHandlerParser,
-  onClauseHandlerParser,
+// The three ways to write one handler after `with`: an inline handler `(intr) { ... }`,
+// a function name, or an `on`-clause block. on-clause is last so the older
+// forms win first.
+const oneHandlerParser: Parser<HandleBlock["handler"][]> = map(
+  or(inlineHandlerParser, functionRefHandlerParser, onClauseHandlerParser),
+  (handler) => [handler],
 );
+
+/** `(intr, data) {`: an inline handler written with several parameters. */
+const severalHandlerParametersParser = seqC(
+  char("("),
+  optionalSpacesOrNewline,
+  commaDelimitedList(
+    lazy(() => functionParameterParser),
+    HANDLER_NAME_LIST,
+  ),
+  optionalSpacesOrNewline,
+  char(")"),
+  optionalSpacesOrNewline,
+  char("{"),
+);
+
+/** `(first, second)`, the names of two or more handler functions, innermost
+ *  first. Tried after `oneHandlerParser`, so a `(` that gets here cannot
+ *  start anything else, and what follows it is reported as a list. */
+const handlerListParser: Parser<HandleBlock["handler"][]> = (input) => {
+  const open = char("(")(input);
+  if (!open.success) {
+    return open as ParserResult<HandleBlock["handler"][]>;
+  }
+  if (severalHandlerParametersParser(input).success) {
+    return commitHandlerFailure(HANDLER_ONE_PARAMETER_MESSAGE, input);
+  }
+  const parsed = seqC(
+    optionalSpacesOrNewline,
+    capture(
+      commaDelimitedList(
+        map(variableNameParser, (name) => name.value),
+        HANDLER_NAME_LIST,
+      ),
+      "list",
+    ),
+    optionalSpacesOrNewline,
+    char(")"),
+    optionalSpacesOrNewline,
+  )(open.rest);
+  if (!parsed.success) {
+    // A name the compiler reserves has already been refused with a message
+    // of its own.
+    return isCommittedFailure(parsed)
+      ? (parsed as ParserResult<HandleBlock["handler"][]>)
+      : commitHandlerFailure(HANDLER_LIST_MESSAGE, input);
+  }
+  const { items, trivia } = parsed.result.list as ParsedList<string>;
+  if (items.length < 2 || trivia) {
+    return commitHandlerFailure(HANDLER_LIST_MESSAGE, input);
+  }
+  return success(
+    items.map((functionName) => ({ kind: "functionRef" as const, functionName })),
+    parsed.rest,
+  );
+};
+
+/** Everything that can follow the `with` of a `handle`. */
+const handlersAfterWithParser = or(oneHandlerParser, handlerListParser);
 
 // =============================================================================
 // guardBlock — the `guard(head) { body }` construct
@@ -6804,34 +6875,38 @@ export const guardBlockParser: Parser<GuardBlock> = label(
   ),
 );
 
-export const handleBlockParser: Parser<HandleBlock> = withLoc(
-  memo(
-    "handleBlockParser",
-    seqC(
-      set("type", "handleBlock"),
-      str("handle"),
-      // Require a word boundary so an identifier like `handler(...)` isn't
-      // matched as the `handle` keyword. Without this, the committing
-      // `parseError` below throws "expected `{`" instead of letting the
-      // statement parser backtrack to a function call.
-      not(varNameChar),
-      optionalSpaces,
-      captureCaptures(
-        parseError(
-          "expected `{` to open handle block body",
-          char("{"),
-          optionalSpacesOrNewline,
-          capture(bodyParser, "body"),
-          optionalSpacesOrNewline,
-          closeBlock,
+// Nested after `withLoc`, so every block of a handler list gets the position.
+export const handleBlockParser: Parser<HandleBlock> = map(
+  withLoc(
+    memo(
+      "handleBlockParser",
+      seqC(
+        set("type", "handleBlock"),
+        str("handle"),
+        // Require a word boundary so an identifier like `handler(...)` isn't
+        // matched as the `handle` keyword. Without this, the committing
+        // `parseError` below throws "expected `{`" instead of letting the
+        // statement parser backtrack to a function call.
+        not(varNameChar),
+        optionalSpaces,
+        captureCaptures(
+          parseError(
+            "expected `{` to open handle block body",
+            char("{"),
+            optionalSpacesOrNewline,
+            capture(bodyParser, "body"),
+            optionalSpacesOrNewline,
+            closeBlock,
+          ),
         ),
+        optionalSpacesOrNewline,
+        str("with"),
+        optionalSpaces,
+        capture(handlersAfterWithParser, "handlers"),
       ),
-      optionalSpacesOrNewline,
-      str("with"),
-      optionalSpaces,
-      capture(handlerAfterWithParser, "handler"),
     ),
   ),
+  (written) => nestedHandleBlocks(written as WrittenHandleBlock),
 );
 
 /** Expression-position `handle` at an assignment RHS (#926):
@@ -6839,7 +6914,7 @@ export const handleBlockParser: Parser<HandleBlock> = withLoc(
  *  `handle { let res = expr } with H` (the same shape as `let res = expr with
  *  approve`; see with-approve.md). Tried before the assignment/withModifier
  *  path, since `handle (…)` is not a valid RHS expression on its own. */
-export const handleExprAssignmentParser: Parser<HandleBlock> = withLoc((input) => {
+const writtenHandleExprAssignmentParser: Parser<WrittenHandleBlock> = withLoc((input) => {
   const parsed = seqC(
     capture(or(str("let"), str("const")), "declKind"),
     spaces,
@@ -6865,20 +6940,36 @@ export const handleExprAssignmentParser: Parser<HandleBlock> = withLoc((input) =
     capture(exprParser, "expr"),
     optionalSpaces,
     char(")"),
-    optionalSpacesOrNewline,
-    str("with"),
-    optionalSpaces,
-    capture(handlerAfterWithParser, "handler"),
+    captureCaptures(
+      or(
+        seqC(
+          optionalSpaces,
+          str("with"),
+          optionalSpaces,
+          capture(handlersAfterWithParser, "handlers"),
+        ),
+        // `handle` and `with` are not reserved, so on two lines this is an
+        // assignment and a call, and a list must not be read here:
+        //   let r = handle(1)
+        //   with(r, r)
+        seqC(
+          optionalSpacesOrNewline,
+          str("with"),
+          optionalSpaces,
+          capture(oneHandlerParser, "handlers"),
+        ),
+      ),
+    ),
   )(input);
   if (!parsed.success) {
-    return parsed as ParserResult<HandleBlock>;
+    return parsed as ParserResult<WrittenHandleBlock>;
   }
   const captures = parsed.result as {
     declKind: "let" | "const";
     name: string;
     typeHint?: VariableType;
     expr: Expression;
-    handler: HandleBlock["handler"];
+    handlers: HandleBlock["handler"][];
   };
   const assignment: Assignment = {
     type: "assignment",
@@ -6889,13 +6980,18 @@ export const handleExprAssignmentParser: Parser<HandleBlock> = withLoc((input) =
   if (captures.typeHint) {
     assignment.typeHint = captures.typeHint;
   }
-  const handleBlock: HandleBlock = {
+  const handleBlock: WrittenHandleBlock = {
     type: "handleBlock",
     body: [assignment],
-    handler: captures.handler,
+    handlers: captures.handlers,
   };
   return success(handleBlock, parsed.rest);
 });
+
+export const handleExprAssignmentParser: Parser<HandleBlock> = map(
+  writtenHandleExprAssignmentParser,
+  nestedHandleBlocks,
+);
 
 /** `finalize { ... }` — keyword block. Four head forms parse:
  *  `finalize {`, `finalize() {`, `finalize as name {`,

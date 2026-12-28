@@ -200,7 +200,7 @@ empty, and `nameConversation` would run alone before everything else.
 
 `lib/typeChecker/asyncChecks.ts`, `asyncRefusals`. Tree-only, like
 `unwrapRefusals`, and called from both the checker and
-`checkUnwrapsOrExit` in `buildSession.ts`, so `agency tc`, the editor, and a
+`checkTreeRefusalsOrThrow` in `buildSession.ts`, so `agency tc`, the editor, and a
 compile with the checker off all report them. The lowering reports none of
 them.
 

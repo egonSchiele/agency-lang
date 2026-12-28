@@ -26,6 +26,8 @@ export type FakeRun = {
   wroteStatelog?: boolean;
   /** The harness's agent label, recorded as `flags.agent` on the run row. */
   agentLabel?: string;
+  /** False for a run made with `eval run --no-agent-statelog`. */
+  agentStatelog?: false;
   /** What the harness reported for an agent that wrote no trace. */
   reported?: RunReported;
   /** Harness pairs to store under graders/ and record on the run row, as
@@ -99,7 +101,10 @@ export function writeRunDirectory(run: FakeRun, dir: string = tempDir("run-")): 
         test: run.test as never,
         suite: null,
         ended,
-        flags: run.agentLabel === undefined ? {} : { agent: run.agentLabel },
+        flags: {
+          ...(run.agentLabel === undefined ? {} : { agent: run.agentLabel }),
+          ...(run.agentStatelog === undefined ? {} : { agentStatelog: run.agentStatelog }),
+        },
         batch: run.batch,
         trial: run.trial,
         ...(run.graders === undefined ? {} : { graders: gradersIdentityOf(run.graders) }),

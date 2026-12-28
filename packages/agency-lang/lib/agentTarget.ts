@@ -50,24 +50,39 @@ export function resolveEvalRunTarget(target: string): {
 }
 
 /** What runs as the agent, and what evidence it produces. `file` is the
- *  classic seeded-and-compiled .agency target; `command` is a CLI run in the
- *  workdir (Agency CLIs only — the statelog is the evidence contract). A
- *  future non-Agency variant would be a third kind with a weaker record. */
+ *  classic seeded-and-compiled .agency target. `command` is an Agency CLI run
+ *  in the workdir, which writes its own statelog. `commandWithoutStatelog` is
+ *  any other program: the harness writes a short statelog for it, holding its
+ *  input, output, times, and error, and nothing about LLM calls or cost. */
 export type EvalTarget =
   | { kind: "file"; agentFile: string; node: string; label: string }
-  | { kind: "command"; tokens: string[]; label: string };
+  | { kind: "command" | "commandWithoutStatelog"; tokens: string[]; label: string };
 
 /** Resolve the runner-side agent choice. Exactly one of --agent /
  *  --agent-cmd; the command's {input} placeholder is validated here, before
  *  any run. Commands come ONLY from these flags, never from suite content —
  *  suites can be remote git sources, and a suite that named its own command
  *  would be remote code execution. */
-export function resolveEvalTarget(opts: { agent?: string; agentCmd?: string }): EvalTarget {
+export function resolveEvalTarget(opts: {
+  agent?: string;
+  agentCmd?: string;
+  /** False for `--no-agent-statelog`: the command is not an Agency program. */
+  agentStatelog?: boolean;
+}): EvalTarget {
   if ((opts.agent ? 1 : 0) + (opts.agentCmd ? 1 : 0) !== 1) {
     throw new Error("Provide exactly one of an agent file or --agent-cmd");
   }
   if (opts.agentCmd) {
-    return { kind: "command", tokens: tokenizeCommand(opts.agentCmd), label: opts.agentCmd };
+    return {
+      kind: opts.agentStatelog === false ? "commandWithoutStatelog" : "command",
+      tokens: tokenizeCommand(opts.agentCmd),
+      label: opts.agentCmd,
+    };
+  }
+  if (opts.agentStatelog === false) {
+    throw new Error(
+      "--no-agent-statelog goes with --agent-cmd: an agent file always writes its own statelog",
+    );
   }
   return { kind: "file", ...resolveEvalRunTarget(opts.agent as string) };
 }
@@ -95,7 +110,7 @@ export function assertTargetMatchesInputs(target: EvalTarget, tests: { input?: u
     );
   }
   const hasInput = withInput > 0;
-  if (target.kind === "command") {
+  if (target.kind !== "file") {
     if (target.tokens.some((t) => t.includes(OLD_TASK_PLACEHOLDER))) {
       throw new Error(OLD_TASK_PLACEHOLDER_ERROR);
     }

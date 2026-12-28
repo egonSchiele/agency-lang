@@ -36,7 +36,7 @@ function record(
 function input(rec: EvalRecord, workdir: string = ""): GraderInput {
   return {
     test: { id: "t", input: "x" },
-    run: { output: null, traceId: "trace", workdir, record: rec },
+    run: { output: null, traceId: "trace", workdir, record: rec, ended: "ok" },
     runAgency: new AgencyRunner({}),
   };
 }

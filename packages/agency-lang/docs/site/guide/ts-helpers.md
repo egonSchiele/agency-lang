@@ -458,6 +458,34 @@ Notes:
 - The signal fires for **every** cancellation source — time-guard trip, race loss, `cancel()`, Esc. (Cost guards are the exception: they enforce at LLM-call boundaries and do **not** fire this signal.) Treat "aborted" as "stop and unwind."
 - This is a **cooperative** hook. A synchronous CPU-bound loop that never checks `signal.aborted` still runs to completion; the runtime cannot preempt it.
 
+### Catching errors from an Agency function {#catching-errors-from-an-agency-function}
+
+A program that calls your agent can [pause a run](/guide/interrupts-from-typescript) while your helper is calling an Agency function. The pause passes through your helper as a thrown `PauseSignal`, so a `catch` in your helper sees it:
+
+```ts
+import { agency, RunControlSignal } from "agency-lang/runtime";
+
+export async function withRetry(fn: any): Promise<string> {
+  const run = agency.current();
+  while (true) {
+    try {
+      return await run.call(fn);
+    } catch (error) {
+      if (error instanceof RunControlSignal) {
+        throw error;
+      }
+      console.log("trying again");
+    }
+  }
+}
+```
+
+`RunControlSignal` is the base class of the two signals that stop a run from inside: a pause, and a restore of a checkpoint. Rethrow it from a `catch`.
+
+If your `catch` returns a value for a pause, Agency discards the value and pauses the run anyway. When the run is resumed, your helper is called again from the start. The code in your `catch` still runs, so a `catch` that logs a failure logs one that did not happen.
+
+A loop with no limit on its attempts, like the one above, must rethrow it. Every attempt after the pause throws the same signal, so the loop would never end.
+
 ---
 
 ## Resumable scopes

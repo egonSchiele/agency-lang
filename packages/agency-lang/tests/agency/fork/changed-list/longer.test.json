@@ -1,0 +1,15 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "description": "A fork whose list got longer while it was paused asks two questions and returns two results",
+      "input": "",
+      "expectedOutput": "[\"did a\",\"did b\"]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [
+        { "action": "approve", "expectedMessage": "write a?" },
+        { "action": "approve", "expectedMessage": "write b?" }
+      ]
+    }
+  ]
+}

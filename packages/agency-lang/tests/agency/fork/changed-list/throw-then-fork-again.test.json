@@ -1,0 +1,11 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "description": "A fork that throws does not hand its results to the next run of the same fork",
+      "input": "",
+      "expectedOutput": "[\"failed\",[2,3]]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

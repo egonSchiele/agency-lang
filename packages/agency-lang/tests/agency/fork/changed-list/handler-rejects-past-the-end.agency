@@ -1,0 +1,42 @@
+// Both branches pause on `test::plan`, which the handler passes on to the
+// person. By then the list has one item, so branch "b" is past the end of
+// it. After the resume both branches raise `test::write`. The handler
+// around the fork must hear both raises, and its reject of "b" must stop
+// the write.
+effect test::plan { item: string }
+effect test::write { item: string }
+
+let written: string[] = []
+
+def writeItem(item: string): string {
+  interrupt test::plan("plan ${item}?", { item: item })
+  interrupt test::write("write ${item}?", { item: item })
+  written.push(item)
+  return "did ${item}"
+}
+
+node main() {
+  let list = ["a", "b"]
+  let results = []
+  handle {
+    results = fork(list, shared: true) as item {
+      if (item == "a") {
+        list.pop()
+      }
+      const result = writeItem(item)
+      if (isFailure(result)) {
+        return "${item}: rejected"
+      }
+      return result
+    }
+  } with (intr) {
+    if (intr.effect == "test::plan") {
+      return pass()
+    }
+    if (intr.data.item == "b") {
+      return reject("not b")
+    }
+    return approve()
+  }
+  return { results: results, written: written }
+}

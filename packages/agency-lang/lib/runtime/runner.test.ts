@@ -1582,6 +1582,60 @@ describe("Runner.fork — mainThread", () => {
   });
 });
 
+describe("Runner.fork — saved branches", () => {
+  /** Runs one fork over `items` on `frame`. Returns the logged branch count
+   *  and the fork's result. */
+  async function runFork(
+    frame: State,
+    items: string[],
+    block: (item: string, index: number) => Promise<any>,
+  ) {
+    const ctx = makeBareMockCtx();
+    const forkStart = vi.spyOn(ctx.statelogClient, "forkStart");
+    const result = await runInTestContext(
+      ctx,
+      ctx.stateStack,
+      new ThreadStore(),
+      asRootRun(async (run) => {
+        const runner = new Runner(ctx, frame, { stack: ctx.stateStack });
+        return runner.fork(
+          0,
+          run,
+          items,
+          async (_run, item, index) => block(item, index),
+          "all",
+          ctx.stateStack,
+        );
+      }),
+    );
+    return { logged: forkStart.mock.calls[0][0], result };
+  }
+
+  const pause = async () => [interrupt({ message: "go on?", effect: "demo::ask" } as any)];
+
+  baseIt("runs and logs the branches that paused, whatever the list is now", async () => {
+    const frame = makeFrame();
+    const first = await runFork(frame, ["a", "b"], pause);
+    expect(first.logged).toMatchObject({ branchCount: 2 });
+
+    for (const list of [["a"], [], ["a", "b", "c"]]) {
+      const paused = await runFork(frame, list, pause);
+      expect(paused.logged).toMatchObject({ branchCount: 2 });
+      expect(paused.result).toHaveLength(2);
+    }
+  });
+
+  baseIt("removes its branches when a branch throws", async () => {
+    const frame = makeFrame();
+    const throwing = runFork(frame, ["a", "b"], async (item) => {
+      if (item === "b") throw new Error("bad item");
+      return item;
+    });
+    await expect(throwing).rejects.toThrow("bad item");
+    expect(frame.savedBranchPositions("fork_0_0_")).toEqual([]);
+  });
+});
+
 describe("a resumed step that stops again", () => {
   beforeEach(() => {
     vi.useFakeTimers();

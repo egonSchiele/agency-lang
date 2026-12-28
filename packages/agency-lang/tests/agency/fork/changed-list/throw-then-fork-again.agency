@@ -1,0 +1,17 @@
+// Round one throws on "bad" after its other branch has finished with 1.
+// Round two runs the same fork on the same frame, and must not be handed
+// the 1 from round one.
+node main() {
+  let all = []
+  for (texts in [["1", "bad"], ["2", "3"]]) {
+    const result = try fork(texts) as text {
+      return JSON.parse(text)
+    }
+    if (isSuccess(result)) {
+      all.push(result.value)
+    } else {
+      all.push("failed")
+    }
+  }
+  return all
+}

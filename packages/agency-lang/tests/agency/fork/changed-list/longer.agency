@@ -1,0 +1,18 @@
+// Branch "a" adds an item to the list while the fork is running. The
+// resume must not start a branch for the new item: when a handler approves
+// and nothing pauses, the same program runs two branches.
+def ask(item: string): string {
+  interrupt("write ${item}?")
+  return "did ${item}"
+}
+
+node main() {
+  let list = ["a", "b"]
+  const results = fork(list) as item {
+    if (item == "a") {
+      list.push("c")
+    }
+    return ask(item)
+  }
+  return results
+}

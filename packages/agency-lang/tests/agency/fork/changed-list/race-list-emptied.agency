@@ -1,0 +1,21 @@
+// Branch "b" wins the race and empties the list before it pauses. Branch
+// "a" sleeps first, so it cannot win. The winner pauses twice, and each
+// resume has to find it although the list has no items left.
+def ask(item: string): string {
+  interrupt("plan ${item}?")
+  interrupt("write ${item}?")
+  return "did ${item}"
+}
+
+node main() {
+  let list = ["a", "b"]
+  const result = race(list) as item {
+    if (item == "a") {
+      sleep(2s)
+      return "a won"
+    }
+    list = []
+    return ask(item)
+  }
+  return result
+}

@@ -1,0 +1,15 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "description": "The winner of a race finishes when the list was emptied while it was paused",
+      "input": "",
+      "expectedOutput": "\"did b\"",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [
+        { "action": "approve", "expectedMessage": "plan b?" },
+        { "action": "approve", "expectedMessage": "write b?" }
+      ]
+    }
+  ]
+}

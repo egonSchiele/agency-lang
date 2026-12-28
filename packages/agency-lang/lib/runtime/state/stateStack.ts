@@ -251,6 +251,17 @@ export class State {
     }
   }
 
+  /** The positions of the saved branches whose key is `prefix` followed by a
+   *  number. With the prefix `fork_2.2_2_`, the keys `fork_2.2_2_0` and
+   *  `fork_2.2_2_1` give `[0, 1]`. */
+  savedBranchPositions(prefix: string): number[] {
+    return Object.keys(this.branches ?? {})
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length))
+      .filter((position) => /^\d+$/.test(position))
+      .map(Number);
+  }
+
   popBranches(): void {
     this.branches = {};
     this.deletedBranches = new Set<string>();

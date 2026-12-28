@@ -115,7 +115,7 @@ Each line gets a step of its own because `onSubmit` may stop to ask the user som
 TypeScript code raises one interrupt per step. A second `run.interrupt` throws, whether it comes after the first or at the same time, and whether or not a handler would approve it. So does a second `agency.interrupt()`. It makes no difference how the second raise is reached. This loop throws on its second item, because every `run.call` is in the same step:
 
 ```ts
-// ✗ Wrong: `deleteFile` raises, and all the raises are in one step
+// ❌ Wrong: `deleteFile` raises, and all the raises are in one step
 for (const file of files) {
   await run.call(() => deleteFile(file));
 }

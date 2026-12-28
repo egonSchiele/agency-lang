@@ -62,9 +62,10 @@ export async function writeEach(items) {
   let secondRaise = "raised";
   for (const item of items) {
     try {
-      const result = await run.call(() => writeOne(item));
-      if (Array.isArray(result)) return result; // the raise paused: pass it up
+      await run.call(() => writeOne(item));
     } catch (error) {
+      // A raise that pauses throws the signal that stops the step. Passing
+      // it on is what lets the run pause.
       if (describeError(error) !== "refused") throw error;
       secondRaise = "refused";
       break;

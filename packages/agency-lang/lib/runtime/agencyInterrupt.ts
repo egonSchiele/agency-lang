@@ -189,7 +189,8 @@ export async function interruptFor<T = unknown>(
         "resume it would get the first one's answer without anyone being asked. " +
         "Raise each interrupt in its own step: use agency.withResumableScope, " +
         "give each s.step(...) one interrupt, and take agency.current() on " +
-        "the first line of that step.",
+        "the first line of that step. If Agency code made both calls in one " +
+        "statement, put each call on its own line.",
     );
   }
   rt.calls.raised = true;

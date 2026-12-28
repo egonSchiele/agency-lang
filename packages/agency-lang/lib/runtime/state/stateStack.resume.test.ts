@@ -45,18 +45,4 @@ describe("a guard's trip during a resume", () => {
     expect(stack.detectStepRaisableTrip()).not.toBeNull();
     expect(restoredOverLimit({ isRootBudget: true }).detectTrippedGuard()).not.toBeNull();
   });
-
-  it("is found once a statement finishes with frames still unclaimed", () => {
-    const stack = restoredOverLimit({ isRootBudget: false });
-    stack.getNewState();
-    stack.statementFinished();
-    expect(stack.detectStepRaisableTrip()).not.toBeNull();
-  });
-
-  it("is held again when the same stack is restored for another resume", () => {
-    const stack = restoredOverLimit({ isRootBudget: false });
-    stack.statementFinished();
-    stack.deserializeMode();
-    expect(stack.detectStepRaisableTrip()).toBeNull();
-  });
 });

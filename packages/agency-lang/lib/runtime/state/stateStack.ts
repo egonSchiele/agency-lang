@@ -829,7 +829,7 @@ export class StateStack {
       this.guards.findLast(
         (g) =>
           !this.suspendedGuardIds.includes(g.guardId) &&
-          !this.isHeldForReplay(g) &&
+          !this.tripWaitsForPausedFrame(g) &&
           g.raisableTripAtStep(),
       ) ?? null
     );
@@ -909,7 +909,7 @@ export class StateStack {
   detectTrippedGuard(): GuardExceededError | null {
     for (let i = this.guards.length - 1; i >= 0; i--) {
       if (this.suspendedGuardIds.includes(this.guards[i].guardId)) continue;
-      if (this.isHeldForReplay(this.guards[i])) continue;
+      if (this.tripWaitsForPausedFrame(this.guards[i])) continue;
       const err = this.guards[i].check(this);
       if (err) return err;
     }
@@ -1103,7 +1103,6 @@ export class StateStack {
 
   deserializeMode(): void {
     this.mode = "deserialize";
-    this.pausedCallLeftBehind = false;
     this.deserializeStackLength = this.stack.length;
     this.stack.forEach((frame) => frame.deserializeMode());
   }
@@ -1114,22 +1113,7 @@ export class StateStack {
     return this.mode === "deserialize" && this.deserializeStackLength > 0;
   }
 
-  /** Set when a statement finishes while saved frames are unclaimed. The
-   *  statement being replayed is the one that made the paused call, so the
-   *  resume has gone past that call and nothing will claim its frames. For
-   *  example, a `while` loop that paused in its last round finds its
-   *  condition false on the resume and never enters the body again.
-   *  Live-only. */
-  private pausedCallLeftBehind = false;
-
-  /** The runner calls this each time a statement finishes. */
-  statementFinished(): void {
-    if (this.hasUnclaimedFrames()) {
-      this.pausedCallLeftBehind = true;
-    }
-  }
-
-  /** True while a resume must not look at this guard's trip.
+  /** True while a resume must not look at this guard's trip yet.
    *
    *  A resume runs the node again from its first step. Until it is back in
    *  the frame that paused, a trip found at a step would be raised in a
@@ -1137,10 +1121,13 @@ export class StateStack {
    *  become the guard's failure, and before the `handle` blocks around the
    *  guard have registered their handlers again.
    *
-   *  A root budget is never held. It asks no handler and needs no boundary,
-   *  so it can end the run from any step. */
-  private isHeldForReplay(guard: Guard): boolean {
-    return !guard.isRootBudget && this.hasUnclaimedFrames() && !this.pausedCallLeftBehind;
+   *  This is not `holdGuards`. The guard is not suspended and its clock
+   *  keeps running.
+   *
+   *  A root budget's trip never waits. It asks no handler and needs no
+   *  boundary, so it can end the run from any step. */
+  private tripWaitsForPausedFrame(guard: Guard): boolean {
+    return !guard.isRootBudget && this.hasUnclaimedFrames();
   }
 
   /** A resume from an interrupt re-enters the statement in progress in

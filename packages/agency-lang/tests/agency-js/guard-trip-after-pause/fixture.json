@@ -1,23 +1,83 @@
 {
   "withDraft": {
     "value": "the first half",
-    "person": ["std::guard"]
+    "person": [
+      "std::guard"
+    ]
   },
   "withoutDraft": {
     "value": "stopped: timeoutFailure",
-    "person": ["std::guard"]
+    "person": [
+      "std::guard"
+    ]
   },
   "inBranches": {
-    "value": ["left: the first half", "right: the first half"],
-    "person": ["std::guard", "std::guard"]
+    "value": [
+      "left: the first half",
+      "right: the first half"
+    ],
+    "person": [
+      "std::guard",
+      "std::guard"
+    ]
   },
   "handlerIsAsked": {
-    "value": { "report": "stopped: timeoutFailure", "asked": ["report"] },
-    "person": ["unknown"]
+    "value": {
+      "report": "stopped: timeoutFailure",
+      "asked": [
+        "report"
+      ]
+    },
+    "person": [
+      "unknown"
+    ]
   },
-  "lastRound": ["unknown", "unknown", "std::guard"],
-  "rootLimitWhileHeld": {
+  "loopInGuard": {
+    "value": {
+      "report": "stopped: timeoutFailure",
+      "asked": [
+        "report"
+      ]
+    },
+    "person": [
+      "unknown",
+      "unknown"
+    ]
+  },
+  "handlerInLastRound": {
+    "value": {
+      "reports": [
+        "published",
+        "stopped: timeoutFailure"
+      ],
+      "asked": [
+        "round 2"
+      ]
+    },
+    "person": [
+      "unknown",
+      "unknown"
+    ]
+  },
+  "afterRewind": {
+    "value": {
+      "report": "stopped: timeoutFailure",
+      "asked": [
+        "report"
+      ]
+    },
+    "person": []
+  },
+  "inChild": {
+    "value": "stopped: timeoutFailure",
+    "person": [
+      "std::guard"
+    ]
+  },
+  "rootLimitAtResume": {
     "endedBy": "guardTrip: time limit 600000",
-    "asked": ["unknown"]
+    "asked": [
+      "unknown"
+    ]
   }
 }

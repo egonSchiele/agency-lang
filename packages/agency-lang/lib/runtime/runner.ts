@@ -222,9 +222,7 @@ export class Runner {
     return this.frame.locals[`__substep_${this.key()}`] ?? 0;
   }
 
-  /** Record that the statement before `val` finished. */
   private setCounter(val: number): void {
-    this.stack?.statementFinished();
     if (this.path.length === 0) this.frame.step = val;
     else this.frame.locals[`__substep_${this.key()}`] = val;
   }
@@ -559,10 +557,10 @@ export class Runner {
     // throws exactly what shouldSkip would have thrown, and an
     // unanswered trip halts with a checkpoint at THIS step. On the resume
     // the answer is applied at the first step of the frame that paused,
-    // not at this step: the trip is held back until that frame is claimed
-    // (StateStack.isHeldForReplay). Every frame has its own saved draft
-    // and the guard's block has its own frame, so any step of the paused
-    // frame is inside the block.
+    // not at this step: the resume does not look for the trip until that
+    // frame is claimed (StateStack.tripWaitsForPausedFrame). Every frame
+    // has its own saved draft and the guard's block has its own frame, so
+    // any step of the paused frame is inside the block.
     if (await this.maybeRaiseGuardTrip(id, run)) return;
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);

@@ -368,10 +368,10 @@ export async function raiseGuardTripsAtStep(args: {
   if (outcome === undefined) return false; // clear — run the step
   // Unanswered: surface through the runner. The interrupt id is already
   // persisted in stack.other (raiseOneTrip did it); stamp the checkpoint
-  // at this step. The resumed replay finds the trip again at the first step
+  // at this step. The resume finds the trip again at the first step
   // of this frame and applies the recorded answer there, before this step's
   // body ever runs. No earlier frame can find it: see
-  // StateStack.isHeldForReplay.
+  // StateStack.tripWaitsForPausedFrame.
   stack.assertNoExecutingHandlers();
   const checkpointId = ctx.checkpoints.create(stack, ctx, args.location);
   const checkpoint = ctx.checkpoints.get(checkpointId);

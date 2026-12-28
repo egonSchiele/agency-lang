@@ -513,9 +513,11 @@ them. PR 3 adds two raise surfaces and the join rule:
 
 A resume runs the node again from its first step and skips what is done. A
 restored guard may already be over its limit, and every step looks for a
-trip. So the trip is held back until the resume has claimed the last saved
-frame, which is the frame that paused (`StateStack.isHeldForReplay`). Here
-is why:
+trip. So on a resume, no step looks for a guard's trip until the resume has
+claimed the last saved frame, which is the frame that paused
+(`StateStack.tripWaitsForPausedFrame`). This is not the hold described
+above. The guard is not suspended and its clock keeps running. Here is why
+the trip waits:
 
 ```
 node main() {
@@ -530,31 +532,58 @@ node main() {
 }
 ```
 
-Without the hold, the trip would be found at `const title`:
+If the first step looked for the trip, it would be found at `const title`:
 
 - The `handle` block has not been entered again, so its handler is not
   registered. The person, or a root policy, would answer in its place.
 - The step is outside the guard's block. A rejection would leave the node as
   an abort, and `report` would never get its failure.
 
-With the hold, the trip is found at the first step of `writeReport`. By then
-every handler that may answer for the guard is registered: such a handler
-was registered outside the guard, so its `handle` block was entered before
-the guard's own frame. The answer is applied at the first step of the paused
-frame, which may be earlier than the step that asked. That is safe because
-drafts are saved on frames and a guard's block has a frame of its own, so
-any step of the paused frame is inside the block. Do not rely on the exact
-step.
+Because the trip waits, it is found at the first step of `writeReport`. By
+then every handler that may answer for the guard is registered: such a
+handler was registered outside the guard, so its `handle` block was entered
+before the guard's own frame. The answer is applied at the first step of the
+paused frame, which may be earlier than the step that asked. That is safe
+because drafts are saved on frames and a guard's block has a frame of its
+own, so any step of the paused frame is inside the block. Do not rely on the
+exact step.
 
-Two rules end or skip the hold:
+A rewind restores the saved frames the same way (`restoreState`), so the
+same rule covers it. A pause in a loop needs no rule of its own: the loop
+goes back into the round it paused in, so the paused call's frame is claimed
+like any other.
 
-- **A root budget is never held.** It asks nobody and needs no boundary.
-- **The hold ends when a statement finishes while saved frames are still
-  waiting** (`StateStack.statementFinished`, called by the runner). The
-  resume has then gone past the paused call. For example, `while (round < 2)`
-  that paused in its last round finds its condition false on the resume and
-  does not enter the body again. Without this rule, no guard on the stack
-  would trip for the rest of the run.
+**A root budget's trip does not wait.** It asks nobody and needs no
+boundary, so it ends the run at the resume's first step.
+
+Two limits:
+
+- **A person can be asked a question twice.** The trip is found before the
+  paused statement runs again. Here `publish()` paused at its `interrupt`,
+  and the guard went over its limit while the run waited:
+
+  ```
+  const report = guard(time: 60s, label: "report") {
+    return publish()
+  }
+  ```
+
+  The person approves the publish question. The resume finds the trip at
+  the first step of `publish`, and no handler answers it, so the run pauses
+  again and asks about the guard. An answer is kept for one resume only
+  (`setInterruptResponses`), and the new checkpoint does not carry it. If
+  the person grants more time, `publish()` reaches its `interrupt` with no
+  answer and asks again. Nothing runs that was not approved. An answer that
+  carried a value has to be given again too.
+- **A TypeScript helper that skips its call leaves a frame nobody claims.**
+  A helper runs again on a resume, and it has to make the same calls it
+  made before the pause (the determinism rules in
+  `docs/site/guide/ts-helpers.md`). If a helper called an Agency function
+  that paused, and does not call it on the resume, that function's saved
+  frame stays unclaimed. No guard on that stack trips for the rest of that
+  resume, and only a root budget still ends the run. The next Agency call
+  usually fails with a `Resume desync` error, because it is handed the frame
+  that was left.
 
 ## Time limits and stops
 

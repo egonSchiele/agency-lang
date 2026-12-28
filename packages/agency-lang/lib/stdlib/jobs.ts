@@ -55,7 +55,8 @@ function forAgency<J extends JobSummary>(
 }
 
 /** True when a guard's time trip cut the wait short and the runner will
- *  raise that trip as `std::guard` at its next step. */
+ *  report that trip at its next step: as `std::guard` for a guard, or by
+ *  ending the run for a root budget. */
 function isRaisableGuardTrip(run: Run, signal: AbortSignal): boolean {
   return readCause(signal)?.kind === "guardTrip" && run.stack.firstRaisableTrip() !== null;
 }

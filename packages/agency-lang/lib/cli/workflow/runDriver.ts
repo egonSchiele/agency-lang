@@ -53,13 +53,6 @@ export async function runDriver(
 ): Promise<DriverOutcome> {
   const folder = makeAgencyTempDir("workflow", call.dir);
   const agencyRoot = path.join(call.dir, ".agency-tmp");
-  // compile() calls process.exit(1) on a compile error, which skips the
-  // finally below. An exit listener still runs, but only synchronous work
-  // does, and safeDeleteDirectoryWithin is synchronous.
-  const cleanup = () => {
-    safeDeleteDirectoryWithin(agencyRoot, folder);
-  };
-  process.once("exit", cleanup);
   try {
     const driverFile = path.join(folder, "driver.agency");
     fs.writeFileSync(driverFile, driverSource(call.imports, call.dir, folder, call.trustedModules));
@@ -70,8 +63,7 @@ export async function runDriver(
       configDir: call.configDir,
       agencyFile: driverFile,
       nodeName: call.node,
-      hasArgs: call.args.length > 0,
-      argsString: call.args.map((arg) => JSON.stringify(arg)).join(", "),
+      args: call.args,
       scratchDir: folder,
       quietCompile: true,
       rootCarriers: call.carriers,
@@ -80,7 +72,6 @@ export async function runDriver(
   } catch (error) {
     return { ok: false, message: messageOf(error) };
   } finally {
-    process.removeListener("exit", cleanup);
-    cleanup();
+    safeDeleteDirectoryWithin(agencyRoot, folder);
   }
 }

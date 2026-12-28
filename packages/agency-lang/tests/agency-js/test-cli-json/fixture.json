@@ -16,17 +16,58 @@
     "shardLineOnStderr": true,
     "shardLineOnStdout": false
   },
-  "brokenShared": {
+  "broken": {
     "exitCode": 1,
-    "stdoutEmpty": true,
-    "diagnosticOnStderr": true
+    "stdoutLines": 1,
+    "fileStatuses": ["compile-failed", "ran"],
+    "badCases": ["failed"],
+    "filesFailed": 1,
+    "passed": 1
   },
   "brokenAgencyOnly": {
     "exitCode": 1,
     "stdoutLines": 1,
-    "fileStatus": "compile-failed",
+    "fileStatuses": ["compile-failed", "ran"],
+    "badCases": ["failed"],
     "filesFailed": 1,
-    "failed": 1
+    "passed": 1
+  },
+  "ranOldOutput": false,
+  "badConfig": {
+    "exitCode": 1,
+    "stdoutLines": 1,
+    "fileStatuses": ["error", "ran"],
+    "badCases": ["failed"],
+    "filesFailed": 1,
+    "passed": 1
+  },
+  "badConfigAgencyOnly": {
+    "exitCode": 1,
+    "stdoutLines": 1,
+    "fileStatuses": ["error", "ran"],
+    "badCases": ["failed"],
+    "filesFailed": 1,
+    "passed": 1
+  },
+  "badInput": {
+    "exitCode": 1,
+    "stdoutLines": 1,
+    "fileStatuses": ["error", "ran"],
+    "badCases": [],
+    "filesFailed": 1,
+    "passed": 1
+  },
+  "badInputAgencyOnly": {
+    "exitCode": 1,
+    "stdoutLines": 1,
+    "fileStatuses": ["error", "ran"],
+    "badCases": [],
+    "filesFailed": 1,
+    "passed": 1
+  },
+  "verbose": {
+    "stdoutLines": 1,
+    "passed": 1
   },
   "withCoverage": {
     "exitCode": 2,

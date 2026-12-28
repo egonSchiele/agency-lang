@@ -6,7 +6,8 @@ import { build, type Plugin } from "esbuild";
 import { AgencyConfig } from "@/config/config.js";
 import { findPackageRoot } from "@/importPaths.js";
 import { SymbolTable } from "@/symbolTable.js";
-import { compile } from "@/compiler/defaultSession.js";
+import { createBuildSession } from "@/compiler/buildSession.js";
+import { CompileClosureError } from "@/compiler/compileClosure.js";
 
 // Locate this package's install root by walking up from this module's
 // location until we find a package.json whose name is "agency-lang".
@@ -115,10 +116,15 @@ export async function pack(opts: PackOptions): Promise<void> {
   //    only file the user sees afterwards.
   const entryOutput = opts.inputFile.replace(/\.agency$/, ".__pack__.js");
   try {
-    const compiled = compile(opts.config, opts.inputFile, entryOutput, {
+    const compiled = createBuildSession().compile(opts.config, {
+      entries: [opts.inputFile],
+      outputFile: entryOutput,
       configDir: opts.configDir,
     });
-    if (!compiled) {
+    if (!compiled.ok) {
+      throw new CompileClosureError(compiled.errors.join("\n"));
+    }
+    if (compiled.scriptPath === null) {
       throw new Error(`agency pack: compile failed for ${opts.inputFile}`);
     }
 
@@ -154,7 +160,7 @@ export async function pack(opts: PackOptions): Promise<void> {
           }
         : { js: "// Built by `agency pack`" };
     const result = await build({
-      entryPoints: [compiled],
+      entryPoints: [compiled.scriptPath],
       bundle: true,
       platform: "node",
       format,

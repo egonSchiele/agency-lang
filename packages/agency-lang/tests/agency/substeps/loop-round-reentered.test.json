@@ -1,0 +1,15 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "description": "A while loop that paused in its last round re-enters it, and the handler is asked about the call after the loop",
+      "input": "",
+      "expectedOutput": "[\"asked draft 1\",\"wrote draft 1\",\"asked draft 2\",\"wrote draft 2\",\"asked secret\"]",
+      "evaluationCriteria": [{ "type": "exact" }],
+      "interruptHandlers": [
+        { "action": "approve", "expectedMessage": "sure about draft 1?" },
+        { "action": "approve", "expectedMessage": "sure about draft 2?" }
+      ]
+    }
+  ]
+}

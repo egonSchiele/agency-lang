@@ -319,7 +319,8 @@ describe("production manifest wiring", () => {
         quiet: true,
       },
     );
-    expect(before).toBe(path.join(copyDir, "app.js")); // fresh fast-path
+    // fresh fast-path
+    expect(before).toEqual({ ok: true, scriptPath: path.join(copyDir, "app.js") });
     write("index.agency", `export def i(): number { return 42 }\n`);
     const out = path.join(copyDir, "app.js");
     fs.utimesSync(out, EPOCH, EPOCH);

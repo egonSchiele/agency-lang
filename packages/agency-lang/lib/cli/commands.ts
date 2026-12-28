@@ -37,8 +37,8 @@ import { parseAgency, replaceBlankLines } from "../parser.js";
 import { fileURLToPath, pathToFileURL } from "url";
 import { classifyInstall, installDirFromUrl, type InstallKind } from "./installLocation.js";
 import { findRecursively } from "@/utils/findRecursively.js";
-import { readFile, type CompileOptions } from "../compiler/buildSession.js";
-import { compile } from "../compiler/defaultSession.js";
+import { createBuildSession, type CompileOptions } from "../compiler/buildSession.js";
+import type { CompiledToRun } from "../compiler/compiledToRun.js";
 import { moduleTypeWarning } from "./moduleTypeWarning.js";
 
 // Returns the file:// URL of the ESM loader-register shim shipped with the
@@ -73,8 +73,6 @@ export type CompileToRunOptions = Pick<
   outputFile?: string;
 };
 
-export type CompiledToRun = { ok: true; scriptPath: string } | { ok: false; error: string };
-
 /** Compile a program that is about to run. Under `--agency-only` nothing in
  *  `config` is used, since it may come from an `agency.json` beside the
  *  program, and that file can name JavaScript to load. */
@@ -90,16 +88,21 @@ export function compileToRun(
       return compiled;
     }
     const errors = compiled.errors.map((error) => `  ${error}`);
-    return { ok: false, error: ["agency-only compile refused:", ...errors].join("\n") };
+    return { ok: false, errors: ["agency-only compile refused:", ...errors] };
   }
-  const scriptPath = compile(config, inputFile, outputFile, {
+  const compiled = createBuildSession().compile(config, {
+    entries: [inputFile],
+    outputFile,
     ...compileOptions,
     importStrategy: new RunStrategy(),
   });
-  if (scriptPath === null) {
-    return { ok: false, error: "No output file generated." };
+  if (!compiled.ok) {
+    return compiled;
   }
-  return { ok: true, scriptPath };
+  if (compiled.scriptPath === null) {
+    return { ok: false, errors: ["No output file generated."] };
+  }
+  return { ok: true, scriptPath: compiled.scriptPath };
 }
 
 // Returns true if `agency-lang` resolves from a file inside the given
@@ -157,33 +160,44 @@ export function loadConfig(
     console.error(error);
     process.exit(1);
   }
-  if (config.verbose) {
-    for (const file of configFiles(target)) {
-      console.error(`Loaded config from ${file}`);
-    }
-  }
+  printLoadedFiles(config, target);
   return config;
 }
+
+function printLoadedFiles(config: AgencyConfig, target: ConfigTarget): void {
+  if (!config.verbose) return;
+  for (const file of configFiles(target)) {
+    console.error(`Loaded config from ${file}`);
+  }
+}
+
+export type MergedFixture =
+  { ok: true; config: AgencyConfig; configDir: string | undefined } | { ok: false; error: string };
 
 /**
  * `base` with the config files in a test fixture's directory merged over it.
  * A fixture may opt into features. It cannot cancel a refusal the user asked
  * for on the command line, so the CLI intent is applied again after the merge.
+ *
+ * `configDir` is the folder the merged `sandbox` block came from: the
+ * fixture's when its own config has the block, and `baseConfigDir` otherwise.
+ *
+ * A config file that cannot be read is returned as an error, because it is
+ * one fixture's mistake and the other fixtures can still run.
  */
-export function mergeFixtureConfig(base: AgencyConfig, dir: string): AgencyConfig {
-  return mergeFixture(base, undefined, dir).config;
-}
-
-/** `mergeFixtureConfig`, with the folder the merged `sandbox` block came
- *  from: the fixture's when its own config has the block, and
- *  `baseConfigDir` otherwise. */
 export function mergeFixture(
   base: AgencyConfig,
   baseConfigDir: string | undefined,
   dir: string,
-): { config: AgencyConfig; configDir: string | undefined } {
-  const fixture = loadConfig(projectTarget(dir));
+): MergedFixture {
+  const target = projectTarget(dir);
+  const { config: fixture, error } = readConfig(target);
+  if (error !== undefined) {
+    return { ok: false, error };
+  }
+  printLoadedFiles(fixture, target);
   return {
+    ok: true,
     config: applyCliFlags({ ...base, ...fixture }, { refuseSplices: base.refuseSplices }),
     configDir: fixture.sandbox === undefined ? baseConfigDir : path.resolve(dir),
   };
@@ -305,7 +319,14 @@ export function parse(
   return parseResult.result;
 }
 
-export { readFile };
+export function readFile(inputFile: string): string {
+  if (!fs.existsSync(inputFile)) {
+    console.error(`Error: Input file '${inputFile}' not found`);
+    process.exit(1);
+  }
+
+  return fs.readFileSync(inputFile, "utf-8");
+}
 
 export async function format(contents: string, config: AgencyConfig = {}): Promise<string> {
   // Format path opts out of pattern lowering so the formatter sees the original
@@ -361,7 +382,7 @@ export function run(
 ): void {
   const compiled = compileToRun(config, inputFile, { ...compileMode, outputFile });
   if (!compiled.ok) {
-    console.error(`Error: ${compiled.error}`);
+    console.error(compiled.errors.join("\n"));
     process.exit(1);
   }
   const output = compiled.scriptPath;

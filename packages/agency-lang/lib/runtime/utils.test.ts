@@ -6,6 +6,8 @@ import {
   extractStructuredResponse,
   normalizeModelUsage,
   serializableExtra,
+  deepClone,
+  sameInCheckpointForm,
   updateTokenStats,
 } from "./utils.js";
 import { isSuccess, isFailure, success } from "./result.js";
@@ -542,5 +544,26 @@ describe("buildReplyMessage", () => {
     const reply = build({ commentary: [1], phase: "draft" } as any);
     expect(reply.commentary).toBeUndefined();
     expect(reply.phase).toBeUndefined();
+  });
+});
+
+describe("sameInCheckpointForm", () => {
+  it("says two separate objects with the same contents are equal", () => {
+    expect(sameInCheckpointForm({ name: "a", log: ["x"] }, { name: "a", log: ["x"] })).toBe(true);
+  });
+
+  it("says a Date and its copy from a checkpoint are equal", () => {
+    const when = { at: new Date("2026-01-02T03:04:05Z") };
+    expect(sameInCheckpointForm(when, deepClone(when))).toBe(true);
+  });
+
+  it("says objects with different contents are not equal", () => {
+    expect(sameInCheckpointForm({ log: ["x"] }, { log: ["x", "y"] })).toBe(false);
+  });
+
+  // The comparison is on the JSON text. Both sides of a real comparison
+  // come from the same checkpoint, so their keys are in the same order.
+  it("says the same keys in a different order are not equal", () => {
+    expect(sameInCheckpointForm({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(false);
   });
 });

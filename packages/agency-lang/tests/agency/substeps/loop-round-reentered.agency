@@ -1,0 +1,34 @@
+// A `while` that pauses in a round goes back into that round on a resume,
+// even when the body has already made the condition false. If it did not,
+// `save("secret")` would take the saved frame of `save("draft 2")`, skip
+// its own raise, and write without the handler being asked (issue #1726).
+effect looptest::write { what: string }
+
+const log = []
+
+def save(what: string) {
+  interrupt looptest::write("write ${what}?", { what: what })
+  interrupt("sure about ${what}?")
+  log.push("wrote ${what}")
+}
+
+node main() {
+  let round = 0
+  handle {
+    while (round < 2) {
+      round = round + 1
+      save("draft ${round}")
+    }
+    save("secret")
+  } with (request) {
+    if (request.effect != "looptest::write") {
+      return propagate()
+    }
+    log.push("asked ${request.data.what}")
+    if (request.data.what == "secret") {
+      return reject()
+    }
+    return approve()
+  }
+  return log
+}

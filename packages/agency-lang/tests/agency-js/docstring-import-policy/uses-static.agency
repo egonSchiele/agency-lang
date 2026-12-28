@@ -1,0 +1,14 @@
+import { tag, savedState } from "./import-static.agency"
+
+const label = "v1"
+const viaCall = tag()
+
+export def greet(name: string): string {
+  """Greets someone, ${label}."""
+  return "hello ${name}"
+}
+
+export node main(): string {
+  print(savedState())
+  return viaCall
+}

@@ -768,10 +768,10 @@ What the lookup pass found in the folder a line's commands run in. For
   needed them: the folder looked up, whether git finds a work tree there
   (false for a bare repository), its configured remotes (`git remote`),
   its local branches (`git branch --list`), the real path of its
-  `core.hooksPath` ("" when unset), the real path of its git folder, the
-  extra `-c` flags its config calls for (such as the user's own
-  `core.sshCommand`), and for each of those commands why its config refuses
-  it ("" when it doesn't). The type keeps its gh name: it is the one value
+  `core.hooksPath` ("" when unset), the real path of its git folder, and
+  for each of those commands the extra `-c` flags its config calls for
+  (such as the user's own `core.sshCommand`) and why its config refuses it
+  ("" when it doesn't). The type keeps its gh name: it is the one value
   planning carries from the lookup to every step.
 
 ```ts
@@ -781,10 +781,10 @@ What the lookup pass found in the folder a line's commands run in. For
   needed them: the folder looked up, whether git finds a work tree there
   (false for a bare repository), its configured remotes (`git remote`),
   its local branches (`git branch --list`), the real path of its
-  `core.hooksPath` ("" when unset), the real path of its git folder, the
-  extra `-c` flags its config calls for (such as the user's own
-  `core.sshCommand`), and for each of those commands why its config refuses
-  it ("" when it doesn't). The type keeps its gh name: it is the one value
+  `core.hooksPath` ("" when unset), the real path of its git folder, and
+  for each of those commands the extra `-c` flags its config calls for
+  (such as the user's own `core.sshCommand`) and why its config refuses it
+  ("" when it doesn't). The type keeps its gh name: it is the one value
   planning carries from the lookup to every step. */
 export type GhRepo = {
   owner: string;
@@ -795,7 +795,7 @@ export type GhRepo = {
   branches?: string[];
   hooksPath?: string;
   gitDir?: string;
-  configFlags?: string[];
+  configFlags?: Record<string, string[]>;
   configProblems?: Record<string, string>
 }
 ```

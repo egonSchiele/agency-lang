@@ -3377,6 +3377,37 @@ node gitRepoConfigPrograms() {
   return [rows, text.includes("-c protocol.git.allow=never"), text.includes("-c hook.x.enabled=false")]
 }
 
+// An alias in the repository's config is emptied on a fetch and a push, in
+// both spellings, since git runs an alias named `remote-<name>` or
+// `credential-<name>` as a helper. A clone reads no repository's config, so
+// it gets none of the flags the folder's config calls for.
+node gitRepoConfigAliases() {
+  makeRepoTree()
+  const config = "git config alias.remote-evil '!evil' && git config alias.credential-store.command '!evil' && git config hook.x.command evil"
+  bash(config, cwd: REPO_ROOT) with approve
+  const emptied = ["-c alias.remote-evil=", "-c alias.credential-store.command=", "-c hook.x.enabled=false"]
+  const lines = ["git fetch origin", "git push origin b", "git clone https://example.com/o/r.git"]
+  const texts = [repoCommandText(line) for line in lines]
+  remove(REPO_TREE) with approve
+  return [[text.includes(flag) for flag in emptied] for text in texts]
+}
+
+// A repository that names its own program for the remote side of a fetch or
+// a push has no rule for either. A clone there is not refused, since it
+// reads no repository's config: not for this, and not for a filter.
+node gitRepoConfigRemoteSide() {
+  makeRepoTree()
+  const config = "git config remote.origin.uploadpack evil && git config remote.origin.receivepack evil && git config filter.x.smudge evil"
+  bash(config, cwd: REPO_ROOT) with approve
+  const rows = [
+    repoRow("git fetch origin"),
+    repoRow("git push origin b"),
+    repoRow("git clone https://example.com/o/r.git"),
+  ]
+  remove(REPO_TREE) with approve
+  return rows
+}
+
 // Every way past the worktree and remote checks a reviewer found with
 // real git, and the lines that must stay narrow.
 node gitAgainstARepo() {
@@ -3537,6 +3568,8 @@ node gitFetchIntoABranch() {
   ]
 }
 
+static const USER_SSH_FLAGS: string[] = ["-c", "core.sshCommand=ssh -i '/keys/work'"]
+
 /** What the lookup pass finds in /repo when the user's ~/.gitconfig names
   an ssh command with a key. */
 static const LOOKUP_WITH_SSH: GhRepo = {
@@ -3548,7 +3581,12 @@ static const LOOKUP_WITH_SSH: GhRepo = {
   branches: [],
   hooksPath: "",
   gitDir: "/repo/.git",
-  configFlags: ["-c", "core.sshCommand=ssh -i '/keys/work'"]
+  configFlags: {
+    "push": USER_SSH_FLAGS,
+    "fetch": USER_SSH_FLAGS,
+    "clone": USER_SSH_FLAGS,
+    "worktree add": USER_SSH_FLAGS
+  }
 }
 
 // A push, fetch or clone runs with the user's own ssh command from the

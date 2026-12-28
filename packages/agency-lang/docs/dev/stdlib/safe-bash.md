@@ -2184,15 +2184,21 @@ git <fixed flags> <subcommand> <subcommand flags> <flags> <refs> <names> -- <pat
      git-upload-pack` would run on `git fetch origin`. A remote on the
      same disk stops working through these tools.
    - `-c diff.submodule=short`, `-c submodule.recurse=false` and `-c
-     fetch.recurseSubmodules=false`: `show`, `log -p`, `diff`, `switch`,
+     fetch.recurseSubmodules=false`: `show`, `log -p`, `switch`,
      `restore`, `fetch` and `push` start no git inside a submodule, where
-     the submodule's own config would name the programs. A user who turned
-     one of these on does not get it through these tools.
+     the submodule's own config would name the programs. `diff` starts
+     none to print a submodule's patch. A `diff` of the work tree still
+     starts one to see whether a submodule has changes, as `status` and
+     `add` do
+     ([#1724](https://github.com/egonSchiele/agency-lang/issues/1724)). A
+     user who turned one of these on does not get it through these tools.
    - `--no-optional-locks`: `git status` does not write the index.
 
-   After them, a push, fetch, clone or worktree add gets the flags the
-   lookup pass found the repository's config calls for
-   (`configFlagsFor`; see "What git itself can run").
+   After them, a push, fetch or worktree add gets the flags the lookup
+   pass found the repository's config calls for (`configFlagsFor`; see
+   "What git itself can run"). A clone gets only the user's own
+   `core.sshCommand`, since it doesn't read the config of the repository
+   it runs in.
 
    The subcommand flags come from `subcommandHardeningFlags`, read
    through `_gitSubcommandFlags`: `--no-ext-diff --no-textconv` on `diff`,
@@ -2333,7 +2339,7 @@ run other programs. The shell path and the git tools compare like this:
 | | Git tool | Git through safeBash |
 |---|---|---|
 | The pager, `core.fsmonitor`, hooks, `ext::`, local-path remotes, optional locks | fixed flags | the same fixed flags |
-| Settings that name a program, in the table below | handled on every call | the same for a push, fetch, clone or worktree add. The others keep plain `ssh` and are not covered ([#1723](https://github.com/egonSchiele/agency-lang/issues/1723)) |
+| Settings that name a program, in the table below | handled on every call | the same for a push, fetch or worktree add. A clone reads no repository's config, so it gets only the user's `core.sshCommand`. The others keep plain `ssh` and are not covered ([#1723](https://github.com/egonSchiele/agency-lang/issues/1723)) |
 | `diff.external`, textconv drivers | `--no-ext-diff --no-textconv` (`--no-textconv` on blame) | the same flags |
 | Refs and paths | separated with `--` | separated with `--` |
 | `git diff` outside a repository | compares files | does not run |
@@ -2366,6 +2372,8 @@ repository has a value the user doesn't have for the same key:
 | `hook.<name>.command` | `hook.<name>.enabled=false` |
 | `core.gitProxy` | `protocol.git.allow=never`, so a `git://` remote fails |
 | `gc.recentObjectsHook` | `maintenance.auto=false`, so no cleanup starts after a commit or fetch |
+| `alias.<name>`, `alias.<name>.command` | the alias is passed with an empty value, so git can't run it |
+| `remote.<name>.uploadpack`, `.receivepack` | a fetch or push is refused. Every other command gets `protocol.ssh.allow=never`, so an ssh remote fails |
 | `filter.<name>.clean`, `.smudge`, `.process` | a command that reads or writes files in the work tree is refused |
 | `merge.<name>.driver` | a command that can merge is refused. Today that is `git stash pop` |
 | `includeIf.<condition>.path` | `git worktree add` is refused, whatever the user's config has |
@@ -2375,23 +2383,39 @@ repository has a value the user doesn't have for the same key:
   `git add` would commit the secret in plain text. A user with git-lfs
   from `git lfs install` sees no change, because the filter is in their
   own config. After `git lfs install --local` they do.
-- **`core.gitProxy` and `gc.recentObjectsHook` can't be overridden.** Git
-  uses the first proxy it reads and runs every gc hook, so a `-c` value
-  comes too late. `git log -p` and `git show` can reach the proxy too: in
-  a partial clone they fetch an object that is missing.
+- **`core.gitProxy`, `gc.recentObjectsHook`, `uploadpack` and
+  `receivepack` can't be overridden.** Git uses the first proxy,
+  uploadpack and receivepack it reads, and runs every gc hook, so a `-c`
+  value comes too late. `git log -p` and `git show` can reach a remote
+  too: in a partial clone they fetch an object that is missing.
+- **An alias can be a helper.** Git starts the helper for a remote such
+  as `evil::x`, or one with `remote.<name>.vcs = evil`, as `git
+  remote-evil`, and a credential helper named `store` as `git
+  credential-store`. When no program has that name, git runs an alias of
+  that name. So `alias.remote-evil = !./evil.sh` runs on a fetch, a push,
+  and a `git show` that is missing an object. The git tools and safeBash's
+  four commands only run git's built-in commands, which an alias can't
+  replace, so emptying the repository's aliases takes nothing from them.
+- **`uploadpack` and `receivepack` run on the remote host.** For an ssh
+  remote, git sends the text to the shell there, so `uploadpack = touch
+  x; git-upload-pack` runs `touch x` on the server with the user's ssh
+  key. `protocol.file.allow=never` already stops the local-path case. An
+  http or `git://` server runs only its own services.
 - **A conditional include hides settings.** `git config --list` shows the
   include, but not the filter it would add in the new folder. Git then
   runs that filter while it fills the folder.
 - **The repository's config values stay in TypeScript.** They can hold a
   token (`http.<url>.extraheader`), and the result of `_gitFolderFacts`
-  becomes an Agency value, which a checkpoint saves. It returns the flags
-  and one refusal message for each command.
+  becomes an Agency value, which a checkpoint saves. For each command it
+  returns the flags and one refusal message. The flags hold the names of
+  the repository's hooks and aliases, and none of their values.
 - **The user's own values do reach Agency.** The flags hold their
-  `core.sshCommand`, and also their credential helpers, gpg programs,
-  `core.askPass` or `core.alternateRefsCommand` when the repository sets
-  the same setting. safeBash writes them into the command it runs, so a
-  helper with a password written in it is in the command text. The flags
-  of the git tools never leave TypeScript.
+  `core.sshCommand`, and for a push, fetch or worktree add also their
+  credential helpers, gpg programs, `core.askPass` or
+  `core.alternateRefsCommand` when the repository sets the same setting.
+  safeBash writes them into the command it runs, so a helper with a
+  password written in it is in the command text. The flags of the git
+  tools never leave TypeScript.
 
 Not covered: a filter in the config of a nested repository, which `git
 status`, `diff` and `add` run inside it, and the programs git-lfs runs

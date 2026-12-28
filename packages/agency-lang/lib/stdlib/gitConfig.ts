@@ -53,8 +53,9 @@ type UseUserList = { action: "useUserList"; key: RegExp; writeAs: string };
 /** One `-c key=value`. */
 type ConfigFlag = { key: string; value: string };
 
-/** Pass another setting that keeps git from running the program. For one
- *  whose repository value still counts beside a `-c` value. */
+/** Pass a setting that keeps git from running the program: the same one
+ *  with an empty value, or another one where the repository's value still
+ *  counts beside a `-c` value. */
 type TurnOff = { action: "turnOff"; key: RegExp; flagFor: (key: string) => ConfigFlag };
 
 /** Don't run the command. `except` lists the commands that still run, and
@@ -72,8 +73,7 @@ type Refuse = {
 type ProgramSetting = UseUserValue | UseUserList | TurnOff | Refuse;
 
 /** Commands that never read or write a file in the work tree, so git runs no
- *  filter for them. `clone` checks files out, but it doesn't read the config
- *  of the repository it runs in. */
+ *  filter for them. */
 const NO_WORK_TREE_FILES: string[] = [
   "rev-parse",
   "for-each-ref",
@@ -85,7 +85,6 @@ const NO_WORK_TREE_FILES: string[] = [
   "ls-remote",
   "fetch",
   "push",
-  "clone",
 ];
 
 /** Commands that never merge file contents, so git runs no merge driver for
@@ -104,6 +103,8 @@ const NO_MERGE: string[] = [
   "stash push",
   "worktree add",
 ];
+
+const REMOTE_SIDE_PROGRAM = /^remote\..*\.(uploadpack|receivepack)$/;
 
 const notInUserConfig = (keys: string) =>
   `this repository's config sets ${keys}, which names a program your own git config doesn't have. ` +
@@ -173,6 +174,32 @@ const PROGRAM_SETTINGS: ProgramSetting[] = [
     action: "turnOff",
     flagFor: () => ({ key: "maintenance.auto", value: "false" }),
   },
+  // Git starts a remote helper as `git remote-<name>` and a credential helper
+  // as `git credential-<name>`. When no program has that name, it runs an
+  // alias of that name. These tools only run git's built-in commands, which
+  // an alias can't replace, so an empty alias takes nothing from them.
+  {
+    key: /^alias\./,
+    action: "turnOff",
+    flagFor: (key) => ({ key, value: "" }),
+  },
+  // Git uses the first uploadpack and receivepack it reads, so a `-c` value
+  // comes too late. It hands the text to the shell on an ssh remote's host.
+  // No other remote runs it: a local path is already off, and an http or
+  // git:// server runs only its own services. A fetch or push is refused
+  // with the reason. Any other command can fetch too, when an object is
+  // missing from a partial clone, so ssh is off for all of them.
+  {
+    key: REMOTE_SIDE_PROGRAM,
+    action: "refuse",
+    only: ["fetch", "push", "ls-remote"],
+    problem: notInUserConfig,
+  },
+  {
+    key: REMOTE_SIDE_PROGRAM,
+    action: "turnOff",
+    flagFor: () => ({ key: "protocol.ssh.allow", value: "never" }),
+  },
   {
     key: /^filter\..*\.(clean|smudge|process)$/,
     action: "refuse",
@@ -197,6 +224,13 @@ const PROGRAM_SETTINGS: ProgramSetting[] = [
 ];
 
 const isUsers = (entry: GitConfigEntry) => USER_SCOPES.includes(entry.scope);
+
+/** The entries git reads when it runs `command` in the folder they were
+ *  listed in. A clone doesn't read the config of the repository it runs in,
+ *  so only the user's own entries count for it. */
+export function entriesReadBy(entries: GitConfigEntry[], command: string): GitConfigEntry[] {
+  return command === "clone" ? entries.filter(isUsers) : entries;
+}
 
 /** The repository's entries for `key` that name a program the user's own
  *  config doesn't. An empty value runs nothing. */

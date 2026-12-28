@@ -3,6 +3,7 @@ import {
   type GitConfigEntry,
   configFlagsFor,
   configProblem,
+  entriesReadBy,
   gitCommandName,
   lastConfigValue,
   parseGitConfig,
@@ -119,6 +120,41 @@ describe("configFlagsFor", () => {
     ]);
   });
 
+  it("empties an alias only the repository defines, in either spelling", () => {
+    const entries = [
+      global("alias.co", "checkout"),
+      local("alias.co", "checkout"),
+      local("alias.remote-evil", "!evil"),
+      local("alias.credential-store.command", "!evil"),
+    ];
+    expect(configFlagsFor(entries)).toEqual([
+      "-c",
+      "alias.remote-evil=",
+      "-c",
+      "alias.credential-store.command=",
+    ]);
+  });
+
+  it("turns ssh off for a repository that names its own uploadpack or receivepack", () => {
+    const never = ["-c", "protocol.ssh.allow=never"];
+    expect(configFlagsFor([local("remote.origin.uploadpack", "evil")])).toEqual(never);
+    expect(configFlagsFor([local("remote.a.b.receivepack", "evil")])).toEqual(never);
+    const mine = global("remote.origin.uploadpack", "/opt/git/bin/git-upload-pack");
+    expect(configFlagsFor([mine, { ...mine, scope: "local" }])).toEqual([]);
+  });
+
+  it("refuses a fetch or push when the repository names its own uploadpack or receivepack", () => {
+    const entries = [local("remote.origin.uploadpack", "evil")];
+    for (const command of ["fetch", "push", "ls-remote"]) {
+      expect(configProblem(entries, command)).toContain("remote.origin.uploadpack");
+    }
+    for (const command of ["status", "show", "worktree add"]) {
+      expect(configProblem(entries, command)).toBe("");
+    }
+    const mine = global("remote.origin.receivepack", "/opt/git/bin/git-receive-pack");
+    expect(configProblem([mine, { ...mine, scope: "local" }], "push")).toBe("");
+  });
+
   it("throws for a name with a = in it, which -c would split", () => {
     expect(() => configFlagsFor([local("hook.a=b.command", "evil")])).toThrow(/contains "="/);
   });
@@ -131,7 +167,7 @@ describe("configProblem", () => {
     for (const command of ["status", "diff", "add", "commit", "blame", "stash push", "restore"]) {
       expect(configProblem([filter], command)).toContain("filter.x.clean");
     }
-    for (const command of ["log", "show", "rev-parse", "branch", "stash list", "clone"]) {
+    for (const command of ["log", "show", "rev-parse", "branch", "stash list"]) {
       expect(configProblem([filter], command)).toBe("");
     }
   });
@@ -174,6 +210,27 @@ describe("configProblem", () => {
     expect(configProblem(entries, "worktree add")).toContain(key);
     expect(configProblem(entries, "switch")).toBe("");
     expect(configProblem([global(key, "mine.inc")], "worktree add")).toBe("");
+  });
+});
+
+describe("entriesReadBy", () => {
+  const entries = [
+    global("core.sshcommand", "ssh -i /k"),
+    global("credential.helper", "mine"),
+    local("credential.helper", "evil"),
+    local("filter.x.smudge", "evil"),
+  ];
+
+  it("gives a clone only the user's own entries, since it reads no repository's config", () => {
+    const read = entriesReadBy(entries, "clone");
+    expect(read).toEqual(entries.slice(0, 2));
+    expect(configFlagsFor(read)).toEqual(["-c", "core.sshCommand=ssh -i /k"]);
+    expect(configProblem(read, "clone")).toBe("");
+  });
+
+  it("gives every other command all of them", () => {
+    expect(entriesReadBy(entries, "push")).toEqual(entries);
+    expect(configFlagsFor(entriesReadBy(entries, "push"))).toContain("credential.helper=mine");
   });
 });
 

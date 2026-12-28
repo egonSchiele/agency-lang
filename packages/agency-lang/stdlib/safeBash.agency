@@ -3848,7 +3848,7 @@ def gitWorktreeAddRule(words: Word[], cwd: string, redirects: Redirect[], found:
   const withPath: GitArgs = { ...args, names: [written, ...args.names.slice(1)] }
   return success({
     effects: [effect],
-    command: withoutImplicitBare(gitCommand(["worktree", "add"], withPath, "names", redirects, configFlagsOf(facts)))
+    command: withoutImplicitBare(gitCommand(["worktree", "add"], withPath, "names", redirects, configFlagsOf("worktree add", facts)))
   })
 }
 
@@ -3923,7 +3923,7 @@ def gitPushRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRepo
   }
   return success({
     effects: [gitPushEffect({ cwd: cwd, remote: remote, branch: branch, setUpstream: setUpstream }, lookup)],
-    command: withoutImplicitBare(gitCommand(["push"], written, "names", redirects, configFlagsOf(facts)))
+    command: withoutImplicitBare(gitCommand(["push"], written, "names", redirects, configFlagsOf("push", facts)))
   })
 }
 
@@ -3972,7 +3972,7 @@ def gitFetchRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRep
   }
   return success({
     effects: [gitFetchEffect({ cwd: cwd, remote: remote, ref: spec.ref, into: spec.into }, lookup)],
-    command: withoutImplicitBare(gitCommand(["fetch"], written, "names", redirects, configFlagsOf(facts)))
+    command: withoutImplicitBare(gitCommand(["fetch"], written, "names", redirects, configFlagsOf("fetch", facts)))
   })
 }
 
@@ -4090,7 +4090,7 @@ def gitCloneRule(words: Word[], cwd: string, redirects: Redirect[], found: GhRep
   const withPath: GitArgs = { ...args, names: [args.names[0], written] }
   return success({
     effects: [gitCloneEffect({ cwd: cwd, url: url, host: _cloneHost(url), path: path }, lookup)],
-    command: gitCommand(["clone"], withPath, "names", redirects, configFlagsOf(facts))
+    command: gitCommand(["clone"], withPath, "names", redirects, configFlagsOf("clone", facts))
   })
 }
 
@@ -4317,14 +4317,15 @@ def configAllows(command: string, facts: GhRepo | null): Result {
   return success(null)
 }
 
-/* The extra flags the lookup found, none before the lookup. They carry the
-  user's own programs, so a person's `ssh -i ~/.ssh/work_key` in
-  ~/.gitconfig keeps working. */
-def configFlagsOf(facts: GhRepo | null): string[] {
+/* The extra flags the lookup found for `command`, none before the lookup.
+  They carry the user's own programs, so a person's `ssh -i ~/.ssh/work_key`
+  in ~/.gitconfig keeps working. */
+def configFlagsOf(command: string, facts: GhRepo | null): string[] {
   if (facts == null) {
     return []
   }
-  return facts.configFlags ?? []
+  const flags = facts.configFlags ?? {}
+  return flags[command] ?? []
 }
 
 def fixedWord(text: string): Word {

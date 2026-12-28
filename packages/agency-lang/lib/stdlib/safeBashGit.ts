@@ -6,7 +6,7 @@ import path from "#path";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { currentHost } from "../runtime/currentHost.js";
 import { gitRunImpl, readGitConfig } from "./git.js";
-import { configFlagsFor, configProblem, lastConfigValue } from "./gitConfig.js";
+import { configFlagsFor, configProblem, entriesReadBy, lastConfigValue } from "./gitConfig.js";
 import { scrubEnv } from "./gitCore.js";
 import { isContained } from "./isContained.js";
 
@@ -79,17 +79,19 @@ export type GitFolderFacts = {
   branches: string[];
   hooksPath: string;
   gitDir: string;
-  /** The `-c` flags a push, fetch, clone or worktree add here needs beside
-   *  the hardening flags (`configFlagsFor`). Read also where git finds no
-   *  work tree, since a clone runs there.
+  /** For each of LOOKUP_COMMANDS, the `-c` flags it needs here beside the
+   *  hardening flags (`configFlagsFor`). Read also where git finds no work
+   *  tree, since a clone runs there. A clone reads no repository's config
+   *  (`entriesReadBy`), so its only flag is the user's `core.sshCommand`.
    *
    *  This object becomes an Agency value, which checkpoints save. It holds
    *  no value from the repository's config, but it can hold the user's own:
-   *  always their `core.sshCommand`, and their credential helpers, gpg
-   *  programs, `core.askPass` or `core.alternateRefsCommand` when the
-   *  repository sets the same setting. A helper with a password written in
-   *  it is in here whole. */
-  configFlags: string[];
+   *  always their `core.sshCommand`, and for a push, fetch or worktree add
+   *  their credential helpers, gpg programs, `core.askPass` or
+   *  `core.alternateRefsCommand` when the repository sets the same setting.
+   *  A helper with a password written in it is in here whole. The names of
+   *  the repository's hooks and aliases are in here too. */
+  configFlags: Record<string, string[]>;
   /** For each of LOOKUP_COMMANDS, why it could run a program the
    *  repository's config names, or "". */
   configProblems: Record<string, string>;
@@ -104,7 +106,7 @@ const NO_WORK_TREE: GitFolderFacts = {
   branches: [],
   hooksPath: "",
   gitDir: "",
-  configFlags: [],
+  configFlags: {},
   configProblems: {},
 };
 
@@ -215,9 +217,14 @@ export async function _gitFolderFacts(cwd: string): Promise<GitFolderFacts> {
   const signal = ctx.getAbortSignal(stack);
   const config = await readGitConfig(host, cwd, scrubEnv(host.env.all()), signal);
   const git = (args: string[]): Promise<string> => gitRunImpl(host, cwd, args, { signal, config });
-  const configFlags = configFlagsFor(config);
+  const configFlags = Object.fromEntries(
+    LOOKUP_COMMANDS.map((command) => [command, configFlagsFor(entriesReadBy(config, command))]),
+  );
   const configProblems = Object.fromEntries(
-    LOOKUP_COMMANDS.map((command) => [command, configProblem(config, command)]),
+    LOOKUP_COMMANDS.map((command) => [
+      command,
+      configProblem(entriesReadBy(config, command), command),
+    ]),
   );
   const bare = await answerOrNull(git, ["rev-parse", "--is-bare-repository"], signal);
   const top = await answerOrNull(git, ["rev-parse", "--show-toplevel"], signal);

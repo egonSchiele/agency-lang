@@ -114,8 +114,11 @@ export function assertBranchAllowed(branch: string, protectedBranches: string[])
  *    repo's `remote.<name>.uploadpack` (or `receivepack`) on this machine
  *    for one, so `uploadpack = touch x; git-upload-pack` runs on `fetch`;
  *  - git started inside a submodule, which reads the submodule's config, by
- *    `show`, `log -p` and `diff` (`diff.submodule`), `switch` and `restore`
- *    (`submodule.recurse`), and `fetch` (`fetch.recurseSubmodules`).
+ *    `show`, `log -p` and `diff` to print the submodule's patch
+ *    (`diff.submodule`), `switch`, `restore` and `push`
+ *    (`submodule.recurse`), and `fetch` (`fetch.recurseSubmodules`). A
+ *    `status`, `add` or `diff` of the work tree still starts one, to see
+ *    whether a submodule has changes.
  *  `NO_DIFF_PROGRAM_FLAGS` below covers `diff.external` and textconv drivers.
  *  The settings whose value depends on the user's own config (filters,
  *  `credential.helper`, `gpg.program` and others) are in gitConfig.ts. */

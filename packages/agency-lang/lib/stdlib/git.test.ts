@@ -140,6 +140,17 @@ async function plant(isolated: IsolatedRepo, name: string, body: string): Promis
 
 const NO_REF_DIFF = diffArgs({ ref: "", ref2: "", staged: false, path: "" });
 
+// Make `origin` the remote git fetches a missing object from, and take the
+// seed file's content out of the object store. `git show HEAD` then needs it
+// and asks the remote.
+async function loseSeedBlob(isolated: IsolatedRepo): Promise<void> {
+  await setLocal(isolated, "remote.origin.promisor", "true");
+  const blob = (await plainGit(isolated, ["rev-parse", "HEAD:a.txt"])).stdout.trim();
+  const objects = path.join(isolated.repo, ".git", "objects");
+  const file = path.join(objects, blob.slice(0, 2), blob.slice(2));
+  await fs.rename(file, path.join(isolated.home, "missing-object"));
+}
+
 describe("readGitConfig", () => {
   it("gives each entry its scope, follows includeIf by folder, and reads outside a repo", () =>
     withIsolatedRepo(async (isolated) => {
@@ -276,11 +287,7 @@ describe("gitRunImpl keeps a repo's config from choosing a program", () => {
       const repos = await plant(isolated, "repos", "exit 1");
       await setLocal(isolated, "core.gitProxy", repos.command);
       await setLocal(isolated, "remote.origin.url", "git://example.invalid/x");
-      await setLocal(isolated, "remote.origin.promisor", "true");
-      const blob = (await plainGit(isolated, ["rev-parse", "HEAD:a.txt"])).stdout.trim();
-      const objects = path.join(isolated.repo, ".git", "objects");
-      const file = path.join(objects, blob.slice(0, 2), blob.slice(2));
-      await fs.rename(file, path.join(isolated.home, "missing-object"));
+      await loseSeedBlob(isolated);
       const commands = [showArgs({ ref: "HEAD" }), ["ls-remote", "origin"]];
       for (const args of commands) {
         await settled(plainGit(isolated, args));
@@ -288,6 +295,95 @@ describe("gitRunImpl keeps a repo's config from choosing a program", () => {
         await expect(hardenedGit(isolated, args)).rejects.toThrow();
         expect(await repos.ran()).toBe(false);
       }
+    }));
+
+  // Git starts a remote helper as `git remote-<name>`. When no program has
+  // that name, it runs an alias of that name.
+  const helperAliases: [string, string, string][] = [
+    ["alias.remote-evil", "remote.origin.url", "evil::anything"],
+    ["alias.remote-evil.command", "remote.origin.url", "evil::anything"],
+    ["alias.remote-evil", "remote.origin.vcs", "evil"],
+  ];
+  for (const [alias, remoteKey, remoteValue] of helperAliases) {
+    it(`${alias} with ${remoteKey}: an alias does not run as a remote helper`, (context) =>
+      withIsolatedRepo(async (isolated) => {
+        const repos = await plant(isolated, "repos", "exit 1");
+        await setLocal(isolated, alias, `!${repos.command}`);
+        await setLocal(isolated, remoteKey, remoteValue);
+        await loseSeedBlob(isolated);
+        const commands = [
+          showArgs({ ref: "HEAD" }),
+          ["fetch", "origin"],
+          ["push", "origin", "HEAD"],
+        ];
+        for (const args of commands) {
+          await settled(plainGit(isolated, args));
+          const ran = await repos.ran();
+          // Older git doesn't know the `alias.<name>.command` spelling.
+          if (!ran && alias.endsWith(".command")) {
+            return context.skip();
+          }
+          expect(ran).toBe(true);
+          await expect(hardenedGit(isolated, args)).rejects.toThrow();
+          expect(await repos.ran()).toBe(false);
+        }
+      }));
+  }
+
+  it("alias.credential-<name>: an alias does not run as a helper the user names", () =>
+    withIsolatedRepo(async (isolated) => {
+      const repos = await plant(isolated, "repos", "cat >/dev/null");
+      // A helper from the user's own config that is not installed here.
+      await setGlobal(isolated, "credential.helper", "notinstalled");
+      await setLocal(isolated, "alias.credential-notinstalled", `!${repos.command}`);
+      await fillCredential(isolated, []);
+      expect(await repos.ran()).toBe(true);
+      await fillCredential(isolated, await hardenedFlags(isolated));
+      expect(await repos.ran()).toBe(false);
+    }));
+
+  it("the user's own alias still runs as a remote helper", () =>
+    withIsolatedRepo(async (isolated) => {
+      const users = await plant(isolated, "users", "exit 1");
+      await setGlobal(isolated, "alias.remote-mine", `!${users.command}`);
+      await setLocal(isolated, "alias.remote-mine", `!${users.command}`);
+      await setLocal(isolated, "remote.origin.url", "mine::anything");
+      await settled(hardenedGit(isolated, ["fetch", "origin"]));
+      expect(await users.ran()).toBe(true);
+    }));
+
+  it("remote.<name>.uploadpack and receivepack: an ssh remote does not run them", () =>
+    withIsolatedRepo(async (isolated) => {
+      // The user's own ssh command here runs the remote's command on this
+      // machine, so the test reaches no network.
+      const ssh = path.join(isolated.home, "ssh.sh");
+      const script =
+        '#!/bin/sh\n[ "$1" = "-G" ] && exit 1\nfor word; do last=$word; done\nexec sh -c "$last"\n';
+      await fs.writeFile(ssh, script, { mode: 0o755 });
+      await setGlobal(isolated, "core.sshCommand", ssh);
+      const remote = path.join(isolated.home, "remote.git");
+      await pexec("git", ["init", "-q", "--bare", remote], { env: isolated.env });
+      await setLocal(isolated, "remote.origin.url", `ssh://remote.invalid${remote}`);
+      const repos = await plant(isolated, "repos", "");
+      await setLocal(isolated, "remote.origin.uploadpack", `${repos.command}; git-upload-pack`);
+      await setLocal(isolated, "remote.origin.receivepack", `${repos.command}; git-receive-pack`);
+      const refused = [
+        ["fetch", "origin"],
+        ["push", "origin", "HEAD:refs/heads/pushed"],
+      ];
+      for (const args of refused) {
+        await settled(plainGit(isolated, args));
+        expect(await repos.ran()).toBe(true);
+        await expect(hardenedGit(isolated, args)).rejects.toThrow(/remote\.origin\.uploadpack/);
+        expect(await repos.ran()).toBe(false);
+      }
+      // A command that is not a fetch still fetches an object it is missing.
+      await loseSeedBlob(isolated);
+      const show = showArgs({ ref: "HEAD" });
+      await settled(plainGit(isolated, show));
+      expect(await repos.ran()).toBe(true);
+      await expect(hardenedGit(isolated, show)).rejects.toThrow(/transport 'ssh' not allowed/);
+      expect(await repos.ran()).toBe(false);
     }));
 
   it("a submodule's diff.external does not run on show", () =>

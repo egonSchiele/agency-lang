@@ -1,0 +1,237 @@
+// A call on the right of `&&`, `||`, `??` or `catch` can pause, and it runs
+// only when the left side leaves it to.
+
+let log: string[] = []
+
+def ask(): string {
+  interrupt("go?")
+  log.push("ask")
+  return "yes"
+}
+
+def askNumber(): number {
+  interrupt("go?")
+  log.push("askNumber")
+  return 5
+}
+
+def load(what: string): string {
+  log.push("load ${what}")
+  return what
+}
+
+def loadNothing(): string | null {
+  log.push("load nothing")
+  return null
+}
+
+def loadResult(works: boolean): Result<string> {
+  log.push("loadResult")
+  if (works) {
+    return success("saved")
+  }
+  return failure("nothing saved")
+}
+
+def askResult(): Result<string> {
+  interrupt("go?")
+  log.push("askResult")
+  return failure("asked and failed")
+}
+
+def join(first: any, second: any): string {
+  log.push("join")
+  return "${first} ${second}"
+}
+
+def joinAfterAsking(first: any, second: any): string {
+  interrupt("join them?")
+  log.push("join")
+  return "${first} ${second}"
+}
+
+node and() {
+  const flag = true
+  const word = flag && ask()
+  return { word: word, log: log }
+}
+
+node or() {
+  const empty = ""
+  const word = empty || ask()
+  return { word: word, log: log }
+}
+
+node nullish() {
+  const nothing: string | null = null
+  const word = nothing ?? ask()
+  return { word: word, log: log }
+}
+
+node fallback() {
+  const word = loadResult(false) catch ask()
+  return { word: word, log: log }
+}
+
+// Nobody is asked: the left side decides each of these.
+node leftDecides() {
+  const no = false
+  const yes = "yes"
+  const some = "some"
+  return {
+    and: no && ask(),
+    or: yes || ask(),
+    nullish: some ?? ask(),
+    fallback: loadResult(true) catch ask(),
+    notAResult: some catch ask(),
+    log: log
+  }
+}
+
+// `??` falls back on null only, and `||` on anything that counts as false.
+node falseIsNotNull() {
+  const no = false
+  const zero = 0
+  return { nullish: no ?? ask(), or: zero || 7, log: log }
+}
+
+node chainOfThree() {
+  const word = loadNothing() ?? loadNothing() ?? ask()
+  return { word: word, log: log }
+}
+
+node chainOfFallbacks() {
+  const word = loadResult(false) catch askResult() catch ask()
+  return { word: word, log: log }
+}
+
+node loadThenAsk() {
+  const flag = true
+  const word = flag && load("first") && ask()
+  return { word: word, log: log }
+}
+
+node twoInOneStatement() {
+  const flag = true
+  const nothing: string | null = null
+  const words = [flag && ask(), nothing ?? ask()]
+  return { words: words, log: log }
+}
+
+node insideAnArgument() {
+  const flag = true
+  const word = join(load("a"), flag && ask())
+  return { word: word, log: log }
+}
+
+node insideAString() {
+  const flag = true
+  const word = "said ${flag && ask()} to ${load("a")}"
+  return { word: word, log: log }
+}
+
+node insideAnObject() {
+  const flag = true
+  return { word: flag && ask(), other: load("a"), log: log }
+}
+
+node returned() {
+  const nothing: string | null = null
+  return nothing ?? ask()
+}
+
+def orElseAsk(word: string | null): string! {
+  return word ?? ask()
+}
+
+node returnedAndValidated() {
+  return orElseAsk(null)
+}
+
+node bareStatement() {
+  const flag = true
+  flag && load("a") && ask()
+  return log
+}
+
+node bareFallback() {
+  loadResult(false) catch ask()
+  return log
+}
+
+node addAndAssign() {
+  let total = 1
+  total += askNumber()
+  return { total: total, log: log }
+}
+
+node field() {
+  const flag = true
+  let box = { word: "" }
+  box.word = flag && ask()
+  return { box: box, log: log }
+}
+
+node underPropagate() {
+  const flag = true
+  const word = flag && load("a") && ask() with propagate
+  return { word: word, log: log }
+}
+
+node underApprove() {
+  const flag = true
+  const word = flag && load("a") && ask() with approve
+  return { word: word, log: log }
+}
+
+node underReject() {
+  const flag = true
+  const word = flag && load("a") && ask() with reject
+  return { rejected: isFailure(word), log: log }
+}
+
+node onTheRightOfTry() {
+  const parsed = try JSON.parse("{bad") catch ask()
+  return { parsed: parsed, log: log }
+}
+
+node tryOnTheRight() {
+  const flag = true
+  const result = flag && try ask()
+  return { worked: isSuccess(result), log: log }
+}
+
+// The tried call's arguments are worked out inside the `try`.
+node insideATry() {
+  const flag = true
+  const word = try joinAfterAsking(load("a"), flag && load("b") && ask()) catch "failed"
+  return { word: word, log: log }
+}
+
+node insideATryLeftDecides() {
+  const flag = false
+  const word = try join(load("a"), flag && ask()) catch "failed"
+  return { word: word, log: log }
+}
+
+node tryInsideATry() {
+  const flag = true
+  const word = try joinAfterAsking(try ask() catch "failed", flag && try ask() catch "failed") catch "failed"
+  return { word: word, log: log }
+}
+
+def throws(): string {
+  return JSON.parse("{bad")
+}
+
+// An argument that throws ends the `try`, so nothing after it runs.
+node insideATryThatThrows() {
+  const flag = true
+  const word = try join(flag && JSON.parse("{bad"), load("never") ?? ask()) catch "failed"
+  return { word: word, log: log }
+}
+
+node fallbackInsideATry() {
+  const word = try joinAfterAsking(loadResult(false) catch ask(), loadResult(true) catch ask()) catch "failed"
+  return { word: word, log: log }
+}

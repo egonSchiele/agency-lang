@@ -1,0 +1,233 @@
+// A call that pauses in a loop, in a block passed to a function, and in the
+// arguments of a goto.
+
+import { withLock } from "std::concurrency"
+
+let log: string[] = []
+
+def ask(): string {
+  interrupt("go?")
+  return "yes"
+}
+
+def askList(): string[] {
+  interrupt("list?")
+  return ["a", "b"]
+}
+
+def askTrue(): boolean {
+  interrupt("again?")
+  return true
+}
+
+def load(what: string): boolean {
+  log.push(what)
+  return true
+}
+
+// The list pauses, and so does every round. Both keep their answers.
+node listAndBodyPause() {
+  const nothing: string[] | null = null
+  for (name in nothing ?? askList()) {
+    const word = ask()
+    log.push("${name} ${word}")
+  }
+  return log
+}
+
+node listFromATry() {
+  for (name in try askList() catch []) {
+    const word = ask()
+    log.push("${name} ${word}")
+  }
+  return log
+}
+
+node listFromAMethod() {
+  const holder = { list: askList }
+  for (name in holder.list()) {
+    const word = ask()
+    log.push("${name} ${word}")
+  }
+  return log
+}
+
+node listFromAFunctionInAList() {
+  const lists: any[] = [askList]
+  for (name in lists[0]()) {
+    const word = ask()
+    log.push("${name} ${word}")
+  }
+  return log
+}
+
+node rangeFromAMethod() {
+  const holder = { list: askList }
+  for (i in range(holder.list().length)) {
+    log.push("round ${i}")
+  }
+  return log
+}
+
+node whileCondition() {
+  let round = 0
+  while (round < 2 && load("check") && askTrue()) {
+    round = round + 1
+    log.push("round ${round}")
+  }
+  return log
+}
+
+node whileMethod() {
+  const holder = { more: askTrue }
+  let round = 0
+  while (holder.more()) {
+    round = round + 1
+    log.push("round ${round}")
+    if (round == 2) {
+      break
+    }
+  }
+  return log
+}
+
+node mapBlock() {
+  const holder = { ask: ask }
+  const words = map([1, 2]) as n {
+    const word = holder.ask()
+    return "${n} ${word}"
+  }
+  return words
+}
+
+node comprehension() {
+  const flag = true
+  return [flag && ask() for n in [1, 2]]
+}
+
+node forkBlock() {
+  const flag = true
+  const holder = { ask: ask }
+  const words = fork([1, 2]) as n {
+    const left = flag && load("branch") && ask()
+    const right = holder.ask()
+    return "${n} ${left} ${right}"
+  }
+  return words
+}
+
+node raceBlock() {
+  const holder = { ask: ask }
+  const winner = race([1]) as n {
+    let box = { word: "" }
+    box.word = holder.ask()
+    return box
+  }
+  return winner
+}
+
+node parallelBlock() {
+  const holder = { ask: ask }
+  parallel {
+    const first = holder.ask()
+    const second = 1
+  }
+  return [first, second]
+}
+
+node lockBlock() {
+  const holder = { ask: ask }
+  const word = withLock("door") as {
+    const answer = holder.ask()
+    return answer
+  }
+  return [word]
+}
+
+node threadOptions() {
+  const flag = true
+  let words: any[] = []
+  thread(label: flag && ask()) {
+    words.push(ask())
+  }
+  return words
+}
+
+node guardBlock() {
+  const flag = true
+  const result = guard(cost: $1.00) {
+    const word = flag && load("in guard") && ask()
+    return word
+  }
+  return { word: result catch "failed", log: log }
+}
+
+def withFinalize(): any {
+  const holder = { ask: ask }
+  let box = { word: "" }
+  box.word = holder.ask()
+  return box
+  finalize {
+    return { word: "draft" }
+  }
+}
+
+node finalizeBlock() {
+  return withFinalize()
+}
+
+node handleBlock() {
+  const holder = { ask: ask }
+  let word: any = ""
+  handle {
+    word = holder.ask()
+  } with (request) {
+    log.push("handler heard ${request.message}")
+    return propagate()
+  }
+  return { word: word, log: log }
+}
+
+node last(word: any) {
+  log.push("last")
+  return { word: word, log: log }
+}
+
+node other(first: any, second: any) {
+  return { words: [first, second], log: log }
+}
+
+// The frame of the node must still be there when the argument pauses, or the
+// node runs again from the top.
+node gotoArgument() {
+  const flag = true
+  load("payment")
+  return last(flag && ask())
+}
+
+node gotoMethodArgument() {
+  const holder = { ask: ask }
+  load("payment")
+  return last(holder.ask())
+}
+
+node gotoTwoArguments() {
+  const flag = true
+  const holder = { ask: ask }
+  load("payment")
+  const before = ask()
+  return other(flag && ask(), holder.ask())
+}
+
+node gotoTriedArgument() {
+  load("payment")
+  return other(try ask() catch "failed", "second")
+}
+
+def orDefault(words: any = [ask()]): any {
+  return words
+}
+
+node defaultValue() {
+  return orDefault()
+}

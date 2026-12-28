@@ -53,15 +53,14 @@ export async function runAgencyAgent(
   validateLimits(args.limits);
   const agencyFile = resolveAgencyAgentPath(args.agent, args.cwd);
   const scratchDir = args.scratchDir ?? defaultScratchDirForAgent(agencyFile);
-  const node = findNode(agencyFile, args.node, args.config);
+  checkArgs(findNode(agencyFile, args.node, args.config), args.args);
   if (scratchDir) fs.mkdirSync(scratchDir, { recursive: true });
 
   const result = await (deps.executeNodeAsync ?? executeNodeAsync)({
     config: configWithStatelog(args.config, args.statelogPath),
     agencyFile,
     nodeName: args.node,
-    hasArgs: node.parameters.length > 0,
-    argsString: argsStringForNode(node, args.args),
+    args: args.args,
     timeoutMs: args.limits?.wallClockMs,
     maxBufferBytes: args.limits?.stdoutBytes,
     llmMocks: args.llmMocks,
@@ -135,42 +134,19 @@ function findNode(agencyFile: string, nodeName: string, config: AgencyConfig): G
   return node;
 }
 
-function argsStringForNode(node: GraphNodeDefinition, args: Record<string, unknown>): string {
+/** Refuses the call before anything runs. The child checks the names too, but
+ *  the compiled program does not say which parameters are required. */
+function checkArgs(node: GraphNodeDefinition, args: Record<string, unknown>): void {
+  const nodeName = declaredName(node.nodeName);
   const parameterNames = node.parameters.map((param) => param.name);
   for (const name of Object.keys(args)) {
     if (!parameterNames.includes(name)) {
-      throw new Error(`Unknown argument "${name}" for node ${declaredName(node.nodeName)}`);
+      throw new Error(`Unknown argument "${name}" for node ${nodeName}`);
     }
   }
-  if (node.parameters.length === 0) {
-    if (Object.keys(args).length > 0) {
-      throw new Error(`Node ${declaredName(node.nodeName)} does not take arguments`);
+  for (const param of node.parameters) {
+    if (!param.defaultValue && !Object.hasOwn(args, param.name)) {
+      throw new Error(`Missing argument "${param.name}" for node ${nodeName}`);
     }
-    return "";
   }
-  const lastProvidedIndex = node.parameters.reduce(
-    (last, param, index) => (Object.prototype.hasOwnProperty.call(args, param.name) ? index : last),
-    -1,
-  );
-  const lastRequiredIndex = node.parameters.reduce(
-    (last, param, index) => (param.defaultValue ? last : index),
-    -1,
-  );
-  return node.parameters
-    .slice(0, Math.max(lastProvidedIndex, lastRequiredIndex) + 1)
-    .map((param) => serializeArg(args, param, declaredName(node.nodeName)))
-    .join(", ");
-}
-
-function serializeArg(
-  args: Record<string, unknown>,
-  param: GraphNodeDefinition["parameters"][number],
-  nodeName: string,
-): string {
-  if (!Object.prototype.hasOwnProperty.call(args, param.name)) {
-    if (param.defaultValue) return "undefined";
-    throw new Error(`Missing argument "${param.name}" for node ${nodeName}`);
-  }
-  const value = args[param.name];
-  return value === undefined ? "undefined" : JSON.stringify(value);
 }

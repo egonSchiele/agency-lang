@@ -124,7 +124,7 @@ Each test is a pair:
   "tests": [
     {
       "nodeName": "categorize",
-      "input": "\"Remind me to buy milk\"",
+      "args": { "message": "Remind me to buy milk" },
       "expectedOutput": "\"reminder\"",
       "evaluationCriteria": [{ "type": "exact" }],
       "description": "Should categorize reminder messages"
@@ -138,7 +138,8 @@ Each test is a pair:
 Per test case (entries inside `tests`):
 
 - `nodeName` — the node to call
-- `input` — arguments as a string (empty string `""` for no args)
+- `args` (optional) — the node's arguments by parameter name, such as `{ "message": "hello" }`. A parameter you leave out keeps its default. A name the node does not have fails the case.
+- `input` (optional) — the older form of `args`: JSON values in parameter order, separated by commas, such as `"10, \"alice\""`. Leave it out, or use `""`, for no arguments. Anything other than JSON values is refused, and so is a case with both `args` and `input`.
 - `expectedOutput` — expected result as a JSON string
 - `evaluationCriteria` — how to compare results (see below)
 - `description` (optional) — displayed when the test runs
@@ -159,6 +160,19 @@ File-level fields (siblings of `tests`):
 - `skipReason` (optional) — human-readable reason printed when a file is skipped
 - `defaultTimeoutMs` (optional) — file-level default timeout, overridden by per-test `timeoutMs`
 - `expectedCompileError` (optional) — assert that the sibling `.agency` file **fails to compile**, and that the failure text contains this substring. A file that sets it has no `tests` array: the compile is the test. See below.
+
+### Files that do not compile
+
+A test file whose source does not compile is reported as failed, and the
+other files still run:
+
+```
+  ✗ tests/broken.test.json: did not compile
+    Failed to parse tests/broken.agency: Line 1, col 11: ...
+```
+
+Every case in the file counts as failed, and the command exits 1. The same
+happens when the `agency.json` beside a test cannot be read.
 
 ### Expected compile errors
 
@@ -192,8 +206,8 @@ Two things to know:
   Type-error fixtures need `typechecker.strict`, and the diagnostic must
   be error severity — strict mode only refuses to compile on errors, not
   warnings.
-- These files are skipped by the up-front precompile pass, which is what
-  lets a deliberately-broken source sit in the tree without ending the run.
+- These files are skipped by the up-front precompile pass, which would
+  otherwise report the deliberately-broken source as a failure.
   Keep them in a directory of their own, and add that directory to
   `coverage.exclude` in `agency.json` so `--coverage` does not try to
   compile them for a source map.
@@ -246,7 +260,7 @@ Each `llm()` call in the agency code consumes one entry from `llmMocks`, in orde
 ```json
 {
   "nodeName": "categorize",
-  "input": "\"Remind me to buy milk\"",
+  "args": { "message": "Remind me to buy milk" },
   "expectedOutput": "\"reminder\"",
   "evaluationCriteria": [{ "type": "exact" }],
   "llmMocks": [
@@ -294,7 +308,7 @@ Independently of the LLM deterministic mode, you can mock HTTP responses. A `fet
     { "url": "https://api.weather.com/v1/*", "return": { "tempF": 72 } },
     { "urlPattern": "wikipedia\\.org", "returnFile": "responses/dog.html", "status": 200 }
   ],
-  "tests": [ { "nodeName": "getForecast", "input": "\"NYC\"", "expectedOutput": "72", "evaluationCriteria": [{ "type": "exact" }] } ]
+  "tests": [ { "nodeName": "getForecast", "args": { "city": "NYC" }, "expectedOutput": "72", "evaluationCriteria": [{ "type": "exact" }] } ]
 }
 ```
 

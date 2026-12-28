@@ -19,13 +19,13 @@ function verdictOf(answers: Answer[], note = "note") {
 function judgeInput(
   verdict: ReturnType<typeof verdictOf>,
   graderFiles?: string,
-  onCall?: (argsString: string) => void,
+  onCall?: (args: unknown[]) => void,
 ): GraderInput {
   return {
     test: { id: "i1", input: "t" },
     run: loadedRun("the work"),
     runAgency: new AgencyRunner({}, async (a) => {
-      onCall?.(a.argsString);
+      onCall?.(a.args);
       return { data: verdict };
     }),
     graderFiles,
@@ -73,25 +73,25 @@ describe("ChecklistJudge", () => {
   it("sends the points, the work, and the context from the run's graderFiles copy", async () => {
     const graderFiles = fs.mkdtempSync(path.join(os.tmpdir(), "checklist-judge-"));
     fs.writeFileSync(path.join(graderFiles, "notes.md"), "the notes");
-    let seen = "";
+    let seen: unknown[] = [];
     const judge = new ChecklistJudge({ name: "c", points: ["a"], context: "notes.md" });
     await judge.run(
       judgeInput(verdictOf([{ name: "a", pass: true, evidence: "" }]), graderFiles, (args) => {
         seen = args;
       }),
     );
-    expect(seen).toBe('["a"], "the work", "the notes"');
+    expect(seen).toEqual([["a"], "the work", "the notes"]);
   });
 
   it("sends an empty context when the grader names none", async () => {
-    let seen = "";
+    let seen: unknown[] = [];
     const judge = new ChecklistJudge({ name: "c", points: ["a"] });
     await judge.run(
       judgeInput(verdictOf([{ name: "a", pass: true, evidence: "" }]), undefined, (args) => {
         seen = args;
       }),
     );
-    expect(seen).toBe('["a"], "the work", ""');
+    expect(seen).toEqual([["a"], "the work", ""]);
   });
 
   it("fails with a message when the context file is missing", async () => {

@@ -116,6 +116,11 @@ Two exceptions always re-throw instead: `RestoreSignal` and `AgencyAbort`.
 inside a callback must reach its owning guard, so logging and dropping it would
 be wrong.
 
+A callback written in Agency does not throw when it is stopped. Its compiled
+body returns an `AbortedResult`, so `invokeCallback` checks for one and throws
+it again as an `AgencyAbort`. A time guard reports its trip once. If the
+result were ignored, code after the callback would run past the limit.
+
 ## Recursion guard
 
 `fireWithGuard` uses an `AsyncLocalStorage`-scoped Set to prevent a

@@ -147,7 +147,7 @@ const result = llm("delete some emails", { tools: [unsafeDelete] })
 
 Doesn't this negate the whole point of interrupts, because now the interrupt is pre-approved, and so the user can't stop the deletion? Not quite. 
 
-Handlers are different from try/catch statements. With a try/catch, if an exception is raised, it bubbles up to the closest try/catch, and doesn't go any further. But with handlers, *every single handler up the chain gets executed*. And if *any* handler rejects, the interrupt is rejected.
+Handlers are different from try/catch statements. With a try/catch, if an exception is raised, it bubbles up to the closest try/catch, and doesn't go any further. But with handlers, an approval does not end the search. *Every handler up the chain is asked until one rejects.* If *any* handler rejects, the interrupt is rejected.
 
 You could wrap the LLM call in a second handler that rejects the interrupt:
 
@@ -205,6 +205,51 @@ The rules of handlers are thus:
 4. A handler that passes does none of these. It steps aside and lets the rest of the chain decide.
 
 Of course, a handler doesn't need to approve, reject, or propagate. It can simply choose to log the interrupt data, print out the lyrics to "A Day in the Life," or whatever. A handler that never returns a verdict has passed, whether or not it said `pass()` out loud. And if *every* handler passes, nobody in the chain made a decision, so the interrupt propagates up to the user — the same safe default you get when there is no handler at all.
+
+## Several handlers for one block
+
+You can list several handler functions after `with`:
+
+```ts
+def logHandler(data) {
+  print("asked about ${data.effect}")
+  return pass()
+}
+
+def approveReads(data) {
+  if (data.effect == "std::read") {
+    return approve()
+  }
+  return pass()
+}
+
+node main() {
+  handle {
+    const results = read("./README.md")
+    print(results)
+  } with (logHandler, approveReads)
+}
+```
+
+This is a shorter way to write nested `handle` blocks. The first handler in the list is the innermost one:
+
+```ts
+handle {
+  handle {
+    const results = read("./README.md")
+    print(results)
+  } with logHandler
+} with approveReads
+```
+
+A list holds the names of two or more handler functions. To list a [partially applied function](/guide/partial-application), store it in a `const` first and list that name.
+
+The handlers are asked in the order you list them. The order never changes whether an interrupt is approved, rejected or sent to the user. It changes two things:
+
+- A reject ends the chain, so handlers listed after it are not asked. Put a handler that logs every interrupt first.
+- If several handlers approve with a value, the last one in the list decides the value. An `approve()` with no value also replaces an earlier value. Guards are different: see [guards](/guide/guards).
+
+If a handler function raises an interrupt itself, the other handlers in the list are asked about it, wherever they are in the list.
 
 ## Code you run in a child process
 

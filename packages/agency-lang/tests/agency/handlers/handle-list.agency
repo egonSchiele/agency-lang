@@ -1,0 +1,88 @@
+// `handle { ... } with (first, second)`: several handler functions in one
+// list. The first name is asked first. Each handler records that it was asked.
+
+const asked: string[] = []
+
+effect test::act {
+  step: number
+}
+
+def act(step: number): Result<string> {
+  raise test::act("act?", { step: step })
+  return success("acted ${step}")
+}
+
+def approver(data) {
+  asked.push("approver")
+  return approve("from approver")
+}
+
+def secondApprover(data) {
+  asked.push("secondApprover")
+  return approve("from secondApprover")
+}
+
+def rejecter(data) {
+  asked.push("rejecter")
+  return reject("not allowed")
+}
+
+def passer(data) {
+  asked.push("passer ${data.data.step}")
+  return pass()
+}
+
+def rejectsStepTwo(data) {
+  asked.push("rejectsStepTwo ${data.data.step}")
+  if (data.data.step == 2) {
+    return reject("no step two")
+  }
+  return pass()
+}
+
+def describe(result: Result<string>): string {
+  if (result is success(value)) {
+    return value
+  }
+  return "refused: ${result.error}"
+}
+
+// The outer handler is asked after the approval, and its reject wins.
+node innerApprovesOuterRejects() {
+  handle {
+    const result = describe(act(1))
+  } with (approver, rejecter)
+  return [result, ...asked]
+}
+
+// A reject ends the chain, so approver is not asked.
+node innerRejects() {
+  handle {
+    const result = describe(act(1))
+  } with (rejecter, approver)
+  return [result, ...asked]
+}
+
+node lastApprovalGivesTheValue() {
+  handle {
+    const answer = raise test::act("which?", { step: 1 })
+  } with (approver, secondApprover)
+  return [answer, ...asked]
+}
+
+// Nobody decides step 1, so the run pauses and the user approves it. After
+// the resume both handlers must be registered again: the second one is the
+// only thing that stops step 2.
+node bothAskedAfterResume() {
+  handle {
+    const one = describe(act(1))
+    const two = describe(act(2))
+  } with (passer, rejectsStepTwo)
+  return [one, two, ...asked]
+}
+
+node assignmentFormAfterResume() {
+  const one = handle (act(1)) with (passer, rejectsStepTwo)
+  const two = handle (act(2)) with (passer, rejectsStepTwo)
+  return [describe(one), describe(two), ...asked]
+}

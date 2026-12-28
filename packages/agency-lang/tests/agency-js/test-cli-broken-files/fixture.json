@@ -1,0 +1,20 @@
+{
+  "js": {
+    "exitCode": 1,
+    "ran": ["c-good"],
+    "oldOutputKept": true,
+    "namesTheError": true,
+    "namesTheConfig": true
+  },
+  "coverage": {
+    "exitCode": 1,
+    "skipsBroken": true,
+    "reportsGood": true
+  },
+  "pack": {
+    "exitCode": 1,
+    "namesTheError": true,
+    "printsStack": false,
+    "generatedFilesLeft": []
+  }
+}

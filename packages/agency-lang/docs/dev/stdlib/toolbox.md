@@ -498,8 +498,7 @@ The designTool files and `writeTool.agency` write under `test-output/`
 directories (gitignored) and remove what they made. Each designTool file
 has its own, `designTool/test-output/<file>/`, so files running at the
 same time never see each other's tools or staging drafts. A `tool.test.json` left there is
-picked up by `agency test tests/agency/toolbox` and refused by the full
-profile (`args` is sandbox-only), so tests must clean up.
+picked up by `agency test tests/agency/toolbox`, so tests must clean up.
 
 ## Later pieces
 

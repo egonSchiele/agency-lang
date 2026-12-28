@@ -5,8 +5,8 @@
  * four places: parseCache.ts (parse memo), commands.ts (three module
  * globals + compileMany + ensureCompiledClosure), precompile.ts (config
  * grouping + cross-config assert), and the directory branch of compile().
- * A BuildSession now owns all of that state and logic; commands.ts keeps
- * thin delegates for its existing exports.
+ * A BuildSession now owns all of that state and logic; defaultSession.ts
+ * keeps the module-level entry points.
  *
  * Contract (spec "Boundary constraints"): buildCompiledClosure remains a
  * pure exported function — compileSource (lib/compiler/compile.ts) calls
@@ -52,6 +52,7 @@ import {
 } from "./manifestTracker.js";
 import { configKeyInFolder, writeFileAtomic } from "./buildManifest.js";
 import { trustedModulesRefusal } from "./trustedModules.js";
+import { compileErrorText, type CompiledToRun } from "./compiledToRun.js";
 import { moduleIdFor } from "@/config/moduleId.js";
 import { dependencyFingerprint } from "./depFingerprint.js";
 import { transformSync } from "esbuild";
@@ -146,6 +147,17 @@ function resolveFreshness(options?: CompileOptions & { outputFile?: string }): F
   return options?.freshness ?? "incremental";
 }
 
+/** The files `compileGroups` could not compile: absolute source path to its
+ *  errors. */
+export type CompileFailures = Record<string, string[]>;
+
+/** Files of one group with the import graph that covers them. */
+type GroupPart = {
+  group: CompileGroup;
+  files: string[];
+  closure: CompiledClosure;
+};
+
 export function createBuildSession(): BuildSession {
   return new BuildSession();
 }
@@ -163,27 +175,29 @@ export class BuildSession {
    * The one public compile entry point: callers declare WHAT to build
    * (entries + options); the session decides how. A single entry keeps the
    * legacy per-entry closure semantics (covers-check reuse, stdlib
-   * carve-out); multiple entries compile under ONE union closure, where
-   * closure errors THROW (`CompileClosureError`) so programmatic callers
-   * can attach context. Parse/typecheck failures inside per-file compiles
-   * keep their exit behavior. Returns the output path for a single
-   * non-directory entry, null otherwise.
+   * carve-out); multiple entries compile under ONE union closure.
+   *
+   * A program that does not compile is returned as `ok: false`, whatever
+   * was thrown: ordinary mistakes reach here as many error classes.
+   * `scriptPath` is the output path for a single non-directory entry, null
+   * otherwise. Commands that print and exit use `compile` in
+   * defaultSession.ts.
    */
-  compile(config: AgencyConfig, request: CompileRequest): string | null {
+  compile(config: AgencyConfig, request: CompileRequest): CompiledToRun<string | null> {
     const { entries, outputFile, ...options } = request;
     if (outputFile !== undefined && entries.length !== 1) {
       throw new Error("outputFile is only valid with a single file entry");
     }
     if (entries.length === 0) {
-      return null;
+      return { ok: true, scriptPath: null };
     }
-    this.tracker = createManifestTracker(
-      config,
-      entries[0],
-      resolveFreshness(request),
-      options.configDir,
-    );
     try {
+      this.tracker = createManifestTracker(
+        config,
+        entries[0],
+        resolveFreshness(request),
+        options.configDir,
+      );
       // Fully-clean fast path: every requested module fresh per the
       // manifest alone — no closure walk, no parsing. Directories expand
       // with the same walker the compile path uses.
@@ -198,81 +212,94 @@ export class BuildSession {
         // Match the compile path contract: directory entries return null
         // even when the directory holds exactly one file.
         if (allFiles.length === 1 && !hasDirectory) {
-          return this.tracker.outputFor(allFiles[0]);
+          return { ok: true, scriptPath: this.tracker.outputFor(allFiles[0]) };
         }
-        return null;
+        return { ok: true, scriptPath: null };
       }
       if (entries.length === 1) {
-        return this.compileEntry(config, entries[0], outputFile, options);
+        return {
+          ok: true,
+          scriptPath: this.compileEntry(config, entries[0], outputFile, options),
+        };
       }
-      this.compileManyImpl(config, entries, options);
-      return null;
+      this.compileMany(config, entries, options);
+      return { ok: true, scriptPath: null };
+    } catch (error) {
+      // The import graph describes the files as they were when this compile
+      // failed. The next compile may follow an edit.
+      this.setClosure(null);
+      return { ok: false, errors: [compileErrorText(error)] };
     } finally {
       // Modules emitted before a later failure are legitimately fresh, so
-      // flushing in finally is correct. Caveat: most compile failures are
-      // process.exit(1), which bypasses finally — the flush is simply
-      // lost, which only over-rebuilds next time. Safe.
+      // flushing in finally is correct.
       this.tracker.flush();
       this.tracker = NOOP_TRACKER;
     }
   }
 
-  /** Compile config-heterogeneous groups (one union closure each), after
-   *  asserting no module is reachable from groups whose configs differ —
-   *  compiled output is config-dependent and a sibling `.js` is a single
-   *  slot per module, so a shared module would be last-writer-wins.
-   *  Throws `CompileClosureError` naming the module and group labels. */
+  /** Compile config-heterogeneous groups and return the files that failed.
+   *  A file that fails leaves the others alone.
+   *
+   *  A module reachable from groups whose configs differ fails the files that
+   *  import it: compiled output is config-dependent and a sibling `.js` is a
+   *  single slot per module, so a shared module would be last-writer-wins. */
   compileGroups(
     groups: CompileGroup[],
     options?: { quiet?: boolean; allowTestImports?: boolean; freshness?: Freshness },
-  ): void {
-    const withClosures = groups.map((group) => ({
-      group,
-      configKey: configKeyInFolder(group.config, group.configDir),
-      closure: buildCompiledClosure(group.files, group.config),
-    }));
+  ): CompileFailures {
+    // Null-prototype: keyed by absolute source paths.
+    const failures: CompileFailures = Object.create(null);
+    const parts = groups.flatMap((group) => splitIntoParts(group, group.files, failures));
 
     const conflicts = findCrossConfigConflicts(
-      withClosures.map(({ group, configKey, closure }) => ({
+      parts.map(({ group, closure }) => ({
         label: group.label,
-        configKey,
+        configKey: configKeyInFolder(group.config, group.configDir),
         modules: Object.keys(closure.programs),
       })),
     );
-    if (conflicts.length > 0) {
-      const lines = conflicts.map(
-        (c) => `  ${c.module}\n    reachable from: ${c.labels.join(", ")}`,
-      );
-      throw new CompileClosureError(
-        "Test sources with differing configs share modules. A module's " +
-          "compiled .js is a single slot, so this would be last-writer-wins. " +
-          "Move the shared module or align the configs:\n" +
-          lines.join("\n"),
-      );
-    }
 
-    for (const { group, closure } of withClosures) {
+    for (const { group, files, closure } of parts) {
+      const compatible = files.filter((file) => {
+        if (conflicts.length === 0) return true;
+        const reached = [file, ...transitiveImports(closure, file)];
+        const found = conflicts.filter((conflict) => reached.includes(conflict.module));
+        if (found.length === 0) return true;
+        failures[file] = [configConflictText(found)];
+        return false;
+      });
+      if (compatible.length === 0) continue;
       // Each group gets its own tracker (per-group config identity); the
       // test runner passes allowTestImports, which resolves to "always"
       // and the NOOP tracker — no manifest IO, structurally.
       this.tracker = createManifestTracker(
         group.config,
-        group.files[0],
+        compatible[0],
         resolveFreshness(options),
         group.configDir,
       );
+      this.setClosure(closure);
       try {
-        this.compileManyImpl(group.config, group.files, {
-          closure,
-          quiet: options?.quiet,
-          allowTestImports: options?.allowTestImports,
-          configDir: group.configDir,
-        });
+        for (const file of compatible) {
+          try {
+            this.compileEntry(group.config, file, undefined, {
+              quiet: options?.quiet,
+              allowTestImports: options?.allowTestImports,
+              configDir: group.configDir,
+            });
+          } catch (error) {
+            failures[file] = [compileErrorText(error)];
+          }
+        }
       } finally {
         this.tracker.flush();
         this.tracker = NOOP_TRACKER;
       }
     }
+    if (Object.keys(failures).length > 0) {
+      this.setClosure(null);
+    }
+    return failures;
   }
 
   /** Drop all cached state (watch-mode rebuild boundary). */
@@ -290,52 +317,13 @@ export class BuildSession {
     this.compiledFiles.clear();
   }
 
-  /** BFS over the closure import graph. Stdlib entries have no closure —
-   *  their deps come from dependencyFingerprint on the record path
-   *  instead (std::-resolved, per-file). */
-  private transitiveDeps(absModule: string): string[] {
-    const programs = this.currentClosure?.programs;
-    if (!programs || !programs[absModule]) {
-      return [];
-    }
-    const seen = [absModule];
-    for (let i = 0; i < seen.length; i++) {
-      const program = programs[seen[i]];
-      if (!program) {
-        continue;
-      }
-      for (const target of agencyImportTargets(program, seen[i])) {
-        if (!seen.includes(target)) {
-          seen.push(target);
-        }
-      }
-    }
-    return seen.slice(1);
-  }
-
-  /**
-   * Internal variant of compileMany keeping the prebuilt-closure handoff
-   * (`options.closure`) used by compileGroups; the public method omits it —
-   * the closure MUST cover every file, a cache-coherence contract no
-   * external caller should have to carry.
-   */
-  private compileManyImpl(
-    config: AgencyConfig,
-    files: string[],
-    options?: CompileOptions & {
-      /** Prebuilt union closure (compileGroups handoff). MUST cover every
-       *  file, or the covers-check clears the session cache mid-loop. */
-      closure?: CompiledClosure;
-    },
-  ): void {
+  /** Compile many entries under one union closure, so an import they share
+   *  compiles once. */
+  private compileMany(config: AgencyConfig, files: string[], options: CompileOptions): void {
     const absFiles = files.map((f) => path.resolve(f));
-    if (absFiles.length === 0) {
-      return;
-    }
-    const { closure, ...compileOptions } = options ?? {};
-    this.setClosure(closure ?? buildCompiledClosure(absFiles, config));
+    this.setClosure(buildCompiledClosure(absFiles, config));
     for (const file of absFiles) {
-      this.compileEntry(config, file, undefined, compileOptions);
+      this.compileEntry(config, file, undefined, options);
     }
   }
 
@@ -371,18 +359,10 @@ export class BuildSession {
     if (!isOutermostCall || isStdlibEntry || closureCoversEntry) return;
 
     this.setClosure(null);
-    try {
-      const ccStartTime = performance.now();
-      this.setClosure(buildCompiledClosure(absoluteInputFile, config));
-      const ccEndTime = performance.now();
-      logTime({ label: "Built compile closure", start: ccStartTime, end: ccEndTime, verbose });
-    } catch (e) {
-      if (e instanceof CompileClosureError) {
-        console.error(e.message);
-        process.exit(1);
-      }
-      throw e;
-    }
+    const ccStartTime = performance.now();
+    this.setClosure(buildCompiledClosure(absoluteInputFile, config));
+    const ccEndTime = performance.now();
+    logTime({ label: "Built compile closure", start: ccStartTime, end: ccEndTime, verbose });
   }
 
   // A directory is many entry points — every .agency file under it. To
@@ -404,23 +384,15 @@ export class BuildSession {
     const absDir = path.resolve(inputFile);
     const isStdlibDir = absDir === getStdlibDir() || absDir.startsWith(getStdlibDir() + path.sep);
     if (!options?.symbolTable && !isStdlibDir && files.length > 0) {
-      try {
-        // The fresh union closure supersedes anything cached for a prior
-        // entry (setClosure drops the per-file set so codegen reruns under
-        // the new closure).
-        this.setClosure(
-          buildCompiledClosure(
-            files.map((f) => path.resolve(f)),
-            config,
-          ),
-        );
-      } catch (e) {
-        if (e instanceof CompileClosureError) {
-          console.error(e.message);
-          process.exit(1);
-        }
-        throw e;
-      }
+      // The fresh union closure supersedes anything cached for a prior
+      // entry (setClosure drops the per-file set so codegen reruns under
+      // the new closure).
+      this.setClosure(
+        buildCompiledClosure(
+          files.map((f) => path.resolve(f)),
+          config,
+        ),
+      );
     }
     const runSymbolTable =
       isStdlibDir && !options?.symbolTable ? this.stdlibRunTable(files, config) : null;
@@ -450,13 +422,11 @@ export class BuildSession {
     options?: CompileEntryOptions,
   ): string | null {
     if (!fs.existsSync(inputFile)) {
-      console.error(`Error: Input file '${inputFile}' not found`);
-      process.exit(1);
+      throw new CompileClosureError(`Error: Input file '${inputFile}' not found`);
     }
     const refusal = trustedModulesRefusal(config, options?.configDir);
     if (refusal !== null) {
-      console.error(refusal);
-      process.exit(1);
+      throw new CompileClosureError(refusal);
     }
     const stats = fs.statSync(inputFile);
     const verbose = config.verbose ?? false;
@@ -464,7 +434,6 @@ export class BuildSession {
       return this.compileDirectory(config, inputFile, options);
     }
 
-    const compileStartTime = performance.now();
     const absoluteInputFile = path.resolve(inputFile);
 
     const outputFile = _outputFile || outputPathFor(config, inputFile, options?.ts ? ".ts" : ".js");
@@ -491,11 +460,31 @@ export class BuildSession {
     // when the closure changes, so an earlier add would be wiped moments
     // later (this ordering predates the manifest and must be preserved).
     this.compiledFiles.add(absoluteInputFile);
+    try {
+      this.compileFile(config, inputFile, outputFile, options);
+    } catch (error) {
+      // Another file in this session may import this one. It must fail too,
+      // not find this file marked as compiled.
+      this.compiledFiles.delete(absoluteInputFile);
+      throw new CompileClosureError(compileErrorText(error, absoluteInputFile));
+    }
+    return outputFile;
+  }
 
-    const contents = readFile(inputFile);
+  /** Compile one file whose import graph is ready, and the files it imports. */
+  private compileFile(
+    config: AgencyConfig,
+    inputFile: string,
+    outputFile: string,
+    options?: CompileEntryOptions,
+  ): void {
+    const compileStartTime = performance.now();
+    const verbose = config.verbose ?? false;
+    const absoluteInputFile = path.resolve(inputFile);
+    const contents = fs.readFileSync(inputFile, "utf-8");
     const applyTemplate = !isNonTemplatedStdlib(absoluteInputFile);
-    const parsedProgram = expandSplicesOrExit(
-      parseFileOrExit(absoluteInputFile, config, applyTemplate, contents),
+    const parsedProgram = expandSplicesOrThrow(
+      parseFileOrThrow(absoluteInputFile, config, applyTemplate, contents),
       absoluteInputFile,
       config,
     );
@@ -520,8 +509,8 @@ export class BuildSession {
     // appear in functionDefinitions and get their bodies typechecked.
     const liftedProgram = addOfferedCallNode(liftCallbackBlocks(resolvedProgram));
     const info = buildCompilationUnit(liftedProgram, symbolTable, absoluteInputFile, contents);
-    checkDecoratorsOrExit(liftedProgram, info, absoluteInputFile);
-    checkTreeRefusalsOrExit(liftedProgram, info, absoluteInputFile);
+    checkDecoratorsOrThrow(liftedProgram, info, absoluteInputFile);
+    checkTreeRefusalsOrThrow(liftedProgram, info, absoluteInputFile);
     const compilationUnitEndTime = performance.now();
     logTime({
       label: `Built compilation unit for ${absoluteInputFile}`,
@@ -556,12 +545,7 @@ export class BuildSession {
       }
     });
 
-    try {
-      strategy.prepareDependencies(nonAgencyImports, absoluteInputFile);
-    } catch (error) {
-      console.error(error instanceof Error ? error.message : String(error));
-      process.exit(1);
-    }
+    strategy.prepareDependencies(nonAgencyImports, absoluteInputFile);
 
     const moduleId = moduleIdFor(absoluteInputFile);
     const absoluteOutputFile = path.resolve(outputFile);
@@ -611,7 +595,7 @@ export class BuildSession {
           dependencyFingerprint(absoluteInputFile, config, { resolveStdlib: true }),
         );
       } else if (this.currentClosure?.programs[absoluteInputFile] !== undefined) {
-        const transitiveDeps = this.transitiveDeps(absoluteInputFile);
+        const transitiveDeps = transitiveImports(this.currentClosure, absoluteInputFile);
         this.tracker.record(absoluteInputFile, path.resolve(outputFile), {
           deps: transitiveDeps,
           hasPkgImports: subtreeHasPkgImport(
@@ -628,17 +612,64 @@ export class BuildSession {
     if (!options?.quiet) {
       console.log(`${inputFile} → ${outputFile} (in ${timeTaken})`);
     }
-    return outputFile;
   }
 }
 
-export function readFile(inputFile: string): string {
-  if (!fs.existsSync(inputFile)) {
-    console.error(`Error: Input file '${inputFile}' not found`);
-    process.exit(1);
+/** Every module `absModule` imports, directly or through another module. */
+function transitiveImports(closure: CompiledClosure, absModule: string): string[] {
+  const seen = [absModule];
+  for (let i = 0; i < seen.length; i++) {
+    const program = closure.programs[seen[i]];
+    if (!program) {
+      continue;
+    }
+    for (const target of agencyImportTargets(program, seen[i])) {
+      if (!seen.includes(target)) {
+        seen.push(target);
+      }
+    }
   }
+  return seen.slice(1);
+}
 
-  return fs.readFileSync(inputFile, "utf-8");
+/**
+ * Build one import graph for all of a group's files. When that fails, split
+ * the files into two halves and try each, so one broken file among a thousand
+ * takes about twenty more builds of ever smaller graphs. A single file that
+ * fails goes into `failures`. Each half that builds is compiled with its own
+ * graph.
+ */
+function splitIntoParts(
+  group: CompileGroup,
+  files: string[],
+  failures: CompileFailures,
+): GroupPart[] {
+  if (files.length === 0) {
+    return [];
+  }
+  try {
+    return [{ group, files, closure: buildCompiledClosure(files, group.config) }];
+  } catch (error) {
+    if (files.length === 1) {
+      failures[files[0]] = [compileErrorText(error)];
+      return [];
+    }
+    const middle = Math.ceil(files.length / 2);
+    return [
+      ...splitIntoParts(group, files.slice(0, middle), failures),
+      ...splitIntoParts(group, files.slice(middle), failures),
+    ];
+  }
+}
+
+function configConflictText(conflicts: { module: string; labels: string[] }[]): string {
+  const lines = conflicts.map((c) => `  ${c.module}\n    reachable from: ${c.labels.join(", ")}`);
+  return (
+    "Test sources with differing configs share modules. A module's " +
+    "compiled .js is a single slot, so this would be last-writer-wins. " +
+    "Move the shared module or align the configs:\n" +
+    lines.join("\n")
+  );
 }
 
 export function findCrossConfigConflicts(
@@ -660,15 +691,16 @@ export function findCrossConfigConflicts(
       .map((t) => t.configKey)
       .filter((key, i, all) => all.indexOf(key) === i);
     if (distinctKeys.length > 1) {
-      conflicts.push({ module, labels: touches.map((t) => t.label) });
+      const labels = touches.map((t) => t.label);
+      conflicts.push({ module, labels: labels.filter((l, i) => labels.indexOf(l) === i) });
     }
   }
   return conflicts;
 }
 
-// Cached-parse counterpart of `parse()`: same exit-on-failure contract the
-// CLI pipeline expects, but reads through the process-wide parse cache.
-function parseFileOrExit(
+// Cached-parse counterpart of `parse()` in lib/cli/commands.ts: it throws
+// instead of exiting, and reads through the process-wide parse cache.
+function parseFileOrThrow(
   absPath: string,
   config: AgencyConfig,
   applyTemplate: boolean,
@@ -676,53 +708,50 @@ function parseFileOrExit(
 ): AgencyProgram {
   const parseResult = parseAgencyFileCached(absPath, config, applyTemplate);
   if (!parseResult.success) {
-    if (parseResult.message) {
-      console.error(`Failed to parse Agency program: ${parseResult.message}`);
-    } else {
-      console.error("Failed to parse Agency program.", contents.slice(0, 400));
-    }
-    process.exit(1);
+    throw new CompileClosureError(
+      parseResult.message
+        ? `Failed to parse Agency program: ${parseResult.message}`
+        : `Failed to parse Agency program. ${contents.slice(0, 400)}`,
+    );
   }
   return parseResult.result;
 }
 
-/** Expand compile-time splices, or stop the build. A splice that cannot
- *  expand leaves a program that cannot compile, so it exits the way a
- *  parse failure does. */
-function expandSplicesOrExit(
+/** Expand compile-time splices. A splice that cannot expand leaves a program
+ *  that cannot compile, so it throws the way a parse failure does. */
+function expandSplicesOrThrow(
   program: AgencyProgram,
   absPath: string,
   config: AgencyConfig,
 ): AgencyProgram {
   const expanded = expandSplices(program, absPath, config);
   if (!expanded.ok) {
-    console.error(formatSpliceDiagnostic(expanded.diagnostic, absPath));
-    process.exit(1);
+    throw new CompileClosureError(formatSpliceDiagnostic(expanded.diagnostic, absPath));
   }
   return expanded.value;
 }
 
-/** Stop the build when a decorator cannot lower: an unknown name, a tag on
+/** Fail the compile when a decorator cannot lower: an unknown name, a tag on
  *  something other than a def, a decorator that takes no block, and the
  *  rest `decoratorProblems` lists. prepareProgram runs the same check for
  *  its callers; this build does not go through prepareProgram, so it runs
  *  the check itself. It does not wait for the type checker, which is off by
  *  default: without this, a typo in a decorator name compiles and fails at
  *  runtime. */
-function checkDecoratorsOrExit(
+function checkDecoratorsOrThrow(
   program: AgencyProgram,
   info: CompilationUnit,
   absPath: string,
 ): void {
   const problems = decoratorProblems(program, info);
   if (problems.length === 0) return;
-  for (const problem of problems) {
+  const lines = problems.map((problem) => {
     const where = problem.loc
       ? `${absPath}:${problem.loc.line + 1}:${problem.loc.col + 1}`
       : absPath;
-    console.error(`${where} - error: ${problem.message}`);
-  }
-  process.exit(1);
+    return `${where} - error: ${problem.message}`;
+  });
+  throw new CompileClosureError(lines.join("\n"));
 }
 
 /** AG1021 to AG1025 run whether or not the type checker is on. Each marks a
@@ -737,7 +766,7 @@ function checkDecoratorsOrExit(
  *  interpolate. AG4014 refuses `eval` and `Function`, which no
  *  program may name whatever its settings. AG4002 refuses a binding that
  *  would take the place of a function the compiler's own code calls. */
-function checkTreeRefusalsOrExit(
+function checkTreeRefusalsOrThrow(
   program: AgencyProgram,
   info: CompilationUnit,
   absPath: string,
@@ -752,8 +781,7 @@ function checkTreeRefusalsOrExit(
     ...compilerHelperRefusals(program.nodes, absPath),
   ].map((error) => ({ ...error, file: absPath }));
   if (errors.length === 0) return;
-  console.error(formatErrors(errors));
-  process.exit(1);
+  throw new CompileClosureError(formatErrors(errors));
 }
 
 function runTypecheck(
@@ -791,14 +819,11 @@ function runTypecheck(
     (e) => e.severity === "error" && (tc?.strict === true || alwaysFatal(e)),
   );
   if (fatal) {
-    console.error(formatErrors(errors));
-    if (hint) console.error(hint);
-    process.exit(1);
-  } else {
-    console.warn(formatErrors(errors));
-    // warn-mode output is warnings-first; a hint only fires on error severity
-    if (hint) console.warn(hint);
+    throw new CompileClosureError([formatErrors(errors), ...(hint ? [hint] : [])].join("\n"));
   }
+  console.warn(formatErrors(errors));
+  // warn-mode output is warnings-first; a hint only fires on error severity
+  if (hint) console.warn(hint);
 }
 
 function timed<T>(label: string, verbose: boolean, fn: () => T): T {
@@ -819,8 +844,9 @@ function logTime({
   end: number;
   verbose: boolean;
 }): void {
+  // stderr: under `agency test --json`, stdout holds one JSON document.
   if (verbose) {
-    console.log(`${label} in ${(end - start).toFixed(2)}ms`);
+    console.error(`${label} in ${(end - start).toFixed(2)}ms`);
   }
 }
 

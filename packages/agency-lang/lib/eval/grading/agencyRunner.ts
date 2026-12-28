@@ -14,8 +14,7 @@ export type NodeRunner = (args: {
   config: AgencyConfig;
   agencyFile: string;
   nodeName: string;
-  hasArgs: boolean;
-  argsString: string;
+  args: JSON[];
   scratchDir: string;
   quietCompile: boolean;
   preferCompiled?: boolean;
@@ -82,15 +81,13 @@ export class AgencyRunner {
       if (model !== undefined) {
         config.client = { ...config.client, defaultModel: model };
       }
-      const argsString = args.map((v) => globalThis.JSON.stringify(v)).join(", ");
       // Judges/proposers are bundled agents with a precompiled .js in dist;
       // reuse it instead of recompiling on every grade/proposal call.
       const result = await this.runNode({
         config,
         agencyFile,
         nodeName,
-        hasArgs: args.length > 0,
-        argsString,
+        args,
         scratchDir,
         quietCompile: true,
         preferCompiled: true,

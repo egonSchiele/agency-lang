@@ -1,0 +1,71 @@
+{
+  "tests": [
+    {
+      "nodeName": "innerApprovesOuterRejects",
+      "description": "Both handlers are asked, and the reject wins over the earlier approval",
+      "input": "",
+      "expectedOutput": "[\"refused: not allowed\",\"approver\",\"rejecter\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "innerRejects",
+      "description": "A reject ends the chain, so the second handler is not asked",
+      "input": "",
+      "expectedOutput": "[\"refused: not allowed\",\"rejecter\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "lastApprovalGivesTheValue",
+      "description": "Both approve with a value, and the last one in the list gives the value",
+      "input": "",
+      "expectedOutput": "[\"from secondApprover\",\"approver\",\"secondApprover\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "bothAskedAfterResume",
+      "description": "After the user approves step 1 and the run resumes, both handlers are asked about step 2 and the second one rejects it",
+      "input": "",
+      "expectedOutput": "[\"acted 1\",\"refused: no step two\",\"passer 1\",\"rejectsStepTwo 1\",\"passer 2\",\"rejectsStepTwo 2\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "act?"
+        }
+      ]
+    },
+    {
+      "nodeName": "assignmentFormAfterResume",
+      "description": "The assignment form registers both handlers again after a resume",
+      "input": "",
+      "expectedOutput": "[\"acted 1\",\"refused: no step two\",\"passer 1\",\"rejectsStepTwo 1\",\"passer 2\",\"rejectsStepTwo 2\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "act?"
+        }
+      ]
+    }
+  ]
+}

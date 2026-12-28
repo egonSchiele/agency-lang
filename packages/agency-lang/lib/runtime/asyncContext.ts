@@ -140,11 +140,31 @@ export type RunState = {
   /** True once TypeScript code has raised an interrupt on this run. A run
    *  takes one such raise. See lib/runtime/agencyInterrupt.ts. */
   raisedFromTypeScript: boolean;
+  /** True for the run a file's top-level code gets while the file is still
+   *  loading. Such a run can start nothing. See `runWhileModuleLoads`. */
+  moduleLoading: boolean;
 };
 
 /** The state of a run that is waiting for nothing. */
 export function freshState(): RunState {
-  return { waiting: 0, waitingFor: "", raisedFromTypeScript: false };
+  return { waiting: 0, waitingFor: "", raisedFromTypeScript: false, moduleLoading: false };
+}
+
+/** Thrown when top-level code tries to start work while its file is still
+ *  loading. `runWhileModuleLoads` catches it, so no program sees it. */
+class ModuleLoadingError extends Error {
+  constructor(what: string) {
+    super(`Cannot ${what} while a file is still loading. Its top-level code runs with each run.`);
+    this.name = "ModuleLoadingError";
+  }
+}
+
+/** Refuse to start work for a file that is still loading. `what` says what
+ *  was attempted. */
+export function refuseWhileModuleLoads(run: Run, what: string): void {
+  if (run.state.moduleLoading) {
+    throw new ModuleLoadingError(what);
+  }
 }
 
 /**
@@ -191,6 +211,7 @@ export function assertUsable(run: Run, what: string): Run {
         "In generated code that is `__run`.",
     );
   }
+  refuseWhileModuleLoads(run, what);
   if (run.state.waiting > 0) {
     throw new RunInUseError(what, run);
   }
@@ -219,6 +240,7 @@ export function withChildRun<T>(
   what: string,
   fn: (run: Run) => T,
 ): T {
+  refuseWhileModuleLoads(parent, `start ${what}`);
   const child = detachedRun(parent, overrides);
   const state = parent.state;
   const previous = state.waitingFor;
@@ -489,22 +511,60 @@ export async function runInBootstrapFrame<T>(
   ctx: RuntimeContext<any>,
   fn: (run: Run) => T | Promise<T>,
 ): Promise<T> {
-  return withRun(
-    {
-      ctx,
-      stack: ctx.stateStack,
-      threads: new BootstrapThreadStore(),
-      // Seed the canonical store. Bootstrap frames are never inside a
-      // fork branch (init / top-level callback registration / lifecycle
-      // hooks all run outside any branch), so pointer-
-      // sharing is exactly right: writes done by `__initializeGlobals`
-      // land on the RuntimeContext's store and persist across the run.
-      globals: ctx.globals,
-      log: logOf(ctx, ctx.globals),
-      state: freshState(),
-      // run-read-ok: a root run. With no run current it starts a new lineage.
-      ...lineageOf(currentRunOrNone()),
-    },
-    fn,
-  );
+  return withRun(bootstrapRun(ctx, freshState()), fn);
+}
+
+/**
+ * Set the constants a file's docstrings show, while the file is loading.
+ *
+ * A tool description is built when its file loads, before any run exists.
+ * So a file with a docstring such as `"""Version ${toolVersion}."""` runs
+ * its top-level code once at that moment. No policy is installed then, so
+ * a top-level `write(...) with approve` would write its file even under
+ * `agency run --reject std::write`.
+ *
+ * The run given to `fn` therefore refuses to start anything: a call, an
+ * interrupt, or the init of an imported file. The first attempt ends `fn`.
+ * Nothing is lost, because the compiler awaits each of those, and the
+ * descriptions are built before the first `await` finishes. Each real run
+ * then runs all of the top-level code under its own policy.
+ *
+ * Rejecting the interrupts instead would leave a wrong value behind: a
+ * `static const` is set once per process, so an imported one that needs
+ * approval would hold the rejection for every later run.
+ *
+ * Compiled files import this under the name `runInBootstrapFrame`
+ * (portable.ts), and it is the only use they make of that name.
+ */
+export async function runWhileModuleLoads(
+  ctx: RuntimeContext<any>,
+  fn: (run: Run) => void | Promise<void>,
+): Promise<void> {
+  try {
+    await withRun(bootstrapRun(ctx, { ...freshState(), moduleLoading: true }), fn);
+  } catch (error) {
+    // The expected end of this pass. Any other error is the program's own.
+    if (!(error instanceof ModuleLoadingError)) {
+      throw error;
+    }
+  }
+}
+
+/** The run for code outside any node. See `runInBootstrapFrame`. */
+function bootstrapRun(ctx: RuntimeContext<any>, state: RunState): Run {
+  return {
+    ctx,
+    stack: ctx.stateStack,
+    threads: new BootstrapThreadStore(),
+    // Seed the canonical store. Bootstrap frames are never inside a
+    // fork branch (init / top-level callback registration / lifecycle
+    // hooks all run outside any branch), so pointer-
+    // sharing is exactly right: writes done by `__initializeGlobals`
+    // land on the RuntimeContext's store and persist across the run.
+    globals: ctx.globals,
+    log: logOf(ctx, ctx.globals),
+    state,
+    // run-read-ok: a root run. With no run current it starts a new lineage.
+    ...lineageOf(currentRunOrNone()),
+  };
 }

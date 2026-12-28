@@ -103,6 +103,34 @@ surfaces, not a generic backtracked one):
 The messages live in `lib/parsers/messages.ts` and are extraction-tested by
 `lib/parsers/errorExamples.test.ts`.
 
+## Lists of handler functions: `with (first, second)`
+
+```
+handle {
+  foo()
+} with (first, second)
+```
+
+The parser turns this into nested `handle` blocks with `first` innermost, so no later stage knows about lists (issue #960). Two functions in `lib/types/handleBlock.ts` hold the rule. `nestedHandleBlocks` builds the blocks, and `writtenHandleBlock` undoes it for the formatter.
+
+**A list stays a list when formatted.** The `on` clause is rewritten on purpose, and a list is not. Each inner block carries `fromHandlerList: true`, which only the formatter reads. The formatter folds two blocks when the inner one is marked and is the only statement in the outer one, and both handlers are names. In any other case it prints nested blocks, which mean the same thing. A pass that loses the marker or edits the tree therefore cannot make the formatter drop code.
+
+**Positions.** `withLoc` sets the position only on the object its parser returns. `nestedHandleBlocks` runs after `withLoc` and gives every block the position of the whole statement. Without that, the inner blocks would be missing from the source map, and `agency interrupts` would print line 0 for them.
+
+**What counts as a list.** After `with (`, the inline handler is tried first. Then comes a check for several parameters followed by `{`, and then the list. Nothing else can start with `(`, so a failure there is reported with `HANDLER_LIST_MESSAGE`. Three rules are easy to break:
+
+- `with (first)` is an error about the missing body. If it were a list of one, forgetting the body of `with (intr) { ... }` would register a handler named `intr`.
+- A comment inside the list is refused, because the tree has nowhere to keep it.
+- In `let r = handle (expr) with ...`, a list must start on the line of the `)`. `handle` and `with` are not reserved names, so `let r = handle(1)` followed by `with(r, r)` on the next line is an assignment and a call.
+
+**Order.** The order of handlers never changes the verdict. The guide says what it does change. Its rule that the last approval's value wins has three exceptions, all in `lib/runtime/effectMerge.ts`:
+
+- `std::guard` adds the budgets and joins the messages, from the first handler outwards.
+- `std::workflow::review` keeps the earlier value when a later approval has none.
+- When one approval comes from a child process and the other from its parent, the earlier value is also kept if the later approval has none.
+
+All of this assumes that no handler fails. If one fails before another rejects, the raise fails with that error, and the guarded action does not run.
+
 ## Tests
 
 - `lib/parsers/onClauseHandler.test.ts` — the pure builders (lifting, completion,
@@ -112,6 +140,10 @@ The messages live in `lib/parsers/messages.ts` and are extraction-tested by
   errors.
 - `lib/backends/onClauseHandlerFormat.test.ts` — `agency fmt` normalizes the
   alias to the canonical handler.
+- `lib/backends/handlerListFormat.test.ts` — a list survives `agency fmt`, and an
+  edited tree prints as nested blocks.
+- `tests/agency/handlers/handle-list.agency` — lists at run time, including after
+  a resume.
 - `tests/agency/on-clause-handler.agency` — the safety gate: the alias reaches
   the same verdicts as the canonical form, so no clause shape is fail-open.
 

@@ -1,3 +1,84 @@
+## Dec 28 2026 — v0.62.0
+
+This release fixes many cases where a paused run resumed with the wrong state or skipped a question. It also closes more ways for code you haven't read to run something.
+
+### Breaking
+
+- If you update to this version, **Runs paused by an older version can't be resumed, and saved `agency agent` sessions can't be continued.**
+- **Compile your programs and packages again for this release.**
+- **A docstring can only interpolate a constant from the same file**, set to a string, number, or boolean. Anything else is the new error AG6047.
+- **You can't assign to a `for` loop's variable, or declare it again, inside the loop** (AG4016 and AG4015). Use a new name for the changed value.
+- **Commands that check code no longer run splice generators.** `agency tc` and `agency mcp` report AG8016 for a file with a `$( ... )`, and `typecheck()`, `typecheckFile()`, `getEffects()`, and `describe()` return a failure. To check such a file, compile it with `"typechecker": { "strict": true }`. Your editor still runs generators.
+- **A TypeScript helper that makes two calls in one step can no longer pause in the second.** The question is rejected with a message that says what to change. Give each call its own `s.step(...)` in `agency.withResumableScope`. See the [guide](https://agency-lang.com/guide/ts-helpers.html).
+- **A second interrupt raised from TypeScript in one step now always throws**, even through `run.call`, and even when a handler would approve it.
+- **A TypeScript helper that retries forever in a `catch` must rethrow `RunControlSignal`.** Otherwise the loop never ends after a host pauses the run.
+- **A rejected MCP tool call now returns a failure with the reason.** Code that compared the old sentence must check for a failure instead.
+- **`run()` and `test()` in `std::agency` refuse an argument the node does not take.** Before, it was ignored.
+- **`input` in a `.test.json` file must be JSON values.** A JavaScript expression there is refused.
+- **Under `--agency-only`, and in programs compiled with `std::agency`, a local import must start with `./` or `../`.** File names can't contain `?`, `#`, `%`, backslashes, or control characters.
+- **A policy rule with one backslash too many may stop matching.** `rm \\-rf*` used to match `rm -rf x`, so a reject rule written that way now lets the command through. Write it as `rm -rf*`.
+- **`interrupt.checkpoint.stack` now holds stored values**, such as a tagged record in place of a live `Set`. The debugger, `agency resume` overrides, and HTTP edits can only set JSON values.
+- **A validator can no longer pause inside a cast.** If it raises an interrupt that no handler answers, the check fails.
+
+### Interrupts and resuming
+
+Several bugs fixed:
+- When one step makes several calls, a resumed call no longer gets another call's saved state or approval.
+- A resumed function keeps the arguments it paused with. Before, a command approved for one folder could run in another.
+- A `while` loop no longer rechecks its condition again on a resume. `if` statements cache their conditions so they don't recheck on resume, but `while` and `for` did not. They do now.
+- A resumed `fork` or `race` runs the branches it started, even if the list has changed. Before, a branch you had approved might never run.
+- When a time guard trips and the run pauses, a rejection now gives the guard block its failure or its saved draft, instead of throwing out of the node. Handlers around the guard are no longer skipped on the resume.
+- A pause requested by a host now waits for a statement the run can resume from. Before, it could ask an approved question again or lose the value of a `finalize` block.
+- `updateData` returns a failure if the key changed while the update waited for an answer.
+- `xs[0:2] = ask()` no longer loses the interrupt when `ask` pauses.
+
+### Security
+
+- **A record that looks like a stored function stays a record.** Before, a model, a tool, or a sandboxed program could return one, and it became the real function after a fork or a resume.
+- **Top-level code no longer runs before your policy applies.** In a file with an interpolated docstring, a top-level `write(...) with approve` used to take effect even under `--reject std::write`.
+- **A `.test.json` file can no longer run code**, through its `input`, its `nodeName`, or the name of the tested file.
+- `agency test run --agency-only` no longer loads JavaScript named by an `agency.json` beside the program. `--coverage` is refused under the flag unless you add `--collect-only`.
+- `--agency-only` refuses to write its output through a symlink.
+- `--max-time` now stops a run that never waits on anything, and handlers can't keep it going.
+
+### Git tools and Safe Bash
+
+- **A repository's own git config can no longer choose a program for git to run**, such as a signing program, a credential helper, or a hook. The tools use the value from your own git config, or git's default.
+- If a repository's config sets a file filter that yours doesn't have, as git-crypt does, the tools that read or write files refuse. To allow it, copy the filter to your `~/.gitconfig`.
+- `gitSwitch` with `create: true` no longer fails with "invalid reference".
+
+### Language
+
+- You can list several handlers for one block: `handle { ... } with (logHandler, approveReads)`. The first one is the innermost, and every handler is asked until one rejects.
+- `task.done = true` on a `for` loop's variable now changes the item in the list. Before, it crashed or changed an outer variable of the same name.
+- `obj.v: number! = 5` now checks and sets the field. Before, it replaced the whole object.
+- `try llm(...)` where you expect something other than text has its own error, AG2026, which says what to write instead.
+- `agency fmt` indents a wrapped `|>` chain one level past its match arm.
+
+### Testing
+
+- A test case can set `expectedError` to check that a run fails with the right error.
+- A test case can pass its arguments by name: `"args": { "name": "Ada" }`.
+- One file that doesn't compile no longer stops the other tests. It is reported as `compile-failed`, and `agency test run --json` always prints one JSON document.
+
+### Evals
+
+- `agency eval run --no-agent-statelog` runs and grades an agent that is not an Agency program, such as Claude Code or Codex. Its cost and LLM calls are unknown, so graders that need them are refused.
+- A grader function can read `ended` and `error` to see how the run ended.
+- When a command agent exits or hits its time limit, the processes it left in its process group are stopped. A finished command is no longer recorded as a timeout because of one of them.
+
+### Agents and policies
+
+- When a connected agent's call pauses, you are now offered "always approve when" with the fields that agent declared.
+- An "always approve" rule for a folder with `..` in its name, such as `v1..v2`, now covers that folder. Before, it approved `/` instead, so save any such rule again.
+- After five rejections in a row, an MCP tool is removed for the rest of the `llm()` call, as an Agency function already was.
+- `call.inToolCall` is now true for a decorator in a subprocess that a tool call started.
+
+### Other
+
+- A served node that paused now sets `interrupted: true` on its route result, so a host can tell a pause from a returned value.
+- `agency local list` tags image models with `edits` or `redraws`, to show how each one uses a picture you give it.
+
 ## Dec 25 2026 — v0.61.2
 
 ### Safe Bash

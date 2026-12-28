@@ -827,7 +827,10 @@ export class StateStack {
     // probe runs at every step boundary).
     return (
       this.guards.findLast(
-        (g) => !this.suspendedGuardIds.includes(g.guardId) && g.raisableTripAtStep(),
+        (g) =>
+          !this.suspendedGuardIds.includes(g.guardId) &&
+          !this.tripWaitsForPausedFrame(g) &&
+          g.raisableTripAtStep(),
       ) ?? null
     );
   }
@@ -906,6 +909,7 @@ export class StateStack {
   detectTrippedGuard(): GuardExceededError | null {
     for (let i = this.guards.length - 1; i >= 0; i--) {
       if (this.suspendedGuardIds.includes(this.guards[i].guardId)) continue;
+      if (this.tripWaitsForPausedFrame(this.guards[i])) continue;
       const err = this.guards[i].check(this);
       if (err) return err;
     }
@@ -1103,6 +1107,29 @@ export class StateStack {
     this.stack.forEach((frame) => frame.deserializeMode());
   }
 
+  /** True while a resume is still on its way back to the frame that
+   *  paused: some saved frames have not been claimed by their calls yet. */
+  private hasUnclaimedFrames(): boolean {
+    return this.mode === "deserialize" && this.deserializeStackLength > 0;
+  }
+
+  /** True while a resume must not look at this guard's trip yet.
+   *
+   *  A resume runs the node again from its first step. Until it is back in
+   *  the frame that paused, a trip found at a step would be raised in a
+   *  frame outside the guard's block, where a rejection has no boundary to
+   *  become the guard's failure, and before the `handle` blocks around the
+   *  guard have registered their handlers again.
+   *
+   *  This is not `holdGuards`. The guard is not suspended and its clock
+   *  keeps running.
+   *
+   *  A root budget's trip never waits. It asks no handler and needs no
+   *  boundary, so it can end the run from any step. */
+  private tripWaitsForPausedFrame(guard: Guard): boolean {
+    return !guard.isRootBudget && this.hasUnclaimedFrames();
+  }
+
   /** A resume from an interrupt re-enters the statement in progress in
    *  every frame; see `State.restoredCounters`. */
   markReentry(): void {
@@ -1121,7 +1148,7 @@ export class StateStack {
    * call's, since then the frames belong to something else.
    */
   discardPausedChainFor(scopeName: string): void {
-    if (this.mode !== "deserialize" || this.deserializeStackLength <= 0) {
+    if (!this.hasUnclaimedFrames()) {
       return;
     }
     if (this.stack[0]?.scopeName !== scopeName) {

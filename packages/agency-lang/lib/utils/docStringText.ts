@@ -5,12 +5,11 @@ import { MultiLineStringLiteral, PromptSegment } from "@/types/literals.js";
  * Apply doc-string trimming to a segment list: strip leading whitespace
  * from the first text segment and trailing whitespace from the last
  * text segment, then drop any empty text segments left behind. This
- * normalizes source like `"""\n  Hello\n  """` to `"Hello"` for the
- * audiences that want clean text (the LLM and human-readable docs),
- * while leaving the underlying AST unchanged so the formatter can
- * round-trip the original source.
+ * normalizes source like `"""\n  Hello\n  """` to `"Hello"` for
+ * human-readable docs, while leaving the underlying AST unchanged so the
+ * formatter can round-trip the original source.
  */
-export function trimDocStringSegments(segments: PromptSegment[]): PromptSegment[] {
+function trimDocStringSegments(segments: PromptSegment[]): PromptSegment[] {
   if (segments.length === 0) return segments;
   const result: PromptSegment[] = segments.map((s) => ({ ...s }));
   if (result[0].type === "text") {

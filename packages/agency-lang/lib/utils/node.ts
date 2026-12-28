@@ -15,6 +15,7 @@ import {
   Scope,
   formatUnitLiteral,
 } from "@/types.js";
+import { PREFIX_OPS } from "@/types/binop.js";
 import type { BlockArgument } from "@/types/blockArgument.js";
 import { variableTypeToString } from "@/backends/typescriptGenerator/typeToString.js";
 import { color } from "@/utils/termcolors.js";
@@ -161,8 +162,16 @@ export function expressionToString(expr: Expression): string {
       }
       return code;
     }
-    case "binOpExpression":
+    case "binOpExpression": {
+      // The parser writes `-x` and `!x` as a binary operation whose left
+      // side is a placeholder `true`.
+      if (PREFIX_OPS.includes(expr.operator)) {
+        const symbol = expr.operator === "unary-" ? "-" : expr.operator;
+        const gap = symbol.length === 1 ? "" : " ";
+        return `${symbol}${gap}${expressionToString(expr.right)}`;
+      }
       return `${expressionToString(expr.left)} ${expr.operator} ${expressionToString(expr.right)}`;
+    }
     case "agencyArray":
       return `[${expr.items
         .map((item) =>
@@ -470,8 +479,9 @@ export function* walkNodes(
       yield* walkNodes(defaults as AgencyNode[], [...ancestors, node], [...scopes, ownScope]);
     }
     // Docstring interpolations. A docstring becomes the tool description,
-    // built when the module loads, so it sees top-level names only. It is
-    // walked under the enclosing scopes, without the callable's own.
+    // which is fixed when the file is compiled, so it sees top-level names
+    // only. It is walked under the enclosing scopes, without the callable's
+    // own.
     if ((node.type === "function" || node.type === "graphNode") && node.docString) {
       yield* walkNodes([node.docString], [...ancestors, node], scopes);
     }

@@ -112,7 +112,13 @@ export const DIAGNOSTICS = {
     code: "AG6002",
     severity: "error",
     message:
-      "Cannot interpolate parameter '{param}' in doc string — parameter values are not known when the tool description is sent to the LLM. Use a global variable instead.",
+      "Cannot interpolate parameter '{param}' in doc string — parameter values are not known when the tool description is sent to the LLM.",
+  },
+  docStringNotConstant: {
+    code: "AG6047",
+    severity: "error",
+    message:
+      "Cannot interpolate '{expr}' in a doc string. A doc string can only interpolate the name of a constant declared in this file: a `const` or `static const` set to a string, number, or boolean. For any other value, build the description when the program runs, with `.describe(...)`.",
   },
   notValueParameterized: {
     code: "AG1002",

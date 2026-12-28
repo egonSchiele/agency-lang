@@ -53,6 +53,11 @@ import {
   type ClosureEntry,
 } from "../compiler/closureValidator.js";
 import { diagnostic } from "../typeChecker/diagnostics.js";
+import {
+  constantBindings,
+  docStringWithConstantsWritten,
+} from "../typeChecker/docStringConstants.js";
+import type { ValueArgBindings } from "../typeChecker/valueParamSubstitution.js";
 import { ImportKind, ImportPolicy, isImportAllowed } from "../importPaths.js";
 import type { AgencyMultiLineComment, AgencyProgram, AgencyNode } from "../types.js";
 import type { ImportStatement } from "../types/importStatement.js";
@@ -439,6 +444,8 @@ function describeSource(source: string, visited: string[], sourcePath?: string):
       : getEffectsFromSourceAt(effectsSource, sourcePath);
   const generator = new AgencyGenerator();
   const aliases = aliasTableFrom(program.nodes);
+  // A docstring shows a constant's text, as the tool description does.
+  const constants = constantBindings(program.nodes);
   const exports: ExportInfo[] = [];
   const hiddenNames: string[] = [];
   for (const node of program.nodes) {
@@ -454,7 +461,7 @@ function describeSource(source: string, visited: string[], sourcePath?: string):
     if (isHidden((node as { tags?: Tag[] }).tags)) {
       hiddenNames.push(...exportedNamesOf(node));
     }
-    exports.push(...localExportInfos(node, generator, effects, aliases));
+    exports.push(...localExportInfos(node, generator, effects, aliases, constants));
   }
   return {
     info: { description: moduleDescription(program.docComment), exports },
@@ -504,13 +511,16 @@ function localExportInfos(
   generator: AgencyGenerator,
   effects: Record<string, string[]>,
   aliases: Record<string, TypeAliasEntry>,
+  constants: ValueArgBindings,
 ): ExportInfo[] {
   // Deliberate, unlike the throw below: that guards unknown KINDS.
   if (isHidden((node as { tags?: Tag[] }).tags)) return [];
   if (node.type === "function" && node.exported) {
     const name = declaredName(node.functionName);
     if (isInternalExport(name)) return [];
-    const docstring = node.docString ? docStringText(node.docString) : null;
+    const docstring = node.docString
+      ? docStringText(docStringWithConstantsWritten(node.docString, constants))
+      : null;
     return [
       {
         name,
@@ -531,7 +541,9 @@ function localExportInfos(
   if (node.type === "graphNode" && node.exported) {
     const name = declaredName(node.nodeName);
     if (isInternalExport(name)) return [];
-    const docstring = node.docString ? docStringText(node.docString) : null;
+    const docstring = node.docString
+      ? docStringText(docStringWithConstantsWritten(node.docString, constants))
+      : null;
     return [
       {
         name,

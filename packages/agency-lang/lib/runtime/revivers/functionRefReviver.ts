@@ -17,7 +17,9 @@ export class FunctionRefReviver implements BaseReviver<AgencyFunction> {
   }
 
   isInstance(value: unknown): value is AgencyFunction {
-    return AgencyFunction.isAgencyFunction(value);
+    // The brand and not the marker: a record a model wrote can carry the
+    // marker, and would come back as the registered function it names.
+    return AgencyFunction.isBranded(value);
   }
 
   serialize(value: AgencyFunction): Record<string, unknown> {
@@ -127,10 +129,8 @@ export class FunctionRefReviver implements BaseReviver<AgencyFunction> {
   }
 
   /** A registry miss must never throw here: revive() also runs during
-   *  SERIALIZATION (`deepClone` inside `State.toJSON` round-trips through
-   *  `JSON.parse` with revivers), so an eager throw crashes checkpoint
-   *  writes — including the guard-trip checkpoint that salvages drafts
-   *  (#652). Every miss maps to a stub that survives re-serialization and
+   *  a clone (`deepClone`, `GlobalStore.clone`), so an eager throw would
+   *  crash a fork or a returned value. Every miss maps to a stub that survives re-serialization and
    *  fails, precisely, only if something actually invokes it. */
   private reviveMiss(name: string, module: string, value: Record<string, unknown>): AgencyFunction {
     // Compiler-generated blocks register themselves only when their creating

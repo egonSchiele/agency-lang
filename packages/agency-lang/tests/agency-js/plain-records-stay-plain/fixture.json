@@ -1,0 +1,58 @@
+{
+  "forked": [
+    "plain",
+    "plain",
+    "plain",
+    "plain"
+  ],
+  "fromChild": [
+    "plain",
+    "plain",
+    "plain",
+    "plain"
+  ],
+  "paused": {
+    "global": "plain",
+    "local": "plain",
+    "bound": "plain",
+    "answer": "plain",
+    "real": "deleted"
+  },
+  "pausedThenSaved": {
+    "global": "plain",
+    "local": "plain",
+    "bound": "plain",
+    "answer": "plain",
+    "real": "deleted"
+  },
+  "pausedInFork": [
+    "plain",
+    "plain",
+    "plain",
+    "plain"
+  ],
+  "pausedInForkThenSaved": [
+    "plain",
+    "plain",
+    "plain",
+    "plain"
+  ],
+  "edited": "plain",
+  "overridden": "plain",
+  "schemaWithTagName": "\"called\"",
+  "registersRecord": "deleted",
+  "olderWithFunction": "This run was saved by an older version of Agency and holds a function that cannot be restored. Start a new run, or resume this one with the version of Agency that saved it.",
+  "olderWithReference": "deleted",
+  "checkpointInVariable": {
+    "local": "plain",
+    "real": "deleted"
+  },
+  "nativeValues": {
+    "hasA": true,
+    "started": "1970-01-01T00:00:00.000Z",
+    "statics": [
+      "a",
+      "b"
+    ]
+  }
+}

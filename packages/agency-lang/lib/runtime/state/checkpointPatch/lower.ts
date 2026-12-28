@@ -12,6 +12,7 @@ import {
 } from "./addresses.js";
 import { isRefusal, type CheckpointEdit, type Refusal } from "./edits.js";
 import { getAt } from "./jsonPath.js";
+import { toTaggedJSON } from "../../revivers/index.js";
 
 /** One write an edit lowers to: the path, the whole new value at it,
  *  and the line the UI prints for it. */
@@ -132,7 +133,7 @@ export function resolve(
       return [
         {
           jsonPath: [...frame.jsonPath, field, edit.name],
-          value: edit.value,
+          value: toTaggedJSON(edit.value),
           applied: `${edit.name} = ${JSON.stringify(edit.value)}`,
         },
       ];
@@ -144,7 +145,7 @@ export function resolve(
       return [
         {
           jsonPath: [...store.jsonPath, edit.name],
-          value: edit.value,
+          value: toTaggedJSON(edit.value),
           applied: `${module}.${edit.name} = ${JSON.stringify(edit.value)}`,
         },
       ];
@@ -161,7 +162,7 @@ export function resolve(
       return [
         {
           jsonPath: [...branch.jsonPath, "result"],
-          value: { result: edit.value },
+          value: { result: toTaggedJSON(edit.value) },
           applied: `branch ${branch.found.key} finished with ${JSON.stringify(edit.value)}`,
         },
       ];

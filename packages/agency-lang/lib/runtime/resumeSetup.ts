@@ -8,7 +8,9 @@ import { composeCallbacks, type AgencyCallbacks } from "./hooks.js";
 import { CheckpointEditError, CheckpointError, type RestoreSignal } from "./errors.js";
 import type { Policy } from "./policy.js";
 import { loadConfiguredProviders } from "#platform";
+import { assertCanRestore } from "./oldCheckpoint.js";
 import { assertCodeUnchanged } from "./referencedModules.js";
+import { reviveNative } from "./revivers/index.js";
 import { installRootBudget, reinstallRootBudget } from "./rootBudget.js";
 import { installRunPolicyHandler } from "./runPolicyHandler.js";
 import { freezeRuntimeForAgencyOnly } from "./agencyFunction.js";
@@ -209,7 +211,7 @@ async function initStaticsForResume(
   checkpoint: Checkpoint,
 ): Promise<void> {
   const runGlobals = execCtx.globals;
-  const staticGlobals = GlobalStore.fromJSON(checkpoint.globals).clone();
+  const staticGlobals = GlobalStore.fromJSON(reviveNative(checkpoint.globals));
   staticGlobals.restoreTokenStats(runGlobals.getTokenStats());
   const stack = execCtx.stateStack;
   const guardCount = stack.guards.length;
@@ -228,6 +230,8 @@ export async function restoreForResume(
   request: ResumeRequest,
 ): Promise<Checkpoint> {
   const settings = execCtx.host.settings;
+  // Before the edits, whose values may hold any record.
+  assertCanRestore(request.checkpoint);
   const checkpoint = applyResumeEdits(
     request.checkpoint,
     { overrides: request.overrides, edits: request.edits, at: request.at },

@@ -56,12 +56,14 @@ await), hex-encoded, over:
 "agency.checkpoint.v1" + "\n" + canonicalize(toJSON() minus the signature field)
 ```
 
-Before it is canonicalized, the JSON is copied through `nativeTypeReplacer`,
-which writes a live `Date`, `Set`, and the like in their tagged form. A
-checkpoint is signed while it holds live values and verified after a trip
-through a file or a request, where they are in the tagged form, so both must
-hash the same. Hashed as it is, a live `Set` would hash as `{}` whatever it
-holds.
+A checkpoint is plain JSON from the moment it is created: a `Date`, a `Set`,
+or a function in it is already in its tagged form (`checkpointing.md`, "How a
+value is stored"). So the bytes signed are the bytes a file or a request holds.
+
+A signed checkpoint from an older version still verifies, unless it holds a
+raw copy of a function. That one is refused with `OldCheckpointError`, and the
+command line makes that check before the signature check. It prints the
+refusal as a message and exits with code 1, with no crash banner.
 
 `canonicalize` (`lib/utils/canonicalize.ts`) key-sorts objects at every depth,
 so a checkpoint that was stored, parsed, and re-serialized with different key

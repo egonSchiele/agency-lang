@@ -168,9 +168,9 @@ literal, `any` cast, JSON value, or property copy satisfies. The label is
 own non-writable, non-configurable properties, so an assignment throws and
 `Object.defineProperty` cannot redefine it, and `derive` is a private method
 (`lib/runtime/agencyFunction.ts`). The runtime's own `isAgencyFunction`
-keeps reading the `__agencyFunction` marker, because a raw JSON copy of a
-function must still read as one for the registry to rebuild it. The
-reasoning, and the limit set by issue #974, is decision 4 in
+reads the `__agencyFunction` marker and requires a callable `invoke`,
+because a process can load two copies of the runtime, each with its own
+brand. The reasoning, and the limit set by issue #974, is decision 4 in
 `docs/dev/security/trusted-modules.md`.
 
 ## How the list reaches a child

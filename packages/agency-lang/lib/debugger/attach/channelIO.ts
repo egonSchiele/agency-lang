@@ -3,7 +3,6 @@
 // its id. The driver in the program's process sees an ordinary
 // `DebuggerIO`; the person at the other end sees the terminal UI.
 import type { PendingPreview } from "../edits/rows.js";
-import { nativeTypeReplacer } from "../../runtime/revivers/index.js";
 import type { InterruptResponse } from "../../runtime/interrupts.js";
 import type { DebugStopData } from "../../runtime/debugger.js";
 import type { Checkpoint } from "../../runtime/state/checkpointStore.js";
@@ -30,17 +29,12 @@ type Pending = {
   reject: (error: Error) => void;
 };
 
-/** A checkpoint as it crosses the channel: plain JSON, native types
- *  (dates, sets) replaced the way the trace writer and `onCheckpoint`
- *  replace them. The driver hands `render` the checkpoint off the
+/** A checkpoint as it crosses the channel: plain JSON, with its values in
+ *  the tagged form a checkpoint stores. The driver hands `render` the checkpoint off the
  *  interrupt, which is already JSON, and the selector the store's own
  *  `Checkpoint` instances, so both shapes are taken. */
 export function checkpointToWire(checkpoint: Checkpoint | object): unknown {
-  const json =
-    typeof (checkpoint as Checkpoint).toJSON === "function"
-      ? (checkpoint as Checkpoint).toJSON()
-      : checkpoint;
-  return JSON.parse(JSON.stringify(json, nativeTypeReplacer));
+  return JSON.parse(JSON.stringify(checkpoint));
 }
 
 /** `value` as JSON, cut short: the line goes to the program's stderr,

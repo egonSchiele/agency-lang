@@ -242,11 +242,9 @@ taken there cannot be re-entered from outside. This is the rule a pause
 follows (`pause.md`). Such statements report nothing; the next
 top-level statement does.
 
-The payload is plain JSON. It is `Checkpoint.toJSON()` passed through
-`nativeTypeReplacer`, the same encoding a pause result gets, so a scoped
-Agency callback in a frame becomes a function ref rather than a live
-function. A host can `JSON.stringify` it, and `resumeFromCheckpoint`
-revives the refs on the way back.
+The payload is `Checkpoint.toJSON()`, which is plain JSON: a scoped Agency
+callback in a frame is a function ref. A host can `JSON.stringify` it, and
+`resumeFromCheckpoint` revives the refs on the way back.
 
 The checkpoint a pause returns and the checkpoint an interrupt carries
 are not reported here; both already reach the host inside the run's

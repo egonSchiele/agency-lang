@@ -353,12 +353,10 @@ describe("AgencyFunction", () => {
       expect(AgencyFunction.isAgencyFunction({ __agencyFunction: "yes" })).toBe(false);
     });
 
-    it("accepts a raw copy of a function, which carries the marker and the label", () => {
-      const fn = makeFunction([]);
-      const copy = JSON.parse(JSON.stringify(fn));
-      expect(AgencyFunction.isAgencyFunction(copy)).toBe(true);
-      expect(copy.name).toBe(fn.name);
-      expect(copy.module).toBe(fn.module);
+    it("refuses a record with the marker, which has nothing to call", () => {
+      const copy = JSON.parse(JSON.stringify(makeFunction([])));
+      expect(copy.__agencyFunction).toBe(true);
+      expect(AgencyFunction.isAgencyFunction(copy)).toBe(false);
     });
   });
 

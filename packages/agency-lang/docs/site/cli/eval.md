@@ -201,7 +201,8 @@ The workdir is stored as usual. `eval grade`, `label`, `runs list`, and
 `--trials` work on the run.
 
 **Cost and LLM calls are unknown.** The harness cannot see the agent's LLM
-calls, tool calls, tokens, or cost.
+calls, tool calls, tokens, or cost. It cannot see the errors the agent logged
+either, such as a failed tool call.
 
 - `runs list` leaves those columns blank. In `runs list --json`, the summary
   has `usageUnknown: true`. Its `costUsd`, `llmCalls`, and `toolCalls` are 0,
@@ -211,8 +212,9 @@ calls, tool calls, tokens, or cost.
   `timeoutSec` in the test or `eval.limits.wallClockSec` in `agency.json`.
 - `memoryMb` does not apply either.
 
-**Some graders are refused.** A grader that needs LLM calls, tool calls, or
-cost stops the run before any test starts, and the error names it. These work:
+**Some graders are refused.** A grader that needs LLM calls, tool calls,
+cost, or the agent's errors stops the run before any test starts, and the
+error names it. These work:
 
 | Grader | Works |
 |---|---|
@@ -233,8 +235,16 @@ grader(({ record }) => record.metrics.costUsdTotal < 0.05, {
 ```
 
 Without it, reading an unknown field ends the grading of that run with
-nothing recorded. Fix the grader and run `eval grade --suite`. A run made with
-`--no-workdir-snapshot` cannot be graded again.
+nothing recorded. The other runs are still graded. `eval grade` lists the
+runs it could not grade at the end of its report and exits 1. Fix the grader
+and run `eval grade --suite`. A run made with `--no-workdir-snapshot` cannot
+be graded again.
+
+The unknown fields are `record.events`, `record.threads`,
+`record.interrupts`, `record.errors`, `record.incomplete`, and everything in
+`record.metrics` but `promptWaitMs`. To check how the run ended, read `ended`
+and `error` (see [Custom graders](#custom-graders)). Those two are known for
+every run.
 
 **Long output keeps its end.** Graders see about the last 100,000 bytes of
 stdout, after a note saying how much was dropped.
@@ -408,7 +418,7 @@ A test names its module with `"graders"` in its spec, or, in the
 test-directory form, by a `graders.ts` beside its `test.json`. Graders are
 test-side, like `goal` and `expected`: there is no suite-wide module.
 
-A grader function receives `{ output, test, workdir, record, judge }` and returns
+A grader function receives `{ output, test, workdir, record, ended, error, judge }` and returns
 a number from 0 to 1, a boolean, or a full `Grade`. A `Grade` pairs a score with
 the reasoning that is stored next to it, and its score is tagged with its kind:
 
@@ -448,6 +458,18 @@ can say so. Do not use it for a test graded by a judge reading the agent's
 reply, because a judge cannot tell that the reply was cut short. For the same
 reason, a test that sets it must have graders of its own: one with none would
 be graded by the default goal judge, so it is refused when the suite loads.
+
+A grader on such a test can read how the run ended:
+
+```ts
+grader(({ ended, error }) => ended === "timeout" || error.includes("code 3"), {
+  name: "stopped-early",
+}),
+```
+
+`ended` is `"ok"`, `"error"`, `"timeout"`, `"cost-cap"`, or `"killed"`.
+`error` is the harness's message for a run that did not end `"ok"`, with the
+exit code or the limit the run hit. It is `""` for a run that ended `"ok"`.
 
 The field covers the test's own graders only. `eval grade --suite` reads it
 from the suite as it is now, so adding or removing it changes how earlier

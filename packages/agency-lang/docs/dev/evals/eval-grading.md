@@ -37,6 +37,11 @@ interrupted (a build grader can run for most of an hour), and a pass that
 Ctrl-C cut short, which is never recorded. `eval grade` still grades any run
 directory afterwards, against its stored workdir.
 
+After the suite, `eval run` lists each failed test with its error. With
+`--grade`, the report that follows gives the same error as the reason the
+run was not graded, so the list leaves that test out
+(`errorsNotInGradeReport` in `lib/cli/eval/grade.ts`).
+
 **Three flags for a tool that wraps `eval run`.** A wrapper that runs each
 test as its own `eval run` (one container per test, say) needs the pieces to
 add up to one batch. `--batch <id>` records the runs under a given batch id
@@ -260,11 +265,40 @@ than an Agency agent's. The grader is refused instead, whether or not it is
   `runGrader` lets that error through, so the pass ends with nothing recorded.
   Any other error from a grader is still a failed grade.
 
-The fields that throw are `events`, `threads`, `interrupts`, and `incomplete`,
-and in `metrics` everything but `promptWaitMs`. Times, outputs, and `errors`
-stay readable. The two tables in `agentStatelog.ts` are keyed by the record's
-own fields, so adding a field to `EvalRecord` or `Metrics` does not compile
-until it has an entry.
+A pass covers one run directory, so the error leaves that one run without
+grades. `eval run --grade` warns and grades the next test (`gradeInPlace` in
+`runSuite.ts`). `eval grade` does the same for each run directory it was
+given (`evalGrade` in `lib/cli/eval/grade.ts`). It lists the runs it could
+not grade at the end of its report and in `notGraded` in the `-o` summary,
+and exits 1. Exit 2 means that every run was graded and one failed a gate.
+Any other error from a pass stops `eval grade`.
+
+The fields that throw are `events`, `threads`, `interrupts`, `errors`, and
+`incomplete`, and in `metrics` everything but `promptWaitMs`. Times and
+outputs stay readable. The two tables in `agentStatelog.ts` are keyed by the
+record's own fields, so adding a field to `EvalRecord` or `Metrics` does not
+compile until it has an entry.
+
+`errors` is unknown because the agent's own errors were never logged. For an
+Agency agent the list holds every `error` event, including a failed tool call
+the agent recovered from. For these runs it holds only the error the harness
+wrote, so "no errors" would pass whatever the agent did. That is also why the
+`errors` count in `graders.json` is refused.
+
+**A grader reads how the run ended from `ended` and `error`.** Both come from
+the harness's `run` row, so they are known for every run:
+
+```ts
+grader(({ ended, error }) => ended === "timeout" || error.includes("code 3"), {
+  name: "stopped-early",
+});
+```
+
+`ended` is `ok`, `error`, `timeout`, `cost-cap`, or `killed`. For a directory
+with no `run` row it is the trace's own ending, which can also be `unknown`.
+`error` is the row's `error` text, or `""` when the row has none. A grader
+sees a run that did not end `ok` only on a `gradeWhenAgentFails` test (see
+above). `entryFor` in `gradeRun.ts` puts both on the `LoadedRun`.
 
 **Every grading pass is recorded as annotations.** `gradeSuite` reads one
 snapshot, grades it, converts each grade to a `ScoreDraft`, and calls

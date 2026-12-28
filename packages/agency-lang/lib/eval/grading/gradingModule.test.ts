@@ -181,7 +181,7 @@ describe("grading snapshots", () => {
     expect(loaded.revision).toBe(`${modulePath}@${snapshot.bundleFile?.replace(/\.mjs$/, "")}`);
     const grade = await loaded.run({
       test: { id: "t" },
-      run: { output: null, traceId: "t", workdir: "", record: {} as never },
+      run: { output: null, traceId: "t", workdir: "", record: {} as never, ended: "ok" },
       runAgency: {} as never,
     });
     expect(grade.score).toEqual({ kind: "scalar", value: "judge v1".length });

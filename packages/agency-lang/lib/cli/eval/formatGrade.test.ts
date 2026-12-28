@@ -21,8 +21,28 @@ function grading(
 }
 
 describe("formatGradeResult", () => {
+  it("ends with the runs that got no grades, and why", () => {
+    const result: EvalGradeResult = {
+      runs: [
+        { dir: "/runs/x/a", grading: grading("a", 1, [{ grader: "j", kind: "scalar", value: 1 }]) },
+      ],
+      notGraded: [{ dir: "/runs/x/b", reason: "b: grader cheap read record.metrics.costUsdTotal" }],
+      judgeCostUsd: 0,
+      mean: 1,
+      gatesPassed: true,
+      batches: [],
+      incompleteBatches: [],
+    };
+    expect(formatGradeResult(result).map(stripAnsi).slice(-3)).toEqual([
+      "not graded: 1 run",
+      "  /runs/x/b",
+      "      b: grader cheap read record.metrics.costUsdTotal",
+    ]);
+  });
+
   it("prints the grading cost after the mean when judge calls cost money", () => {
     const result: EvalGradeResult = {
+      notGraded: [],
       runs: [
         { dir: "/runs/x/a", grading: grading("a", 1, [{ grader: "j", kind: "scalar", value: 1 }]) },
         {
@@ -43,6 +63,7 @@ describe("formatGradeResult", () => {
 
   it("shows a sub-cent but nonzero cost as <$0.01, never $0.00", () => {
     const result: EvalGradeResult = {
+      notGraded: [],
       runs: [
         { dir: "/runs/x/a", grading: grading("a", 1, [{ grader: "j", kind: "scalar", value: 1 }]) },
         { dir: "/runs/x/b", grading: grading("b", 1, [{ grader: "j", kind: "scalar", value: 1 }]) },
@@ -58,6 +79,7 @@ describe("formatGradeResult", () => {
 
   it("one block per test: the score line, then one line per grader with feedback, no mean for a single run", () => {
     const result: EvalGradeResult = {
+      notGraded: [],
       runs: [
         {
           dir: "/runs/x/a",
@@ -84,6 +106,7 @@ describe("formatGradeResult", () => {
 
   it("prints a checklist grader's points under its feedback, one line each", () => {
     const result: EvalGradeResult = {
+      notGraded: [],
       runs: [
         {
           dir: "/runs/x/a",
@@ -123,6 +146,7 @@ describe("formatGradeResult", () => {
     const withDescription = grading("a", 1, [{ grader: "gate", kind: "binary", pass: true }]);
     withDescription.perInput[0].description = "checks the agent reads between the lines";
     const result: EvalGradeResult = {
+      notGraded: [],
       runs: [{ dir: "/runs/x/a", grading: withDescription }],
       judgeCostUsd: 0,
       mean: 1,
@@ -140,6 +164,7 @@ describe("formatGradeResult", () => {
 
   it("a group: every run's block, an ungraded reason where there is one, then the mean over the runs", () => {
     const result: EvalGradeResult = {
+      notGraded: [],
       runs: [
         {
           dir: "/runs/x/a",
@@ -169,6 +194,7 @@ describe("formatGradeResult with trial batches", () => {
 
   it("one batch of several trials: per-test mean ± SE and the batch accuracy after the run blocks", () => {
     const result: EvalGradeResult = {
+      notGraded: [],
       runs: [{ dir: "/runs/b1/fib/1", grading: fib }],
       judgeCostUsd: 0,
       mean: 1,
@@ -234,6 +260,7 @@ describe("formatGradeResult with trial batches", () => {
       ],
     });
     const result: EvalGradeResult = {
+      notGraded: [],
       runs: [],
       judgeCostUsd: 0,
       mean: 0,
@@ -263,6 +290,7 @@ describe("formatGradeResult with trial batches", () => {
     };
     const lines = formatGradeResult({
       runs: [],
+      notGraded: [],
       judgeCostUsd: 0,
       mean: 1,
       gatesPassed: true,

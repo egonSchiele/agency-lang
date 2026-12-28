@@ -49,8 +49,9 @@ const FROM_AGENT_STATELOG: Record<keyof EvalRecord, boolean> = {
   threads: true,
   events: true,
   interrupts: true,
-  // Holds the harness's own error for the run.
-  errors: false,
+  // The agent's own errors, such as a failed tool call, were never logged.
+  // The one error here is the harness's, which a grader reads as `error`.
+  errors: true,
   incomplete: true,
   // Split by METRICS_FROM_AGENT_STATELOG.
   metrics: false,
@@ -72,10 +73,14 @@ const METRICS_FROM_AGENT_STATELOG: Record<keyof Metrics, boolean> = {
 };
 
 /** A grader read a field that is unknown for this run. `runGrader` lets this
- *  one error through, so the pass ends with nothing recorded. */
+ *  one error through, naming the grader and the test in `message`, so the
+ *  pass ends with nothing recorded. */
 export class AgentStatelogNeeded extends Error {
-  constructor(readonly field: string) {
-    super(`${field} is unknown, because this run was made with --no-agent-statelog`);
+  constructor(
+    readonly field: string,
+    message = `${field} is unknown, because this run was made with --no-agent-statelog`,
+  ) {
+    super(message);
   }
 }
 

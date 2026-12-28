@@ -142,6 +142,10 @@ is 0 whatever the agent did. The `run` row says so with
 summary then carries `usageUnknown: true`. Graders that need a count are
 refused; `eval-grading.md` has the rules.
 
+The trace's one `error` event is the harness's own. The agent's errors were
+never logged, so `record.errors` is unknown to a grader too. A grader reads
+how the run ended from `ended` and `error`, which come from the `run` row.
+
 The `run` row's `reported` field is a different thing. It holds the usage and
 times an importer read from another harness, for a run with no trace.
 `withReported` (`lib/runDirectory/list.ts`) ignores it once a run has any

@@ -317,6 +317,30 @@ describe("runAgent", () => {
     expect(fs.readdirSync(path.join(runDir, "workdir"))).toEqual(["data.txt"]);
   });
 
+  it("a failed run is told about the closure scan only when its agent's imports were scanned", async () => {
+    const { agentPath } = makeAgentProject();
+    const failedRunOf = async (target: EvalTarget) => {
+      const run = await runAgent(
+        target,
+        "t",
+        { runDir: path.join(tmp(), "run"), traceId: "trace-hint", config: {} },
+        { runner: async () => ({ ok: false, errorMessage: "command exited with code 3" }) },
+      );
+      return run.status === "error" ? run.errorMessage : "";
+    };
+    const command = { tokens: ["x", "{input}"], label: "x {input}" };
+
+    expect(await failedRunOf(fileTarget(agentPath))).toMatch(/closure scan/);
+    for (const kind of ["command", "commandWithoutStatelog"] as const) {
+      const message = await failedRunOf({ kind, ...command });
+      expect(message, kind).toMatch(
+        /^command exited with code 3\n\nWorkdir was seeded with \d file/,
+      );
+      expect(message, kind).toMatch(/add it to the input's "files"\.$/);
+      expect(message, kind).not.toMatch(/closure scan|AGENT imports/);
+    }
+  });
+
   it("command targets: a missing statelog error names the --log clobber cause", async () => {
     const target = { kind: "command" as const, tokens: ["x", "{input}"], label: "x {input}" };
     const run = await runAgent(

@@ -18,6 +18,7 @@ import {
 import { readRunDirectory, runDirPaths } from "@/runDirectory/runDir.js";
 
 import {
+  AgentStatelogNeeded,
   gradersNeedingAgentStatelog,
   refuseGradersNeedingAgentStatelog,
   type TestGradersNeed,
@@ -69,10 +70,19 @@ function trialBatches(runDirs: readonly string[]): {
   return { batches: batches.filter((batch) => batch.trials > 1), incompleteBatches: incomplete };
 }
 
+/** A run directory this pass recorded no grades for, and why. */
+export type RunNotGraded = { dir: string; reason: string };
+
+type GradedRun = { dir: string; grading: EvalRunGrading; judgeCostUsd: number };
+
 /** One graded run directory and the mean over them all. */
 export type EvalGradeResult = {
   runs: { dir: string; grading: EvalRunGrading }[];
-  /** Mean objective over the runs graded. */
+  /** The runs this pass could not grade: a grader read a field that is
+   *  unknown for a run made with `--no-agent-statelog`. They are in none of
+   *  the numbers below. */
+  notGraded: RunNotGraded[];
+  /** Mean objective over the runs graded; 0 when none was. */
   mean: number;
   /** Total LLM spend of this pass's judge calls, in USD. */
   judgeCostUsd: number;
@@ -135,19 +145,34 @@ export async function evalGrade(
   // Each directory is one gradeSuite call (its own grading pass id and its
   // own judge-cost meter); mapInParallel keeps the report in walk order.
   let doneCount = 0;
-  const graded = await mapInParallel(runDirs, opts.parallel ?? 1, async (dir) => {
+  const gradeOne = async (dir: string): Promise<GradedRun | RunNotGraded> => {
     const startedAt = Date.now();
-    const { grading, judgeCostUsd } = await gradeSuite(dir, graders, config, {
-      defaultGoal: opts.goal,
-    });
-    doneCount += 1;
-    opts.progress?.(
-      `graded ${doneCount}/${runDirs.length} ${dir} — objective ${grading.objective.toFixed(3)}` +
-        ` (${formatUsd(judgeCostUsd)}, ${Math.round((Date.now() - startedAt) / 1000)}s)`,
-    );
-    return { dir, grading, judgeCostUsd };
-  });
-  const result = gradeResultOf(graded);
+    try {
+      const { grading, judgeCostUsd } = await gradeSuite(dir, graders, config, {
+        defaultGoal: opts.goal,
+      });
+      doneCount += 1;
+      opts.progress?.(
+        `graded ${doneCount}/${runDirs.length} ${dir} — objective ${grading.objective.toFixed(3)}` +
+          ` (${formatUsd(judgeCostUsd)}, ${Math.round((Date.now() - startedAt) / 1000)}s)`,
+      );
+      return { dir, grading, judgeCostUsd };
+    } catch (error) {
+      // A grader read what this one run cannot have. Nothing was recorded for
+      // it, and the other runs are still graded, as `eval run --grade` does.
+      if (!(error instanceof AgentStatelogNeeded)) {
+        throw error;
+      }
+      doneCount += 1;
+      opts.progress?.(`not graded ${doneCount}/${runDirs.length} ${dir}`);
+      return { dir, reason: error.message };
+    }
+  };
+  const outcomes = await mapInParallel(runDirs, opts.parallel ?? 1, gradeOne);
+  const result = gradeResultOf(
+    outcomes.flatMap((outcome) => ("grading" in outcome ? [outcome] : [])),
+    outcomes.flatMap((outcome) => ("reason" in outcome ? [outcome] : [])),
+  );
 
   if (opts.out !== undefined) {
     fs.writeFileSync(opts.out, JSON.stringify(result, null, 2));
@@ -233,16 +258,37 @@ function madeWithoutWorkdir(rows: Annotation[]): boolean {
 /** The report for a set of graded run directories. Shared by `eval grade`
  *  and `eval run --grade`, so the two print the same thing. */
 export function gradeResultOf(
-  graded: { dir: string; grading: EvalRunGrading; judgeCostUsd: number }[],
+  graded: GradedRun[],
+  notGraded: RunNotGraded[] = [],
 ): EvalGradeResult {
   const runs: EvalGradeResult["runs"] = graded.map(({ dir, grading }) => ({ dir, grading }));
   return {
     runs,
-    mean: runs.reduce((sum, run) => sum + run.grading.objective, 0) / runs.length,
+    notGraded,
+    mean:
+      runs.length === 0
+        ? 0
+        : runs.reduce((sum, run) => sum + run.grading.objective, 0) / runs.length,
     judgeCostUsd: graded.reduce((sum, entry) => sum + entry.judgeCostUsd, 0),
     gatesPassed: runs.every((run) => run.grading.gatesPassed),
     ...trialBatches(runs.map((run) => run.dir)),
   };
+}
+
+/** The failed tests whose error `eval run` lists after the suite. Under
+ *  `--grade` the report below gives a failed run's error as the reason it
+ *  was not graded, so that test is left out here and its error is printed
+ *  once. */
+export function errorsNotInGradeReport(tests: SuiteTestResult[]): SuiteTestResult[] {
+  return tests.filter((test) => test.status === "error" && !gradeReportHasError(test));
+}
+
+function gradeReportHasError(test: SuiteTestResult): boolean {
+  const error = test.errorMessage;
+  if (test.grading === undefined || error === undefined) {
+    return false;
+  }
+  return test.grading.perInput.some((input) => input.ungradedReason?.includes(error) === true);
 }
 
 /** The lines `eval run --grade` prints after the suite: the same report
@@ -261,16 +307,24 @@ export function inPlaceGradeReport(tests: SuiteTestResult[]): string[] {
   return formatGradeResult({ ...gradeResultOf(graded), incompleteBatches: [] });
 }
 
+/** What `agency eval grade` exits with: 1 when a run could not be graded, 2
+ *  when every run was graded and one failed a gate, else 0. */
+export function gradeExitCode(result: EvalGradeResult): number {
+  if (result.notGraded.length > 0) {
+    return 1;
+  }
+  return result.gatesPassed ? 0 : 2;
+}
+
 /**
  * The `agency eval grade` action: progress lines on stderr, the report on
- * stdout. Returns whether every run passed its gates — the caller owns the
- * exit code.
+ * stdout. Returns the exit code, which the caller sets.
  */
-export async function runGradeCommand(paths: string[], opts: EvalGradeOptions): Promise<boolean> {
+export async function runGradeCommand(paths: string[], opts: EvalGradeOptions): Promise<number> {
   const result = await evalGrade(paths, {
     ...opts,
     progress: (message) => process.stderr.write(`${message}\n`),
   });
   for (const line of formatGradeResult(result)) console.log(line);
-  return result.gatesPassed;
+  return gradeExitCode(result);
 }

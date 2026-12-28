@@ -69,7 +69,7 @@ import {
 } from "@/cli/runDirectory/commands.js";
 import { addLogsSessionCommands } from "@/cli/logsSession/register.js";
 import { addLogsQueryCommands, defaultLogsQueryDeps } from "@/cli/logsQuery/register.js";
-import { inPlaceGradeReport, runGradeCommand } from "@/cli/eval/grade.js";
+import { errorsNotInGradeReport, inPlaceGradeReport, runGradeCommand } from "@/cli/eval/grade.js";
 import { resolveRunStatelog } from "@/cli/eval/logs.js";
 import { evalLs } from "@/cli/eval/ls.js";
 import { runEvalEdit } from "@/cli/eval/edit.js";
@@ -1257,10 +1257,8 @@ export function createProgram(deps: CliDependencies = {}): Command {
           failProjectCommand,
         );
         console.log(`Run completed: ${result.okCount}/${result.tests.length} tests ok`);
-        for (const test of result.tests) {
-          if (test.status === "error") {
-            console.log(`  ${ttyColor.red(`${test.testId} error:`)} ${test.errorMessage ?? ""}`);
-          }
+        for (const test of errorsNotInGradeReport(result.tests)) {
+          console.log(`  ${ttyColor.red(`${test.testId} error:`)} ${test.errorMessage ?? ""}`);
         }
         const cost = result.usageUnknown === true ? "unknown" : `$${result.costUsd.toFixed(2)}`;
         console.log(`total LLM cost: ${cost}`);
@@ -1394,11 +1392,11 @@ export function createProgram(deps: CliDependencies = {}): Command {
         paths: string[],
         opts: { suite?: string; goal?: string; out?: string; parallel?: number },
       ) => {
-        const gatesPassed = await runGradeCommand(paths, { ...opts, config: getConfig() }).catch(
+        const exitCode = await runGradeCommand(paths, { ...opts, config: getConfig() }).catch(
           failProjectCommand,
         );
-        if (!gatesPassed) {
-          process.exit(2);
+        if (exitCode !== 0) {
+          process.exit(exitCode);
         }
       },
     );

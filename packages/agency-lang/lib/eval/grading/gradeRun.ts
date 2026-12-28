@@ -367,27 +367,27 @@ function entryFor(snapshot: RunDirectorySnapshot, trace: Trace, ctx: GradingCont
   const record = harnessWroteTrace ? withUnknownsGuarded(wholeRecord) : wholeRecord;
   const outputs = record.evalOutputs ?? [];
   const workdir = ctx.workdirOverride ?? runDirPaths(snapshot.dir).workdirDir;
+  const ended = runRow !== null && runRow.kind === "run" ? runRow.ended : traceEnding(trace);
+  const error = runRow !== null && runRow.kind === "run" ? runRow.error : undefined;
   const run: LoadedRun = {
     output: outputs.length === 0 ? null : (outputs[outputs.length - 1].value as Json),
     traceId: trace.traceId,
     workdir: fs.existsSync(workdir) ? workdir : "",
     record,
+    ended,
+    ...(error === undefined ? {} : { error }),
   };
   const humanFeedback = humanFeedbackFor(snapshot, trace.traceId);
   const graders = runRow !== null && runRow.kind === "run" ? runRow.graders : undefined;
   const harness = runRow !== null && runRow.kind === "run" ? runRow.harness : undefined;
   const graderFiles = runRow !== null && runRow.kind === "run" ? runRow.graderFiles : undefined;
-  const ended = runRow !== null && runRow.kind === "run" ? runRow.ended : traceEnding(trace);
   // The run row still says how a run ended; letting the graders see a run
   // that stopped early gives up only the automatic zero. A void run broke
   // for reasons that say nothing about the agent, so it is never graded.
   if (ended === "ok" || (ended !== "void" && gradesFailedRuns(test, ctx.graders))) {
     return { test, run, humanFeedback, graders, harness, graderFiles };
   }
-  const detail =
-    runRow !== null && runRow.kind === "run" && runRow.error !== undefined
-      ? `: ${runRow.error}`
-      : "";
+  const detail = error === undefined ? "" : `: ${error}`;
   return {
     test,
     humanFeedback,
@@ -538,7 +538,7 @@ async function runGrader(grader: BaseGrader, input: GraderInput, test: Test): Pr
     return await grader.run(input);
   } catch (error) {
     if (error instanceof AgentStatelogNeeded) {
-      throw new Error(unknownReadMessage(error, grader, test));
+      throw new AgentStatelogNeeded(error.field, unknownReadMessage(error, grader, test));
     }
     const message = error instanceof Error ? error.message : String(error);
     warn(`${test.id}: grader ${grader.name()} failed: ${message}`);

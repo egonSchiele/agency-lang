@@ -108,23 +108,51 @@ describe("grading one trace (through gradeRun on a directory of one)", () => {
     expect(finished).toBe(true);
   });
 
-  it("times, outputs, and errors stay readable without the agent's own statelog", async () => {
+  it("times and outputs stay readable without the agent's own statelog", async () => {
     const runDir = makeRun({ output: "x", agentStatelog: false });
     const [seconds] = buildGraders([
       { kind: "number", name: "seconds", measure: "agentSeconds", max: 60 },
     ]);
     const reads = grader(
       ({ record }) =>
-        record.durationMs >= 0 &&
-        record.startedAtMs > 0 &&
-        record.evalOutputs[0].value === "x" &&
-        record.errors.length === 0,
+        record.durationMs >= 0 && record.startedAtMs > 0 && record.evalOutputs[0].value === "x",
       { name: "reads" },
     );
 
     const card = await gradeRun(runDir, ctx([seconds, reads]));
 
     expect(card.objective()).toBe(1);
+  });
+
+  it("a function that counts errors is refused for such a run, as the errors count is", async () => {
+    const runDir = makeRun({ output: "x", agentStatelog: false });
+    const [asData] = buildGraders([{ kind: "count", name: "no-errors", count: "errors", max: 0 }]);
+    const asFunction = grader(({ record }) => record.errors.length === 0, { name: "no-errors" });
+
+    // `rejects` is avoided here. When the pass wrongly succeeds, vitest
+    // prints the scorecard, and printing a guarded record throws.
+    const outcome = await gradeRun(runDir, ctx([asFunction])).then(
+      (card) => `graded: ${card.objective()}`,
+      (error: Error) => error.message,
+    );
+
+    expect(asData.needsAgentStatelog()).toBe(true);
+    expect(outcome).toMatch(/^a: grader no-errors read record\.errors, which is unknown/);
+  });
+
+  it("gives a grader how the run ended, which is known for every run", async () => {
+    let seen: { ended?: string; error?: string } = {};
+    const spy = grader(
+      ({ ended, error }) => {
+        seen = { ended, error };
+        return 1;
+      },
+      { name: "spy" },
+    );
+
+    await gradeRun(makeRun({ output: "x", agentStatelog: false }), ctx([spy]));
+
+    expect(seen).toEqual({ ended: "ok", error: "" });
   });
 
   it("a must-pass grader that throws fails its gate", async () => {

@@ -356,14 +356,19 @@ class AgentRunner {
 
   /** Append what the workdir contained, so "the agent read a file nobody
    *  seeded" is diagnosable from error.txt alone — and the fix differs by
-   *  what kind of file is missing. */
+   *  what kind of file is missing. Only an agent file has its imports
+   *  scanned, so only its run can be missing one of them. */
   private withSeedListing(errorMessage: string): string {
     const listed = this.seededFiles.slice(0, MAX_LISTED_SEEDED_FILES).join(", ");
     const truncated = this.seededFiles.length > MAX_LISTED_SEEDED_FILES ? ", …" : "";
+    const closureHint =
+      this.target.kind === "file"
+        ? " If a file the AGENT imports is missing, the closure scan missed it — that is a bug worth reporting."
+        : "";
     return (
       `${errorMessage}\n\nWorkdir was seeded with ${this.seededFiles.length} file(s): ${listed}${truncated}\n` +
-      `If a data file the test needs is missing, add it to the input's "files". ` +
-      `If a file the AGENT imports is missing, the closure scan missed it — that is a bug worth reporting.`
+      `If a data file the test needs is missing, add it to the input's "files".` +
+      closureHint
     );
   }
 }

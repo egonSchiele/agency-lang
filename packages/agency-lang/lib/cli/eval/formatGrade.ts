@@ -27,6 +27,19 @@ export function formatGradeResult(result: EvalGradeResult): string[] {
       (entry) =>
         `${ttyColor.bold(`batch ${entry.batch ?? "(none)"}`)} has no statistics: ${entry.reason}`,
     ),
+    ...formatNotGraded(result.notGraded),
+  ];
+}
+
+/** The runs that got no grades, last, so the reason for a failing exit code
+ *  is the end of the report. */
+function formatNotGraded(notGraded: EvalGradeResult["notGraded"]): string[] {
+  if (notGraded.length === 0) {
+    return [];
+  }
+  return [
+    ttyColor.red(`not graded: ${notGraded.length} ${plural(notGraded.length, "run")}`),
+    ...notGraded.flatMap((run) => [`  ${run.dir}`, `      ${run.reason}`]),
   ];
 }
 

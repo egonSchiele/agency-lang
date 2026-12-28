@@ -7,7 +7,12 @@ import {
   type AgencyValidator,
   type TypeValidationDescriptor,
 } from "./validateChain.js";
+import { AbortedResult } from "./abortedResult.js";
+import { currentRun } from "./asyncContext.js";
+import { AgencyAbort, AgencyCancelledError } from "./errors.js";
 import { interrupt } from "./interrupts.js";
+import { isInCodeThatCannotPause } from "./pause.js";
+import { State } from "./state/stateStack.js";
 import { success, failure, isFailure, isSuccess, type ResultFailure } from "./result.js";
 import { testRun, withTestFrame } from "./__tests__/testHelpers.js";
 
@@ -51,6 +56,32 @@ describe("__validateChain", () => {
       "the validator 'askFirst' raised an interrupt that no handler answered",
     );
     expect(later).not.toHaveBeenCalled();
+  });
+
+  it("throws when a validator was aborted, so the step it runs in stops", async () => {
+    const aborted = AbortedResult.fromError(
+      undefined,
+      new AgencyCancelledError("stopped"),
+      new State(),
+      "judge",
+    );
+    const judge = (async () => aborted) as unknown as AgencyValidator;
+    await expect(__validateChain(testRun(), 4, z.number(), [judge])).rejects.toBeInstanceOf(
+      AgencyAbort,
+    );
+  });
+
+  it("runs a validator as code that cannot pause", async () => {
+    const seen: boolean[] = [];
+    const look: AgencyValidator = async (v) => {
+      const run = currentRun();
+      seen.push(isInCodeThatCannotPause(run, run.stack));
+      return success(v);
+    };
+    const run = testRun();
+    await __validateChain(run, 4, z.number(), [look]);
+    expect(seen).toEqual([true]);
+    expect(isInCodeThatCannotPause(run, run.stack)).toBe(false);
   });
 
   it("short-circuits on first validator failure", async () => {

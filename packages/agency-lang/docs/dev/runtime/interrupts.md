@@ -426,6 +426,35 @@ instead of throwing. The pieces, and where they live:
   everything downstream — `AbortedResult`, the level rule, `finalize`,
   the guard boundary's conversion — is untouched.
 
+### A guard trip in code that cannot pause
+
+Some code can never pause: a handler function, a callback, a validator, a
+hidden-tools function, and a `finalize` block. `isInCodeThatCannotPause`
+(`lib/runtime/pause.ts`) says whether the run is in one of them.
+
+A guard can still trip there, in an `llm()` call for example. `raiseOneTrip`
+asks every handler first, and an approval or a rejection stands. When no
+handler decides, it throws the trip's error, as it does for a rejection. It
+does not store the question's id in `stack.other`.
+
+The id matters because it means "a person has this question". The next check
+that finds it raises the same question again and does not ask the handlers.
+Storing it for a question that never left the run would skip a handler that
+now wants to reject (issue #1771).
+
+The error stops the callback or validator. Its `llm()` call ends as a failed
+call does, so it leaves no saved frame behind. A leftover frame would be worse
+than untidy: after a later pause and resume, no guard trips while a saved frame
+is unclaimed (`tripWaitsForPausedFrame`).
+
+**The error can be dropped.** A thread block drops what its `onThreadEnd`
+callbacks throw, and a `finalize` block that throws loses its value and nothing
+else. A cost guard looks at its total at every check, so it trips again at the
+next model call. A time guard reports its trip once. So at each step where the
+run can stop, `raiseDroppedTripsAgain` lets a guard that has already reported
+its trip report it again. If the error were still on its way to the guard, no
+such step would be running. This also covers `--max-time`.
+
 ## The guard construct (guard keyword)
 
 `guard(...) { }` is a language construct that desugars, in the
@@ -726,7 +755,8 @@ carriers. `StateStack.executingHandlerEntries` is the loss-proof one: the
 dispatcher mirrors each executing handler entry onto the raising branch's
 stack, branch stacks inherit a snapshot of it through `runBatch`, and the
 guard-trip machinery refuses to surface (it throws the original trip error
-instead) while the list is non-empty. Every interrupt-pause checkpoint site
+instead) while the list is non-empty. It refuses in the same way in any other
+code that cannot pause (`isInCodeThatCannotPause`). Every interrupt-pause checkpoint site
 calls `stack.assertNoExecutingHandlers()`, which walks the branch subtree
 and fails loudly if the impossible happens. The `executingHandlers.ts`
 frame list remains, but only for what the stack cannot express: per-lineage

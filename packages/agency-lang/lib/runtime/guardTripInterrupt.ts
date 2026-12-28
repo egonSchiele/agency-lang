@@ -5,6 +5,7 @@ import type { RuntimeContext } from "./state/context.js";
 import {
   checkpointInterrupts,
   interrupt,
+  interruptSummary,
   interruptWithHandlers,
   isApproved,
   isRejected,
@@ -14,6 +15,7 @@ import {
 import renderGuardTripMessage from "../templates/runtime/guardTripMessage.js";
 import type { SourceLocationOpts } from "./state/checkpointStore.js";
 import type { Run } from "./asyncContext.js";
+import { canStopHere, isInCodeThatCannotPause } from "./pause.js";
 
 /**
  * Cost-guard trips as interrupts (resumable-guards PR 2).
@@ -90,10 +92,11 @@ async function raiseOneTrip(
 ): Promise<Interrupt[] | undefined> {
   const scope = GuardScope.resolve(stack, tripped)!;
   const key = guardTripKey(tripped);
-  // Reads the STACK mark, not the executing-handlers ALS: the pause
-  // refusals must survive the ALS coming up empty (issue #616), and the
-  // stack is reachable here as a plain parameter.
-  const inHandler = stack.executingHandlerEntries.length > 0;
+  // A callback, say, cannot pause, so an unanswered trip in one never gets
+  // to a person. The interrupt would be thrown away, and an id stored for it
+  // would make the next guard check raise it again without asking the
+  // handlers. So the trip is refused here, and no id is stored.
+  const cannotPause = isInCodeThatCannotPause(run, stack);
 
   // Resume path FIRST: an answered question must never re-ask. The key
   // is derived from guard state (see guardTripKey), so a replay of THIS
@@ -107,12 +110,12 @@ async function raiseOneTrip(
       applyVerdict(recorded, scope, tripped, err, stack);
       return undefined;
     }
-    // A persisted open question must not re-surface from inside a
-    // handler: re-surfacing pauses, and a handler cannot pause. The
-    // trip stands as a rejection; the guard boundary converts it. The
-    // stale key is dropped so a later out-of-handler replay does not
-    // resurrect a question whose trip already resolved as a rejection.
-    if (inHandler) {
+    // Re-surfacing pauses, so a persisted open question must not
+    // re-surface from code that cannot pause. The trip stands as a
+    // rejection; the guard boundary converts it. The stale key is dropped
+    // so a later guard check does not resurrect a question whose trip
+    // already resolved as a rejection.
+    if (cannotPause) {
       delete stack.other[key];
       throw err;
     }
@@ -170,12 +173,17 @@ async function raiseOneTrip(
       // then hand the batch to the PromptRunner step for its snapshot +
       // checkpoint + bailout machinery.
       const interrupts = verdict as Interrupt[];
-      // Inside a handler, renderVerdict already refuses unanswered
-      // raises when its ALS is intact — this stack-read check is the
-      // one that holds when the ALS is not. Reaching it means a pause
-      // was about to be persisted from inside a handler; fail as the
-      // rejection it must be, never as serialized state.
-      if (inHandler) {
+      // Every handler has been asked and none decided. renderVerdict
+      // already refuses this inside a handler function; this check also
+      // covers a callback, a validator, and a finalize block.
+      if (cannotPause) {
+        const [unanswered] = interrupts;
+        run.log.interruptResolved({
+          interruptId: unanswered.interruptId,
+          outcome: "rejected",
+          resolvedBy: null,
+          interrupt: interruptSummary(unanswered),
+        });
         throw err;
       }
       stack.other[key] = interrupts[0].interruptId;
@@ -337,6 +345,25 @@ export function throwRetryForResumableTrip(
     decisionRequest,
   });
   throw new GuardTripRetry(trippedGuard.guardId);
+}
+
+/** Let a time guard report its trip again when the first report was dropped.
+ *
+ *  A time guard throws its trip once, and the error travels up to the
+ *  guard's block. It can be dropped on the way: a thread block drops
+ *  whatever its `onThreadEnd` callbacks throw. The guard would then never
+ *  stop anything again.
+ *
+ *  While the error is travelling, only callbacks and `finalize` blocks run,
+ *  and the step that removes the guard. The run can't stop in any of them.
+ *  So when a step starts where the run can stop, and a guard has already
+ *  reported its trip, that report was dropped. The caller must not call this
+ *  for a halted runner, which passes through its remaining steps without
+ *  running them. */
+export function raiseDroppedTripsAgain(run: Run, stack: StateStack): void {
+  if (!stack.guards.some((guard) => guard.tripWasReported())) return;
+  if (!canStopHere(run, stack)) return;
+  stack.guards.forEach((guard) => guard.reportTripAgain());
 }
 
 /** The RUNNER surface for the same question the prompt gates ask: called

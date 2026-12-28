@@ -2,7 +2,7 @@ import { withThreadEndHooksEvents } from "./threadEndHooksEvents.js";
 import { nanoid } from "nanoid";
 import type { GlobalStore } from "./state/globalStore.js";
 import { assertUsable, withChildRun, type Run } from "./asyncContext.js";
-import { raiseGuardTripsAtStep } from "./guardTripInterrupt.js";
+import { raiseDroppedTripsAgain, raiseGuardTripsAtStep } from "./guardTripInterrupt.js";
 import { debugStep } from "./debugger.js";
 import { RunControlSignal, readCause } from "./errors.js";
 import { HaltSignal } from "./haltSignal.js";
@@ -400,6 +400,9 @@ export class Runner {
    *  dangling tool_use, because the tool call completes on resume. */
   private async maybeRaiseGuardTrip(id: number, run: Run): Promise<boolean> {
     if (!this.stack) return false;
+    // A halted runner passes through its remaining steps. The trip that
+    // halted it may still be on its way to the guard.
+    if (!this.halted) raiseDroppedTripsAgain(run, this.stack);
     if (this.stack.firstRaisableTrip() === null) return false;
     return raiseGuardTripsAtStep({
       frame: this.frame,

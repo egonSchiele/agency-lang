@@ -1,0 +1,33 @@
+// The import turns on `thread(summarize: true)`: a model call summarizes the
+// thread when its block ends.
+import { listThreads } from "std::thread"
+
+// The draft and its summary together go over the guard's limit, so the guard
+// trips in the summary call, which cannot pause. The handler decides nothing
+// while writing. It is asked again before the next model call, and rejects.
+// See issue #1771. A model call costs $0.000002 with the test provider.
+
+let phase = "writing"
+let asked: string[] = []
+
+node main() {
+  let ok = false
+  handle {
+    const result = guard(cost: $0.000003) {
+      thread(label: "draft", summarize: true) {
+        const draft: string = llm("write a draft")
+      }
+      phase = "publishing"
+      const reply: string = llm("publish it")
+      return reply
+    }
+    ok = isSuccess(result)
+  } with (request) {
+    asked.push("handler asked while ${phase}")
+    if (phase == "publishing") {
+      return reject()
+    }
+    return pass()
+  }
+  return { asked: asked, ok: ok }
+}

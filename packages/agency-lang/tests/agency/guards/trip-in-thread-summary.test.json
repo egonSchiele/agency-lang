@@ -1,0 +1,29 @@
+{
+  "tests": [
+    {
+      "nodeName": "main",
+      "description": "A cost guard trips in the summary call of thread(summarize: true). The handler is asked again while publishing, and its rejection stands.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"handler asked while writing\",\"handler asked while publishing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "the draft"
+        },
+        {
+          "return": {
+            "summary": "a summary"
+          }
+        },
+        {
+          "return": "published"
+        }
+      ]
+    }
+  ]
+}

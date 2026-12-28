@@ -1,0 +1,153 @@
+{
+  "tests": [
+    {
+      "nodeName": "threadEndCallback",
+      "description": "A cost guard trips in an onThreadEnd callback. The handler is asked again while publishing, and its rejection stands.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\",\"outer while publishing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "draft"
+        },
+        {
+          "return": "note"
+        },
+        {
+          "return": "published"
+        }
+      ]
+    },
+    {
+      "nodeName": "functionStartCallback",
+      "description": "A cost guard trips in an onFunctionStart callback. The handler is asked, nobody decides, and the guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "draft"
+        },
+        {
+          "return": "note"
+        },
+        {
+          "return": "published"
+        }
+      ]
+    },
+    {
+      "nodeName": "resumeAfterCallback",
+      "description": "The run pauses and resumes after a callback was stopped by a trip. The guard still trips after the resume.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\",\"outer while publishing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "draft"
+        },
+        {
+          "return": "note"
+        },
+        {
+          "return": "published"
+        }
+      ]
+    },
+    {
+      "nodeName": "validator",
+      "description": "A cost guard trips in a validator. The handler is asked, nobody decides, and the guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "draft"
+        },
+        {
+          "return": "good"
+        },
+        {
+          "return": "published"
+        }
+      ]
+    },
+    {
+      "nodeName": "finalizeOverTime",
+      "description": "An outer time guard runs out in an inner guard's finalize block. The handler and then the person are asked at the next statement, and the person grants more time.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"inner while writing\",\"outer while writing\",\"outer while writing\"],\"ok\":true}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "fakeClock": true,
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": {
+            "maxTime": 60000
+          }
+        }
+      ]
+    },
+    {
+      "nodeName": "threadEndOverTime",
+      "description": "A time guard runs out in an onThreadEnd callback, and a handler rejects more time. The guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while publishing\",\"outer while publishing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "fakeClock": true
+    },
+    {
+      "nodeName": "threadEndPersonGrantsTime",
+      "description": "A time guard runs out in an onThreadEnd callback and no handler decides. The person is asked at the next statement and grants more time.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\",\"outer while writing\"],\"ok\":true}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "fakeClock": true,
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": {
+            "maxTime": 60000
+          }
+        }
+      ]
+    }
+  ]
+}

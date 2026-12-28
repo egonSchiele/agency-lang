@@ -46,6 +46,7 @@ while (hasInterrupts(result.data)) {
 
 Note that:
 - Callback bodies cannot raise interrupts. 
+- A model call in a callback counts toward the [guards](/guide/guards) around the code that called it. If a guard runs out there, your handlers are asked for more budget as usual. If none of them approves, the callback stops. After `onThreadEnd`, the guard asks again before the work goes on. After any other callback, the guard fails.
 - Callbacks can't change the flow of execution.
 
 ## List of hooks

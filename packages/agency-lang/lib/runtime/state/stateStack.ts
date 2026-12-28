@@ -138,6 +138,10 @@ export class State {
    *  Its frame is released like any other, and its call has not finished. */
   paused = false;
 
+  /** Live-only: this frame came from a checkpoint, and a call has taken
+   *  it. `__storeArguments` reads it to tell a resumed call from a new one. */
+  resumed = false;
+
   constructor(
     opts: {
       args?: Record<string, any>;
@@ -1140,6 +1144,7 @@ export class StateStack {
       this.removeWaiting(saved);
       this.stack.push(saved);
       saved.calledFrom = from;
+      saved.resumed = true;
       return saved;
     }
     const frame = new State();

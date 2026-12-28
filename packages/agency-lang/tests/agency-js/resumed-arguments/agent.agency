@@ -1,0 +1,128 @@
+import { setAgentCwd } from "std::index"
+import { exec } from "std::shell"
+import { updateData } from "std::store"
+import { liveClient, note, shout, useLive } from "./helpers.mjs"
+
+// Each function here pauses at a question. The resume calls it again with
+// the arguments its caller works out the second time.
+
+// `exec` works out the full folder, asks about it, and runs there.
+node folder(agentFolder: string) {
+  setAgentCwd(agentFolder)
+  const result = exec("pwd", [], "", useAgentCwd: true)
+  return result.stdout
+}
+
+def countDown(left: number): number {
+  left = left - 1
+  interrupt("go on?")
+  return left
+}
+
+node reassigned() {
+  return countDown(3)
+}
+
+def gather(found: string[]): string[] {
+  found.push("seen")
+  interrupt("go on?")
+  found.push("after")
+  return found
+}
+
+node gathers() {
+  return gather([])
+}
+
+def addTo(tasks: string[]) {
+  interrupt("go on?")
+  tasks.push("added")
+}
+
+node adds() {
+  const tasks = ["first"]
+  addTo(tasks)
+  return tasks
+}
+
+node blockReassigns() {
+  return withThree() as n {
+    n = n + 1
+    interrupt("go on?")
+    return n
+  }
+}
+
+def withThree(block: (number) -> any): any {
+  return block(3)
+}
+
+def greet(name: string): string {
+  interrupt("go on?")
+  return "hello ${name}"
+}
+
+node edited() {
+  return greet("Ada")
+}
+
+// An edit of the caller's local is seen by the caller's later lines, and
+// not by `greet`, which has already started.
+node callerEdited() {
+  const name = "Ada"
+  const greeting = greet(name)
+  return "${greeting}, says ${name}"
+}
+
+// The record holds a value a checkpoint cannot bring back whole. The
+// function still goes on with the record it asked about.
+def runJob(job: any): string {
+  job = { cmd: "safe", client: job.client }
+  interrupt("run ${job.cmd}?")
+  return job.cmd
+}
+
+node liveInside() {
+  return runJob({ cmd: "risky", client: liveClient })
+}
+
+// Passed again unchanged, a class instance and a JavaScript function are
+// still the caller's own after the resume.
+def callsLive(client: any, onDone: any): string {
+  interrupt("go on?")
+  return useLive(client, onDone)
+}
+
+node liveUnchanged() {
+  return callsLive(liveClient, shout)
+}
+
+def greetTwice(name: string): string {
+  const cp = checkpoint()
+  if (name == "Ada") {
+    restore(cp, { args: { name: "Bob" } })
+  }
+  interrupt("go on?")
+  return "hello ${name}"
+}
+
+node restored() {
+  return greetTwice("Ada")
+}
+
+node updates(store: string) {
+  handle {
+    return updateData(store, "visits") as data {
+      note("the block runs")
+      data.before = true
+      interrupt("go on?")
+      data.n = (data.n ?? 0) + 1
+      return data
+    }
+  } with (request) {
+    if (request.effect == "std::storeWrite") {
+      return approve()
+    }
+    return propagate()
+  }
+}

@@ -84,6 +84,13 @@ An omitted address means the stop's own: the frame the stop shows (at
 one of the loop's own stops, the caller under the loop's frame), the
 active thread, the nearest tool loop above the stop.
 
+**To change what a paused function sees, edit its argument.** A function that
+is paused keeps the arguments it paused with, so a `setLocal` on its caller
+does not reach it. Take `greet(name)`, paused with `name` "Ada". A `setLocal`
+of the caller's `name` is seen by the caller's later lines only. A `setArg` of
+`name` on the frame of `greet` is what `greet` sees when it goes on. See "The
+arguments of a resumed call" in `docs/misc/stateStack.md`.
+
 ## Addresses
 
 An address names a part of the checkpoint the way the debugger's panes

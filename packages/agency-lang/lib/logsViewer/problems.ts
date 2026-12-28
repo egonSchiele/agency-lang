@@ -127,7 +127,7 @@ function awaitingResponse(events: EventEnvelope[]): boolean {
     const id = typeof event.data.interruptId === "string" ? event.data.interruptId : "";
     latest[id] = String(event.data.outcome ?? "");
   }
-  return Object.values(latest).some((outcome) => outcome === "propagated" || outcome === "passed");
+  return Object.values(latest).some(sentToPerson);
 }
 
 /** One pause of the run: an interrupt went to a person, and the run
@@ -155,6 +155,28 @@ function promptPauses(leaves: { node: TreeNode; at: number }[]): RunPause[] {
     }));
 }
 
+/** Whether an `interruptResolved` outcome says the interrupt was sent on to
+ *  a person: a handler propagated it, or every handler passed. */
+function sentToPerson(outcome: unknown): boolean {
+  return outcome === "propagated" || outcome === "passed";
+}
+
+/** Whether the run answered this interrupt itself after sending it on, so
+ *  it never stopped. The log shows that as a later resolution of the same
+ *  interrupt that names no person. An MCP tool call no handler answered is
+ *  logged this way, `passed` and then `rejected`: the call cannot pause, so
+ *  the run refuses it and goes on. `later` is every event after `sent`. */
+function answeredWithoutPausing(sent: { node: TreeNode }, later: { node: TreeNode }[]): boolean {
+  const id = sent.node.event!.data.interruptId;
+  const answer = later.find((entry) => {
+    const data = entry.node.event!.data;
+    return (
+      data.type === "interruptResolved" && data.interruptId === id && !sentToPerson(data.outcome)
+    );
+  });
+  return answer !== undefined && answer.node.event!.data.resolvedBy !== "user";
+}
+
 export function runPauses(trace: TreeNode): RunPause[] {
   const leaves = walkNodes(trace)
     .filter((node) => node.event !== undefined)
@@ -164,11 +186,12 @@ export function runPauses(trace: TreeNode): RunPause[] {
   const starts = leaves.filter((entry) => entry.node.event!.data.type === "agentStart");
   const answers = leaves.filter((entry) => entry.node.event!.data.resolvedBy === "user");
   const surfaced = leaves
-    .filter((entry) => {
+    .filter((entry, index) => {
       const data = entry.node.event!.data;
       return (
         data.type === "interruptResolved" &&
-        (data.outcome === "propagated" || data.outcome === "passed")
+        sentToPerson(data.outcome) &&
+        !answeredWithoutPausing(entry, leaves.slice(index + 1))
       );
     })
     .map((entry) => {

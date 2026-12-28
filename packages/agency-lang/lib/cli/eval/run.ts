@@ -24,6 +24,9 @@ export type EvalRunCliOptions = {
   agent?: string;
   /** Command agent target: the command string with a {input} placeholder. */
   agentCmd?: string;
+  /** `--no-agent-statelog` sets this false: `agentCmd` is not an Agency
+   *  program, so the harness writes the statelog. */
+  agentStatelog?: boolean;
   /** The test suite: a JSON file, a directory, or a git source. */
   suite?: string;
   /** One inline test with this input text; no suite file needed. */
@@ -75,7 +78,11 @@ export async function evalRun(
 ): Promise<SuiteRunResult> {
   // Resolve first: exactly-one-of and the {input}-placeholder check belong
   // before anything loads or runs.
-  const target = resolveEvalTarget({ agent: opts.agent, agentCmd: opts.agentCmd });
+  const target = resolveEvalTarget({
+    agent: opts.agent,
+    agentCmd: opts.agentCmd,
+    agentStatelog: opts.agentStatelog,
+  });
   const selection = validateInputSelection(opts);
   const filter: TestFilter = { ids: opts.test, tags: opts.tags };
   if (selection === "input" && !isEmptyFilter(filter)) {

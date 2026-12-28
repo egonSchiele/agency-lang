@@ -271,7 +271,23 @@ npx @agency-lang/mcp auth --revoke github
 
 The tools `mcp()` returns are external and cannot throw Agency interrupts. If you want safety checks on MCP tool usage, you'll need to filter out dangerous tools before passing them to `llm()`.
 
-The `std::mcp` functions are different. Every tool they hand out raises `mcp::call` before it runs, with the server, the tool, and its arguments, so a handler or policy can approve or reject each call. Connecting to a server raises `mcp::connect` first. For a stdio server it has the server's name, command line, and environment. For an HTTP server it has the name and the address, since that address receives the login or headers in your config. Logging out raises `mcp::logout`.
+The `std::mcp` functions are different. Every tool they hand out raises `mcp::call` before it runs, with the server, the tool, and its arguments, so a handler or policy can approve or reject each call.
+
+A rejected call never reaches the server. It returns a failure that carries the reason. A model that made the call reads that reason, and code that made the call can check for it:
+
+```ts
+const states = connectMcpServers(servers)
+const createIssue = states[0].tools[0]
+
+const result = createIssue(title: "Fix login") with reject
+if (result is failure(reason)) {
+  print(reason)
+}
+```
+
+A call that no handler and no policy rule answers is refused as well. An Agency function would pause the run there and wait for a person. An MCP tool call does not pause: its failure reads `Nobody approved "mcp::call", and this call cannot pause to ask.` So give every MCP tool you want called a handler or a policy rule that decides `mcp::call`.
+
+Connecting to a server raises `mcp::connect` first. For a stdio server it has the server's name, command line, and environment. For an HTTP server it has the name and the address, since that address receives the login or headers in your config. Logging out raises `mcp::logout`.
 
 ## Turning an agent into an MCP server
 

@@ -67,30 +67,40 @@ function checklistGrader(spec: ChecklistSpec): BaseGrader {
 const MS_PER_SECOND = 1000;
 const TOKENS_PER_THOUSAND = 1000;
 
-type Measure = { read: (record: EvalRecord) => number; describe: (value: number) => string };
+type Measure = {
+  read: (record: EvalRecord) => number;
+  describe: (value: number) => string;
+  /** False for a measure the harness can take itself. */
+  needsAgentStatelog: boolean;
+};
 
 /** What each measure reads from the record and how its value is shown. */
 const MEASURES: Record<NumberSpec["measure"], Measure> = {
   llmCalls: {
     read: (record) => record.metrics.llmCalls,
     describe: (value) => `${value} LLM calls`,
+    needsAgentStatelog: true,
   },
   costUsd: {
     read: (record) => record.metrics.costUsdTotal,
     describe: formatUsd,
+    needsAgentStatelog: true,
   },
   agentSeconds: {
     // Time a person spent at a prompt is not the agent's time.
     read: (record) => (record.durationMs - (record.metrics.promptWaitMs ?? 0)) / MS_PER_SECOND,
     describe: (value) => `${Math.round(value)}s`,
+    needsAgentStatelog: false,
   },
   tokensIn: {
     read: (record) => record.metrics.tokensInTotal,
     describe: (value) => `${thousands(value)} tokens in`,
+    needsAgentStatelog: true,
   },
   tokensOut: {
     read: (record) => record.metrics.tokensOutTotal,
     describe: (value) => `${thousands(value)} tokens out`,
+    needsAgentStatelog: true,
   },
 };
 
@@ -102,16 +112,19 @@ function thousands(value: number): string {
  *  `zero`, a straight line between, clamped outside. */
 function numberGrader(spec: NumberSpec): BaseGrader {
   const measure = MEASURES[spec.measure];
-  return grader(({ record }) => {
-    const value = measure.read(record);
-    const description = measure.describe(value);
-    if (spec.max !== undefined) {
-      return binary(value <= spec.max, description);
-    }
-    const full = spec.full ?? 0;
-    const zero = spec.zero ?? 0;
-    return scalar(clamp((zero - value) / (zero - full)), description);
-  }, optionsOf(spec));
+  return grader(
+    ({ record }) => {
+      const value = measure.read(record);
+      const description = measure.describe(value);
+      if (spec.max !== undefined) {
+        return binary(value <= spec.max, description);
+      }
+      const full = spec.full ?? 0;
+      const zero = spec.zero ?? 0;
+      return scalar(clamp((zero - value) / (zero - full)), description);
+    },
+    { ...optionsOf(spec), needsAgentStatelog: measure.needsAgentStatelog },
+  );
 }
 
 function clamp(value: number): number {
@@ -154,21 +167,24 @@ function countBounds(spec: CountSpec, count: number): CountBound[] {
  *  earlier kept row had the same tool and arguments. */
 function countGrader(spec: CountSpec): BaseGrader {
   const select = COUNTS[spec.count];
-  return grader(({ record }) => {
-    const kept = select(record).filter(
-      (row) =>
-        (spec.tool === undefined || row.tool === spec.tool) &&
-        (spec.messageStartsWith === undefined ||
-          (row.message ?? "").startsWith(spec.messageStartsWith)),
-    );
-    const rows = spec.repeated === true ? repeats(kept) : kept;
-    const n = rows.length;
-    const bounds = countBounds(spec, n);
-    const failed = bounds.filter((bound) => !bound.holds);
-    const named = failed.length > 0 ? failed : bounds;
-    const labels = named.map((bound) => bound.label).join(", ");
-    return binary(failed.length === 0, `${n} matching row${n === 1 ? "" : "s"}, ${labels}`);
-  }, optionsOf(spec));
+  return grader(
+    ({ record }) => {
+      const kept = select(record).filter(
+        (row) =>
+          (spec.tool === undefined || row.tool === spec.tool) &&
+          (spec.messageStartsWith === undefined ||
+            (row.message ?? "").startsWith(spec.messageStartsWith)),
+      );
+      const rows = spec.repeated === true ? repeats(kept) : kept;
+      const n = rows.length;
+      const bounds = countBounds(spec, n);
+      const failed = bounds.filter((bound) => !bound.holds);
+      const named = failed.length > 0 ? failed : bounds;
+      const labels = named.map((bound) => bound.label).join(", ");
+      return binary(failed.length === 0, `${n} matching row${n === 1 ? "" : "s"}, ${labels}`);
+    },
+    { ...optionsOf(spec), needsAgentStatelog: true },
+  );
 }
 
 function repeats(rows: CountRow[]): CountRow[] {

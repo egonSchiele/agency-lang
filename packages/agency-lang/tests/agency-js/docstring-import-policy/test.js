@@ -1,7 +1,8 @@
-// A file whose docstring interpolates a value runs its top-level code once
-// while it loads, before any policy is installed (#239). A top-level
-// `write(...) with approve` used to write its file at that moment, whatever
-// policy the run had.
+// A file whose docstring interpolates a value used to run its top-level code
+// once while it loaded, before any policy was installed (#239). A top-level
+// `write(...) with approve` wrote its file at that moment, whatever policy
+// the run had. The compiler now writes the constant's text into the
+// description, so loading runs nothing, and these checks keep it so.
 //
 // Every check looks from outside the process, at the files written and the
 // output printed. The value a node returns cannot show the bug, because the

@@ -2,7 +2,7 @@
   "tests": [
     {
       "nodeName": "basic",
-      "input": "25",
+      "args": { "age": 25 },
       "expectedOutput": "\"adult\"",
       "evaluationCriteria": [
         {
@@ -12,7 +12,7 @@
     },
     {
       "nodeName": "basic",
-      "input": "10",
+      "args": { "age": 10 },
       "expectedOutput": "\"child\"",
       "evaluationCriteria": [
         {
@@ -22,7 +22,7 @@
     },
     {
       "nodeName": "returnForm",
-      "input": "500",
+      "args": { "n": 500 },
       "expectedOutput": "\"big\"",
       "evaluationCriteria": [
         {
@@ -42,7 +42,7 @@
     },
     {
       "nodeName": "withInterrupt",
-      "input": "true",
+      "args": { "c": true },
       "expectedOutput": "\"got:approved\"",
       "evaluationCriteria": [
         {
@@ -58,7 +58,7 @@
     },
     {
       "nodeName": "withInterrupt",
-      "input": "false",
+      "args": { "c": false },
       "expectedOutput": "\"got:skipped\"",
       "evaluationCriteria": [
         {
@@ -68,7 +68,7 @@
     },
     {
       "nodeName": "isCondition",
-      "input": "\"ok\"",
+      "args": { "s": "ok" },
       "expectedOutput": "42",
       "evaluationCriteria": [
         {
@@ -78,7 +78,7 @@
     },
     {
       "nodeName": "isCondition",
-      "input": "\"x\"",
+      "args": { "s": "x" },
       "expectedOutput": "-1",
       "evaluationCriteria": [
         {

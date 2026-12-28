@@ -4,7 +4,7 @@
   "tests": [
     {
       "nodeName": "main",
-      "input": "\"Test Title\", \"Hello from Agency\"",
+      "args": { "title": "Test Title", "message": "Hello from Agency" },
       "expectedOutput": "\"notification sent\"",
       "evaluationCriteria": [
         {
@@ -20,7 +20,7 @@
     },
     {
       "nodeName": "main",
-      "input": "\"Test Title\", \"Hello from Agency\"",
+      "args": { "title": "Test Title", "message": "Hello from Agency" },
       "expectedOutput": "\"notification blocked\"",
       "evaluationCriteria": [
         {

@@ -616,7 +616,7 @@ export async function gatherChainOutcome(
 
 /** What a raise site is told when no handler and no policy rule answered
  *  and the run cannot pause to ask anyone. */
-function nobodyToAsk(effect: string): string {
+export function nobodyToAsk(effect: string): string {
   return `Nobody approved "${effect}", and this call cannot pause to ask.`;
 }
 

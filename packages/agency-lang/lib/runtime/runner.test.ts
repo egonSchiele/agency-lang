@@ -1582,7 +1582,7 @@ describe("Runner.fork — mainThread", () => {
   });
 });
 
-describe("a step that pauses again before the call it had paused in", () => {
+describe("a resumed step that stops again", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -1591,9 +1591,9 @@ describe("a step that pauses again before the call it had paused in", () => {
     vi.useRealTimers();
   });
 
-  /** `if (true) { log(); "b" |> ask }`, where `ask` pauses until
+  /** `if (true) { log(); "b" |> ask; log() }`, where `ask` pauses until
    *  `answered`. The call of `ask` belongs to step 2, which also has a
-   *  step inside it, 2.0, that has finished by then. */
+   *  step inside it before the call, 2.0, and one after it, 2.2. */
   async function runMain(
     stack: StateStack,
     answered: boolean,
@@ -1619,6 +1619,7 @@ describe("a step that pauses again before the call it had paused in", () => {
           }
           return [interrupt({ message: "go on?", effect: "demo::ask" } as any)];
         });
+        await runner.step(2, stepRun, async () => {});
       }),
     ).then(
       () => undefined,
@@ -1650,33 +1651,47 @@ describe("a step that pauses again before the call it had paused in", () => {
     expect(runner.halted).toBe(false);
   }
 
-  it("pauses for a time guard that trips once the step has started", async () => {
+  /** A guard is over its limit before the resume reaches `ask`. Its trip
+   *  waits for the paused frame (`StateStack.tripWaitsForPausedFrame`), so
+   *  `ask` gets that frame first and finishes. The run then pauses for the
+   *  guard at the next step, and the resume after that does not call `ask`
+   *  again. */
+  async function expectGuardToTripAfterAsk(
+    resumed: Awaited<ReturnType<typeof runMain>>,
+  ): Promise<void> {
+    expect(resumed.error).toBe(undefined);
+    expect(resumed.asked).toEqual(["b"]);
+    const { effect, checkpoint } = resumed.runner.haltResult[0];
+    expect(effect).toBe("std::guard");
+    expect(checkpoint.stepPath).toBe("2.2");
+    const json = JSON.parse(JSON.stringify(checkpoint.stack));
+    const last = await runMain(restored({ ...json, guards: [] }), true);
+    expect(last.error).toBe(undefined);
+    expect(last.asked).toEqual([]);
+    expect(last.runner.halted).toBe(false);
+  }
+
+  it("gives the paused call its frame before a time guard that fired trips", async () => {
     const stack = await pausedInAsk();
     stack.pushGuard(new TimeGuard(20));
-    const { asked, error, runner } = await runMain(stack, true, {
+    const resumed = await runMain(stack, true, {
       onStepStart: () => vi.advanceTimersByTime(20),
     });
-    expect(error).toBe(undefined);
-    expect(asked).toEqual([]);
-    expect(runner.haltResult[0].effect).toBe("std::guard");
-    await expectAskToGetItsFrame(runner.haltResult);
+    await expectGuardToTripAfterAsk(resumed);
   });
 
   // Work that never waits keeps the guard's timer from firing. The clock
   // alone trips the guard then, and nothing has been aborted.
-  it("pauses for a time guard that trips before its timer fires", async () => {
+  it("gives the paused call its frame before a time guard whose timer has not fired trips", async () => {
     const stack = await pausedInAsk();
     stack.pushGuard(new TimeGuard(20));
-    const { asked, error, runner } = await runMain(stack, true, {
+    const resumed = await runMain(stack, true, {
       onStepStart: () => {
         const later = performance.now() + 25;
         vi.spyOn(performance, "now").mockReturnValue(later);
       },
     });
-    expect(error).toBe(undefined);
-    expect(asked).toEqual([]);
-    expect(runner.haltResult[0].effect).toBe("std::guard");
-    await expectAskToGetItsFrame(runner.haltResult);
+    await expectGuardToTripAfterAsk(resumed);
   });
 
   it("pauses for a debugger stop", async () => {

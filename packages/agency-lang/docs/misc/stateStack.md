@@ -218,8 +218,10 @@ returns, `refuseSkippedCall` looks for a saved frame of theirs that is still
 waiting. Finding one is an error too. Without it the function would return
 normally and the approved work would never be done.
 
-A resume can also stop again before it reaches the call, for a debugger stop
-or a guard trip. That is not an error, and the saved frame keeps waiting.
+A resume can also stop again before it reaches the call, for a debugger stop.
+That is not an error, and the saved frame keeps waiting. A guard's trip does
+not stop it there: the trip waits until the paused call has its frame (see "A
+guard's trip during a resume" in `docs/dev/runtime/interrupts.md`).
 
 Three kinds of frame have no such record:
 

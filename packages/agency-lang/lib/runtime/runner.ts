@@ -8,7 +8,7 @@ import { RunControlSignal, readCause } from "./errors.js";
 import { HaltSignal } from "./haltSignal.js";
 import { hasCallbackConsumer, invokeCallbacks, isInsideCallback } from "./hooks.js";
 import { checkpointInterrupts, hasInterrupts } from "./interrupts.js";
-import { pauseAtStep } from "./pause.js";
+import { pauseAtStep, throwIfPauseTaken } from "./pause.js";
 import { __pipeBind } from "./result.js";
 import { nativeTypeReplacer, nativeTypeReviver } from "./revivers/index.js";
 import { makeScrubReplacer, statelogScrubRules } from "./redactForStatelog.js";
@@ -169,8 +169,19 @@ export class Runner {
    *  child counts the calls of this step from zero.
    *
    *  A Runner built without a stack or a thread store (some unit tests)
-   *  makes no child, and `fn` runs under `run` itself. */
+   *  makes no child, and `fn` runs under `run` itself.
+   *
+   *  A pause taken inside `fn` is thrown again however `fn` ended, in place
+   *  of what it returned or threw. */
   private async runInScope<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
+    try {
+      return await this.runInChild(run, fn);
+    } finally {
+      throwIfPauseTaken(this.ctx);
+    }
+  }
+
+  private async runInChild<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
     if (!this.stack || !this.threads) {
       return fn(run);
     }
@@ -279,7 +290,8 @@ export class Runner {
     return hasInterrupts(this.nodeContext ? this.haltResult?.data : this.haltResult);
   }
 
-  /** Resume any paused guards on the active stack. Idempotent — a
+  /** Throw a pause that has already been taken, so that no step starts after
+   *  it. Then resume any paused guards on the active stack. Idempotent — a
    *  guard already in "running" state no-ops. Called at the top of
    *  every step-equivalent entry point (step, hook, pipe, thread,
    *  fork, debugger). After a pause (an input() wait, a fork), the
@@ -288,6 +300,7 @@ export class Runner {
    *  non-serialized runtime state (AbortController, abortSignal
    *  composition) after deserialization. */
   private beforeStep(): void {
+    throwIfPauseTaken(this.ctx);
     this.stack?.guards.forEach((g) => g.resume(this.stack!));
   }
 
@@ -956,6 +969,7 @@ export class Runner {
     handlerFn: RunHandlerFn,
     callback: (runner: Runner, run: Run) => Promise<void>,
   ): Promise<void> {
+    throwIfPauseTaken(this.ctx);
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);
     // A COMPLETED handle block returns here, before pushHandler — its
@@ -1033,6 +1047,7 @@ export class Runner {
   ): Promise<void> {
     // The top skip stays OUTSIDE the try: when we skip here an OUTER construct
     // owns the pending flag, so we must not clear it.
+    throwIfPauseTaken(this.ctx);
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);
     try {
@@ -1140,6 +1155,7 @@ export class Runner {
     // Second arg is the numeric index for arrays, or the value for records.
     callback: (item: any, second: any, runner: Runner, run: Run) => Promise<void>,
   ): Promise<void> {
+    throwIfPauseTaken(this.ctx);
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);
     if (this.getCounter() > id) return;
@@ -1245,6 +1261,7 @@ export class Runner {
     condition: (run: Run) => boolean | Promise<boolean>,
     callback: (runner: Runner, run: Run) => Promise<void>,
   ): Promise<void> {
+    throwIfPauseTaken(this.ctx);
     if (this.shouldSkip()) return;
     await this.pauseIfRequested(id, run);
     if (this.getCounter() > id) return;

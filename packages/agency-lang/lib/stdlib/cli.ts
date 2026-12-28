@@ -14,7 +14,12 @@ import { _promptsCommandPalette, type PaletteChoice } from "./prompts.js";
 import { footerDivider, optionRows, type InterruptItem } from "./interruptRows.js";
 import { visualWidth, wrapText } from "./layout/ansi.js";
 import { escapedTurnText, hasInterrupts } from "../runtime/interrupts.js";
-import { isAbortError, makeAbortCause, AgencyCancelledError } from "../runtime/errors.js";
+import {
+  isAbortError,
+  makeAbortCause,
+  AgencyCancelledError,
+  RunControlSignal,
+} from "../runtime/errors.js";
 import { exitProcessNow } from "../runtime/exitProcess.js";
 import { herdrReporter, type HerdrReporter } from "./herdr.js";
 import { buildCompleter, listDirUnder } from "./cliCompleter.js";
@@ -1584,6 +1589,11 @@ export async function _runLineRepl(
       reply = await callBridgeFn(lineRun, onSubmit, line);
     } catch (err: any) {
       stopActiveSpinner();
+      // A pause or a restore unwinds the whole run. It is no error of this
+      // turn.
+      if (err instanceof RunControlSignal) {
+        throw err;
+      }
       const tokensAfter = readTokenSnapshot(lineRun.ctx);
       if (isAbortError(err)) {
         // User pressed Esc: the turn was cancelled, not a real failure.

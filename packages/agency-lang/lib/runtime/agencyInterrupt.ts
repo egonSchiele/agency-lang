@@ -115,6 +115,7 @@
  */
 import { currentRun, type Run } from "./asyncContext.js";
 import { HaltSignal } from "./haltSignal.js";
+import { throwIfPauseTaken } from "./pause.js";
 import {
   interruptWithHandlers,
   isApproved,
@@ -155,6 +156,8 @@ export async function interruptFor<T = unknown>(
   opts: InterruptOpts<T>,
 ): Promise<InterruptResponse> {
   const { ctx, callsite, runner, stack } = rt;
+  // A raise from a `catch` that caught the pause asks nobody.
+  throwIfPauseTaken(ctx);
   if (!runner) {
     throw new Error(
       "agency.interrupt() called without an active Runner. " +

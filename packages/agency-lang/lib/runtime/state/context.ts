@@ -16,7 +16,7 @@ import { reviveNative } from "../revivers/index.js";
 import type { CoverageCollector } from "../coverageCollector.js";
 import { newCoverageCollector } from "#platform";
 import { AgencyCancelledError, makeAbortCause } from "../errors.js";
-import type { AbortCause } from "../errors.js";
+import type { AbortCause, PauseSignal } from "../errors.js";
 import type { Clock } from "../clock.js";
 import { defaultHost } from "#default-host";
 import { withClock, type Host, type ParentChannel } from "../../host/host.js";
@@ -191,6 +191,10 @@ export class RuntimeContext<T> {
   /** Set by an external pause signal. The runner honours it at the next
    *  step boundary by stamping a checkpoint and throwing PauseSignal. */
   pauseRequested: boolean;
+  /** The pause this run has taken and is unwinding for. Every step throws
+   *  it again when it starts or ends, so a TypeScript helper that catches
+   *  it cannot make the program go on. See `throwIfPauseTaken`. */
+  pauseTaken: PauseSignal | null;
   _pendingArgOverrides?: PendingArgOverrides;
   _restoreCount: number;
   /** The next `restore` is not counted against `maxRestores`. The cap is
@@ -485,6 +489,7 @@ export class RuntimeContext<T> {
     this._skipNextCheckpoint = false;
     this.beforeCheckpoint = [];
     this.pauseRequested = false;
+    this.pauseTaken = null;
     this._restoreCount = 0;
     this._nextRestoreUncounted = false;
     this._toolCallDepth = 0;
@@ -689,6 +694,7 @@ export class RuntimeContext<T> {
     execCtx._skipNextCheckpoint = false;
     execCtx.beforeCheckpoint = [];
     execCtx.pauseRequested = false;
+    execCtx.pauseTaken = null;
     execCtx._restoreCount = 0;
     execCtx._nextRestoreUncounted = false;
     execCtx._toolCallDepth = 0;

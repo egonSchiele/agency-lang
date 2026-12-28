@@ -30,6 +30,7 @@ export async function pausedReturnObject(
   execCtx: RuntimeContext<any>,
   signal: PauseSignal,
 ): Promise<RunNodeCoreResult<PausedCheckpoint>> {
+  execCtx.pauseTaken = null;
   if (!execCtx.runId) {
     throw new Error("Paused run has no run id");
   }
@@ -41,6 +42,24 @@ export async function pausedReturnObject(
   return returnObject;
 }
 
+/** Throw the pause this run has already taken, if it has taken one. A cancel
+ *  wins over it, as it does over a pause that is only requested.
+ *
+ *  A pause unwinds the program by throwing, and a TypeScript helper with a
+ *  `try` around `run.call(fn)` catches what it throws:
+ *
+ *    try { return await run.call(fn); } catch { return "fallback"; }
+ *
+ *  The checkpoint is already stamped by then, so nothing the helper returns
+ *  or throws may reach the program. */
+export function throwIfPauseTaken(ctx: RuntimeContext<any>): void {
+  if (!ctx.pauseTaken) {
+    return;
+  }
+  ctx.throwIfCancelled();
+  throw ctx.pauseTaken;
+}
+
 type PauseAtStepArgs = {
   ctx: RuntimeContext<any>;
   /** The logger of the run that is pausing. */
@@ -50,7 +69,8 @@ type PauseAtStepArgs = {
 };
 
 /** Honour an external pause at a step boundary: stamp a checkpoint here,
- *  record it, clear the request, and unwind with PauseSignal. The step
+ *  log it, clear the request, and unwind with PauseSignal. The signal is
+ *  kept on the context until the run's loop catches it. The step
  *  counter has not advanced, so a resume re-enters this same statement. */
 export async function pauseAtStep({ ctx, log, stack, location }: PauseAtStepArgs): Promise<never> {
   ctx.throwIfCancelled();
@@ -65,5 +85,6 @@ export async function pauseAtStep({ ctx, log, stack, location }: PauseAtStepArgs
     sourceLocation: location,
   });
   ctx.pauseRequested = false;
-  throw new PauseSignal(checkpoint);
+  ctx.pauseTaken = new PauseSignal(checkpoint);
+  throw ctx.pauseTaken;
 }

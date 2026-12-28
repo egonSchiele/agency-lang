@@ -419,6 +419,9 @@ export class Runner {
    *  this step. The flag stays set, and the next step that can take it
    *  does, when this step is:
    *  - one the run cannot stop at (`canStopHere`);
+   *  - in a call that its caller's step made after another call. A resume
+   *    runs that step again and would make the first call a second time, so
+   *    it refuses. A raise asks the same question before a person sees it;
    *  - on a branch stack (a tool call, fork, or parallel block). Interrupts
    *    from a branch are re-stamped against the parent stack where the
    *    branches join, after the join saves branch threads and globals. A
@@ -433,7 +436,7 @@ export class Runner {
     if (!stack || stack !== this.ctx.stateStack || this.ctx.isInsideToolCall()) {
       return;
     }
-    if (!this.canStopHere(run)) {
+    if (!this.canStopHere(run) || stack.whyPauseCannotResume(this.frame) !== null) {
       return;
     }
     await pauseAtStep({

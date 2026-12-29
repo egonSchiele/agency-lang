@@ -377,8 +377,9 @@ async function fireWithGuard(
     // the work it stopped would look like it had been skipped on purpose.
     if (error instanceof RunInUseError) throw error;
     // Real JS errors (e.g. a callback body crashed) are logged and dropped.
-    // Callback bodies cannot raise interrupts (typechecker-enforced), so
-    // there is no interrupt path to surface here.
+    // There is no interrupt to surface here. The typechecker keeps
+    // `interrupt` out of callback bodies, and a guard trip that no handler
+    // settles is thrown (isInCodeThatCannotPause).
     console.error(`[agency] ${errorLabel} callback error:`, error);
   }
 }

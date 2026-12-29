@@ -112,7 +112,7 @@ the pause does.
   handler never pauses, so a checkpoint taken inside one could never be
   resumed; the runtime refuses it here, whatever shape the code has.
 - A callback body is executing (`isInsideCallback()` in `hooks.ts`), for the
-  same reason.
+  same reason. A validator and a hidden-tools function run as callback bodies.
 - The runner is on a branch stack, or inside a tool call. Tool calls, forks,
   and parallel blocks run on branch stacks. When a branch raises an interrupt,
   the join point saves the branch's threads and globals and then stamps the

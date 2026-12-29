@@ -12,6 +12,7 @@ import {
 } from "../revivers/objectIds.js";
 import { isPromptFrame, RUNTIME_LOCALS } from "./runtimeRecords.js";
 import { deepClone } from "../utils.js";
+import type { AbortCause } from "../errors.js";
 import { type Clock, realClock } from "../clock.js";
 import type { StatelogClient } from "../../statelogClient.js";
 import { GlobalStore, type GlobalStoreJSON } from "./globalStore.js";
@@ -1045,6 +1046,24 @@ export class StateStack {
       if (err) return err;
     }
     return null;
+  }
+
+  /** Which abort goes on when `second` stopped code that ran while `first`
+   *  was on its way up. The one that stops the most work wins: a cancel ends
+   *  the run, and an outer guard's trip ends every guard inside it. If the
+   *  inner one won, the inner guard would turn it into a Result, and the
+   *  outer trip would be lost. A time guard reports its trip only once. */
+  outermostAbort(first: AbortCause, second: AbortCause): AbortCause {
+    return this.depthOfAbort(second) < this.depthOfAbort(first) ? second : first;
+  }
+
+  /** The position of the guard that stops this abort, outermost first, or -1
+   *  when no guard on this stack does. */
+  private depthOfAbort(cause: AbortCause): number {
+    if (cause.kind !== "guardTrip") {
+      return -1;
+    }
+    return this.guards.findIndex((guard) => guard.guardId === cause.guardId);
   }
 
   /** guardIds suspended ON THIS BRANCH while an interrupt handler runs:

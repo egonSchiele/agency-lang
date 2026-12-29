@@ -46,6 +46,7 @@ while (hasInterrupts(result.data)) {
 
 Note that:
 - Callback bodies cannot raise interrupts. 
+- A model call in a callback counts toward the [guards](/guide/guards) around the code that called it. If a guard runs out there, your handlers are asked for more budget as usual. If none of them approves, the guard fails. No person is asked, because a callback cannot pause.
 - Callbacks can't change the flow of execution.
 
 ## List of hooks
@@ -260,7 +261,7 @@ Called when a thread or subthread begins.
 - `isResumption`: `true` when the thread is entered via continue/session
 
 ### onThreadEnd
-Called when a thread closes.
+Called when a thread closes. A thread that pauses for an interrupt has not closed yet.
 
 - `threadId`: the thread's id in slug form
 - `label`: the thread's label, if any

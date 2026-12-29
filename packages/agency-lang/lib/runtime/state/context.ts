@@ -16,7 +16,7 @@ import { reviveNative } from "../revivers/index.js";
 import { newObjectIds, newRestoreTable, type ObjectIds } from "../revivers/objectIds.js";
 import type { CoverageCollector } from "../coverageCollector.js";
 import { newCoverageCollector } from "#platform";
-import { AgencyCancelledError, makeAbortCause } from "../errors.js";
+import { AgencyCancelledError, makeAbortCause, readCause } from "../errors.js";
 import type { AbortCause, PauseSignal } from "../errors.js";
 import type { Clock } from "../clock.js";
 import { defaultHost } from "#default-host";
@@ -836,6 +836,14 @@ export class RuntimeContext<T> {
   isCancelled(stack?: StateStack): boolean {
     if (this.abortController.signal.aborted) return true;
     return !!stack?.abortSignal?.aborted;
+  }
+
+  /** The error to throw where `isCancelled(stack)` is true. It carries the
+   *  cause from the signal. A time guard aborts the signal too, and its trip
+   *  has to reach that guard: without the cause it would read as a cancel
+   *  and end the whole run. */
+  cancelledError(stack?: StateStack): AgencyCancelledError {
+    return new AgencyCancelledError(undefined, readCause(this.getAbortSignal(stack)));
   }
 
   /** `__hostEntry(name)` in the body of an `expected def`. */

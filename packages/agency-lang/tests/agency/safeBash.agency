@@ -1009,6 +1009,9 @@ def fixturePath(payload: any): string {
     return ""
   }
   let full: string = payload.dir ?? payload.target ?? payload.cwd ?? ""
+  if (payload.src != null) {
+    full = payload.src + " > " + payload.dest
+  }
   if (payload.filename != null) {
     full = full + "/" + payload.filename
   }
@@ -1052,12 +1055,52 @@ node makeAsksLikeTheTools() {
   return rows
 }
 
-// cp, mv, ln, and sed do one narrow thing to files, and std::exec pins
-// only their first argument, so none of them asks std::exec.
+// cp and mv ask what the copy and move tools ask, for each source, in every
+// kind of line agents write them in. Which paths each spelling names is
+// tested in lib/stdlib/safeBashCopy.test.ts.
+node copyAndMoveAskLikeTheTools() {
+  makeFilesFixture()
+  const rows = [
+    fileRow("cp one.txt sub/"),
+    fileRow("cp -p one.txt two.txt 2>/dev/null"),
+    fileRow("mkdir -p new && cp -R sub new/ && ls new"),
+    fileRow("rm -rf sub && cp -R other sub"),
+    fileRow("mv sub old && mv new sub"),
+    fileRow("cd sub && cp ../one.txt \"two words.txt\" && cat 'two words.txt'"),
+    fileRow("cp *.txt sub && git status"),
+    fileRow("cp -v one.txt sub | tail -5"),
+    fileRow("cp -i one.txt sub"),
+    fileRow("cp $X sub"),
+    fileRow("cp one.txt $X"),
+    fileRow("cp one.txt"),
+    fileRow("cp -t sub one.txt"),
+    fileRow("cp one.txt sub -f"),
+    bashTextOf(planFor("cp -n *.txt sub", FILES_FIXTURE)),
+    bashTextOf(planFor("cp one.txt sub", FILES_FIXTURE)),
+    firstDecision("cp one.txt sub", withWritesPolicy(FILES_FIXTURE)),
+    firstDecision("cp one.txt /usr/local/x", withWritesPolicy(FILES_FIXTURE)),
+    firstDecision("mv /etc/hosts sub", withWritesPolicy(FILES_FIXTURE)),
+  ]
+  remove(FILES_FIXTURE) with approve
+  return rows
+}
+
+// The real cp runs, into a folder the same line makes. A file named `-f`
+// that a glob matches is copied, and does not turn `-n` off.
+node copiesRunForReal() {
+  makeFilesFixture()
+  bash("printf old > sub/one.txt && printf x > ./-f", cwd: FILES_FIXTURE) with approve
+  const copied = safeBash("mkdir new && cp -R sub new/ && cat new/sub/one.txt", cwd: FILES_FIXTURE) with approve
+  const kept = safeBash("cp -n * sub/ 2>/dev/null; cat sub/one.txt; ls sub", cwd: FILES_FIXTURE) with approve
+  const moved = safeBash("rm -rf new/sub && mv sub new/sub && ls new/sub", cwd: FILES_FIXTURE) with approve
+  remove(FILES_FIXTURE) with approve
+  return [copied, kept, moved]
+}
+
+// ln and sed do one narrow thing to files, and std::exec pins only their
+// first argument, so neither asks std::exec.
 node fileProgramsAskBash() {
   return [
-    grepNames("cp a b"),
-    grepNames("mv -f a b"),
     grepNames("ln -s a b"),
     grepNames("sed -i s/a/b/ one.txt"),
     grepNames("sed -n '1e true' one.txt"),
@@ -1333,7 +1376,7 @@ node cdOnTheRightOfAnd() {
 // A missing path after a program, or after a command that can put a link
 // where a file was, is asked about where it would be. The runner plans the
 // step that reads it again just before it runs, so a program that made it
-// into a link stops the line. `ln`, `cp`, and `mv` still have no rule.
+// into a link stops the line. `ln` still has no rule.
 node missingPathAfterAProgram() {
   makeFilesFixture()
   const rows = [
@@ -1677,7 +1720,7 @@ node rejectedGrepNamesTheTool() {
 }
 
 node rejectedUnreadableSearchSaysHow() {
-  const result = safeBash("grep -rn hello {a,b}", cwd: FIXTURES)
+  const result = safeBash("grep -rn hello {1..3}", cwd: FIXTURES)
   if (result is failure(why)) {
     return why
   }

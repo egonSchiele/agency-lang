@@ -1,8 +1,11 @@
 import * as agent from "./agent.js";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "fs";
 import os from "os";
 import path from "path";
 import { setTimeout as sleep } from "timers/promises";
+import { safeDeleteDirectoryWithin } from "../../../dist/lib/utils.js";
+
+const tempRoot = realpathSync(os.tmpdir());
 
 const WORK_SECONDS = 3;
 // How long after the start of the work a surviving command has surely ended.
@@ -58,7 +61,7 @@ async function outcomeOf(call) {
 // became of the child. It stays until a surviving command would have ended,
 // because this process's own exit would stop the child too.
 async function observe(start, { cancel }) {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "subprocess-cancel-"));
+  const dir = mkdtempSync(path.join(tempRoot, "subprocess-cancel-"));
   const readyFile = path.join(dir, "ready");
   const controller = new AbortController();
   try {
@@ -80,7 +83,7 @@ async function observe(start, { cancel }) {
     const workFinished = existsSync(path.join(dir, "marker"));
     return { outcome: outcomeSeen, wasRunning, childExited, workFinished };
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    safeDeleteDirectoryWithin(tempRoot, dir);
   }
 }
 

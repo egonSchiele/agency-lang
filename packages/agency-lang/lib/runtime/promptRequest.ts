@@ -143,7 +143,7 @@ export async function _runPrompt({
   callLabel?: string | null;
 }): Promise<RunPromptResult> {
   const ctx = run.ctx as RuntimeContext<GraphState>;
-  if (ctx.isCancelled(stateStack)) throw new AgencyCancelledError();
+  if (ctx.isCancelled(stateStack)) throw ctx.cancelledError(stateStack);
 
   // Pre-call cost-guard gate. If any active guard (including shared
   // parent guards inherited by this branch) is already over budget —
@@ -174,7 +174,7 @@ export async function _runPrompt({
 
   // Re-check after hook — cancellation may have occurred during the callback
   if (ctx.isCancelled(stateStack)) {
-    throw new AgencyCancelledError();
+    throw ctx.cancelledError(stateStack);
   }
 
   const promptConfig: PromptConfig = {

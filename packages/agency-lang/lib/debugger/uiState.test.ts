@@ -114,6 +114,22 @@ describe("UIState", () => {
       });
     });
 
+    it("shows no override for a list set to the value it already has", async () => {
+      const ui = new UIState();
+      ui.setPending({
+        edits: [{ op: "setLocal", name: "list", value: ["milk"] }],
+        applied: [],
+      });
+      await ui.setCheckpoint(
+        makeCheckpoint({
+          stack: makeStackJSON([
+            { locals: { list: { __nativeType: "Shared", id: 1, value: ["milk"] } }, step: 2 },
+          ]),
+        }),
+      );
+      expect(ui.getLocals().map((local) => local.override)).toEqual([undefined]);
+    });
+
     it("should not populate globals when module not found in globals store", async () => {
       const ui = new UIState();
       await ui.setCheckpoint(

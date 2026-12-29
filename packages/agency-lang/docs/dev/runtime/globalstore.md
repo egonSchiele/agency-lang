@@ -158,7 +158,7 @@ Each branch of a user-facing concurrency primitive (`fork`, `parallel`, `race`) 
 
 ### Interrupt resume
 
-When an interrupt fires inside a branch body, `runInBranchAlsFrame` snapshots the branch's GlobalStore onto `BranchState.globalsJSON` before the interrupt propagates up. The snapshot happens only when the body settles as an `Interrupt[]`. A successful return is discarded at the join, so capturing then would be a wasted JSON round-trip. The snapshot rides along through the normal `BranchStateJSON` serialization path. On resume, `runInBranchAlsFrame` checks for an existing `globalsJSON` on the branch and uses `GlobalStore.fromJSON()` to restore it instead of cloning fresh from the parent. This ensures any global writes a branch made before the interrupt are still visible after resume.
+A branch keeps its GlobalStore in `BranchState.globals` while it runs, and after it pauses. Every checkpoint writes the branch's globals from that store (`State.toJSON`), as `globalsJSON` in the branch's JSON, with the run's object IDs. So an object that a branch's global and one of its locals both hold is stored as one object (`checkpointing.md`, "One object in two places"). A branch that returns clears the field, because its globals are discarded at the join. After a restore, `BranchState.globalsJSON` holds the restored values, and `runInBranchAlsFrame` builds the branch's store from them with `GlobalStore.fromJSON()` instead of cloning the parent's. This ensures any global writes a branch made before the interrupt are still visible after resume.
 
 ### `shared: true` opt-out
 

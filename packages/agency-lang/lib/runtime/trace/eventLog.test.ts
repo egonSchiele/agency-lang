@@ -966,3 +966,72 @@ describe("generateEventLog", () => {
     expect(types).toContain("variable-set");
   });
 });
+
+describe("a checkpoint written with object IDs", () => {
+  const shared = (id: number, value: unknown) => ({ __nativeType: "Shared", id, value });
+  const withList = (stepPath: string, list: unknown, extra: Record<string, unknown> = {}) =>
+    makeCheckpoint({
+      stepPath,
+      stack: {
+        stack: [{ args: {}, locals: { list, ...extra }, threads: null, step: 1, scopeName: null }],
+        mode: "serialize",
+        other: {},
+        deserializeStackLength: 0,
+        nodesTraversed: ["main"],
+      },
+      globals: { store: { "test.agency": { shopping: list } }, initializedModules: [] },
+    });
+
+  it("reports no change for a variable whose object has a new ID and the same content", () => {
+    const events = detectVariableChanges(
+      withList("1", shared(1, ["milk"])),
+      withList("2", shared(9, ["milk"])),
+      2,
+    );
+    expect(events).toEqual([]);
+  });
+
+  it("reports a changed variable's values without their IDs", () => {
+    const events = detectVariableChanges(
+      withList("1", shared(1, ["milk"])),
+      withList("2", shared(1, ["milk", "eggs"])),
+      2,
+    );
+    expect(events).toMatchObject([
+      { scope: "local", value: ["milk", "eggs"], previousValue: ["milk"] },
+      { scope: "global", value: ["milk", "eggs"], previousValue: ["milk"] },
+    ]);
+  });
+
+  it("reports a called function's arguments and returned value without their IDs", () => {
+    const frame = (args: Record<string, unknown>, locals: Record<string, unknown>) => ({
+      args,
+      locals,
+      threads: null,
+      step: 0,
+      scopeName: null,
+    });
+    const stackOf = (frames: ReturnType<typeof frame>[]) => ({
+      stack: frames,
+      mode: "serialize" as const,
+      other: {},
+      deserializeStackLength: 0,
+      nodesTraversed: ["main"],
+    });
+    const before = makeCheckpoint({ stack: stackOf([frame({}, {})]) });
+    const inside = makeCheckpoint({
+      stack: stackOf([frame({}, {}), frame({ order: shared(1, { items: shared(2, []) }) }, {})]),
+    });
+    const after = makeCheckpoint({
+      stack: stackOf([frame({}, { result: shared(2, ["milk"]) })]),
+    });
+    expect(detectStackChanges(before, inside, 1)[0]).toMatchObject({
+      type: "function-enter",
+      args: { order: { items: [] } },
+    });
+    expect(detectStackChanges(inside, after, 2)[0]).toMatchObject({
+      type: "function-exit",
+      returnValue: ["milk"],
+    });
+  });
+});

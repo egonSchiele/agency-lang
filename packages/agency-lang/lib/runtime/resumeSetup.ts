@@ -15,6 +15,7 @@ import type { Policy } from "./policy.js";
 import { loadConfiguredProviders } from "#platform";
 import { assertCodeUnchanged } from "./referencedModules.js";
 import { reviveNative } from "./revivers/index.js";
+import { newRestoreTable } from "./revivers/objectIds.js";
 import { installRootBudget, reinstallRootBudget } from "./rootBudget.js";
 import { installRunPolicyHandler } from "./runPolicyHandler.js";
 import { freezeRuntimeForAgencyOnly } from "./agencyFunction.js";
@@ -228,7 +229,7 @@ async function initStaticsForResume(
   checkpoint: Checkpoint,
 ): Promise<void> {
   const runGlobals = execCtx.globals;
-  const staticGlobals = GlobalStore.fromJSON(reviveNative(checkpoint.globals));
+  const staticGlobals = GlobalStore.fromJSON(reviveNative(checkpoint.globals, newRestoreTable()));
   staticGlobals.restoreTokenStats(runGlobals.getTokenStats());
   const stack = execCtx.stateStack;
   const guardCount = stack.guards.length;

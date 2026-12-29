@@ -18,12 +18,7 @@ import {
   type InvocationOptions,
   type ResolvedInvocation,
 } from "./invocationOptions.js";
-import {
-  AgencyCancelledError,
-  HandlerRecursionError,
-  PauseSignal,
-  RestoreSignal,
-} from "./errors.js";
+import { HandlerRecursionError, PauseSignal, RestoreSignal } from "./errors.js";
 import {
   withExternalSignals,
   withInvocationSignal,
@@ -414,7 +409,7 @@ async function runHandlerChain(
     const chain = [...(ctx.handlers ?? [])];
     try {
       for (let i = chain.length - 1; i >= 0; i--) {
-        if (ctx.isCancelled(stack)) throw new AgencyCancelledError();
+        if (ctx.isCancelled(stack)) throw ctx.cancelledError(stack);
         const entry = chain[i];
         // Ineligible handlers never see the interrupt — no invocation,
         // no statelog decision, exactly as if they were not registered.

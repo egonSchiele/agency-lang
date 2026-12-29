@@ -128,7 +128,7 @@ save("secret")
 
 A pause inside `save("draft 2")` saves `round` as 2. If the runner asked `round < 2` again, the loop would be skipped, and `save("secret")` would be the next call to ask for a saved frame. It would take the frame of `save("draft 2")`, skip its own raise, and run on an approval given to something else (issue #1726).
 
-A `for` loop has the same problem with its list, so it also saves the round's item. The saved item is a copy, like every value that comes back from a checkpoint. On a resume the body gets the list's own item when the two are equal in the form a checkpoint stores (`sameInCheckpointForm` in `lib/runtime/utils.ts`), so a change the body makes to the item still reaches the list. It gets the saved item when the list has changed or is now too short. The rounds after the paused one read the list as it is at the resume.
+A `for` loop has the same problem with its list, so it also saves the round's item. On a resume the body gets the list's own item or the saved one by the rule a resumed call uses for an argument (`resumesWithSaved` in `lib/runtime/resumedValue.ts`, described in `docs/misc/stateStack.md`). When the two are equal in the form a checkpoint stores, it gets the list's own item, so a change the body makes to the item still reaches the list. It gets the saved item when the list has changed or is now too short, and when the body gave the saved item a second name. The rounds after the paused one read the list as it is at the resume.
 
 ### How end-of-iteration reset works
 
@@ -458,6 +458,48 @@ instead of throwing. The pieces, and where they live:
   everything downstream — `AbortedResult`, the level rule, `finalize`,
   the guard boundary's conversion — is untouched.
 
+### A guard trip in code that cannot pause
+
+Some code can never pause: a handler function, a callback, a validator, a
+hidden-tools function, and a `finalize` block. `isInCodeThatCannotPause`
+(`lib/runtime/pause.ts`) says whether the run is in one of them.
+
+A guard can still trip there, in an `llm()` call for example. `raiseOneTrip`
+asks every handler first, and an approval or a rejection stands. When no
+handler decides, it throws the trip's error, as it does for a rejection. It
+does not store the question's id in `stack.other`.
+
+The id matters because it means "a person has this question". The next check
+that finds it raises the same question again and does not ask the handlers.
+Storing it for a question that never left the run would skip a handler that
+now wants to reject (issue #1771).
+
+The error stops the callback or validator and goes on to the guard, whose block
+fails. No person is asked. Every place that runs such code has to pass the error
+on: `fireWithGuard` and `Runner.thread` for callbacks, `_eagerSummarizeIfNeeded`
+for the summary of `thread(summarize: true)`, `runValidator`,
+`readHiddenCatalog`, and `AbortedResult.withFinalize`. A place that drops it
+loses a rejection. It also switches off a time guard, which reports its trip
+only once.
+
+**Two aborts can meet.** A thread's body is stopped by the outer guard's trip,
+and then its `onThreadEnd` callback trips the inner guard. A `finalize` block
+can trip a guard in the same way. `StateStack.outermostAbort` picks the one that
+goes on: a cancel first, then the outermost guard. If the inner trip went on,
+the inner guard would turn it into a Result and the outer trip would be lost.
+
+**An aborted signal keeps its cause.** A time guard whose timer fired has also
+aborted the signal on its stack. Code that finds the signal aborted throws
+`ctx.cancelledError(stack)`, which carries the trip. An `AgencyCancelledError`
+with no cause reads as a cancel and ends the whole run.
+
+**No frame is left behind.** `runPrompt` keeps its frame when it returns
+interrupts, so that a resume can come back to it. In code that cannot pause it
+releases the frame, because those interrupts are refused. A tool that raises an
+interrupt in a validator's `llm()` call is an example. A leftover frame would
+switch off the guards after a later resume, because no guard trips while a saved
+frame is unclaimed (`tripWaitsForPausedFrame`).
+
 ## The guard construct (guard keyword)
 
 `guard(...) { }` is a language construct that desugars, in the
@@ -758,7 +800,8 @@ carriers. `StateStack.executingHandlerEntries` is the loss-proof one: the
 dispatcher mirrors each executing handler entry onto the raising branch's
 stack, branch stacks inherit a snapshot of it through `runBatch`, and the
 guard-trip machinery refuses to surface (it throws the original trip error
-instead) while the list is non-empty. Every interrupt-pause checkpoint site
+instead) while the list is non-empty. It refuses in the same way in any other
+code that cannot pause (`isInCodeThatCannotPause`). Every interrupt-pause checkpoint site
 calls `stack.assertNoExecutingHandlers()`, which walks the branch subtree
 and fails loudly if the impossible happens. The `executingHandlers.ts`
 frame list remains, but only for what the stack cannot express: per-lineage

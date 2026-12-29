@@ -14,6 +14,7 @@ import type { BusyEntry, DebugStopData, StopLocation } from "../runtime/debugger
 import { withSince, type BusyShown } from "./busy.js";
 import { statementStepPath } from "../runtime/promptRunner.js";
 import { GlobalStore } from "../runtime/state/globalStore.js";
+import { storedWithoutIds } from "../runtime/revivers/index.js";
 import type { LoopStopKind } from "../runtime/state/sourceLocation.js";
 import type { PendingPreview, StopView } from "./edits/rows.js";
 import { previewOf } from "./edits/pending.js";
@@ -256,7 +257,8 @@ export class UIState {
    *  `before`, the same place in the stop's own checkpoint, an entry
    *  whose value differs carries the preview's as its override and the
    *  stop's as its value, so the pane highlights it; one that is the
-   *  same shows the stop's own value. */
+   *  same shows the stop's own value. The two are compared without their
+   *  object IDs, because an edit writes its value with none. */
   setWithOverrides(
     obj: Record<string, unknown>,
     array: ValWithOverride[],
@@ -267,7 +269,9 @@ export class UIState {
         continue;
       }
       const changed =
-        before !== undefined && JSON.stringify(before[key]) !== JSON.stringify(obj[key]);
+        before !== undefined &&
+        JSON.stringify(storedWithoutIds(before[key])) !==
+          JSON.stringify(storedWithoutIds(obj[key]));
       array.push({
         key,
         value: before !== undefined ? before[key] : obj[key],

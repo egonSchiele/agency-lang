@@ -1,6 +1,6 @@
 import { BaseReviver } from "./baseReviver.js";
 
-const errorConstructors: Record<string, ErrorConstructor> = {
+export const errorConstructors: Record<string, ErrorConstructor> = {
   Error,
   TypeError,
   RangeError,

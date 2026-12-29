@@ -121,6 +121,36 @@ body returns an `AbortedResult`, so `invokeCallback` checks for one and throws
 it again as an `AgencyAbort`. A time guard reports its trip once. If the
 result were ignored, code after the callback would run past the limit.
 
+### A guard trip inside a callback
+
+```
+callback("onThreadEnd") as data {
+  const note: string = llm("a note about the thread")
+}
+```
+
+The type checker keeps `interrupt` out of a callback, but a guard can trip
+inside this `llm()` call. Every handler is asked, as for any trip. When no
+handler decides, a person can't be asked, because a callback cannot pause. The
+trip stops the callback and goes on to the guard, whose block fails. This is the
+same for every hook. The summary call of `thread(summarize: true)` runs in an
+`onThreadEnd` hook, so it works the same way.
+
+A `try` around the code that fired the callback does not catch the trip. It
+belongs to the guard.
+
+### When onThreadEnd fires
+
+`Runner.thread` fires `onThreadEnd` once, when the block ends: at its last
+statement, at a `return`, or when it is stopped by an error or an abort. A block
+that pauses has not ended. It fires the hook when it ends after the resume. If
+the hook ran at the pause, a guard trip in it would replace the question that is
+on its way to the person.
+
+Tests: `tests/agency/guards/trip-where-nothing-can-pause.agency` and
+`trip-in-thread-summary.agency`. The rule itself is under "A guard trip in code
+that cannot pause" in `interrupts.md`.
+
 ## Recursion guard
 
 `fireWithGuard` uses an `AsyncLocalStorage`-scoped Set to prevent a

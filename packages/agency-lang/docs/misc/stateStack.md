@@ -93,17 +93,51 @@ def countDown(left: number): number {
 function and a block both store their arguments with `__storeArguments`
 (`lib/runtime/storeArguments.ts`), which decides for each argument by itself:
 
-- The passed value equals the saved one: use the passed value. For a list or
-  an object it is the one the caller holds, so a function that changes it
-  still changes the caller's. A JavaScript function, a class instance or a
-  block that is passed again unchanged is equal too, so the function keeps
-  the live value.
-- They differ: keep the saved value. It is what the finished steps used, and
-  what the function's questions were asked about.
+1. They differ: keep the saved value. It is what the finished steps used, and
+   what the function's questions were asked about.
+2. They are equal, and the passed value holds something a checkpoint cannot
+   save: use the passed value. A JavaScript function, a class instance, a
+   block, a function no restore can find again such as an MCP tool, and a
+   frozen object such as a `static` are such values (`cannotBeSaved`). The
+   saved copy has lost that part, and the passed value still has it.
+3. They are equal, and the saved value, or an object inside it, is held
+   somewhere else in the restored program: keep the saved value. See below.
+4. They are equal otherwise: use the passed value. For a list or an object it
+   is the one the caller holds, so a function that changes it still changes
+   the caller's.
 
 "Equal" means equal once written to a checkpoint (`sameInCheckpointForm`).
-An override given with `restore(cp, { args })` or `agency resume --arg` is
-written after this.
+The whole rule is `resumesWithSaved` in `lib/runtime/resumedValue.ts`, and a
+`for` loop uses it for the item of its paused round. An override given with
+`restore(cp, { args })` or `agency resume --arg` is written after this.
+
+Case 3 is for an argument the function gave a second name:
+
+```agency
+def addMilk(order: Order): string[] {
+  const sameOrder = order
+  interrupt test::ask("Add milk?", { q: "milk" })
+  sameOrder.items.push("milk")
+  return order.items
+}
+
+node main() {
+  return addMilk({ items: ["bread"] })
+}
+```
+
+The resume restores `sameOrder` and the saved `order` as one object
+(`docs/dev/runtime/checkpointing.md`, "One object in two places"). The caller
+builds `{ items: ["bread"] }` again and passes it, and that new object is
+equal to the saved one. If `addMilk` took it, `sameOrder` would be a name for
+an object nothing else holds, and the function would return `["bread"]`. It
+keeps the saved one and returns `["bread", "milk"]`. A restore marks each
+object it met in more than one place (`wasRestoredShared`), and that mark is
+what case 3 reads.
+
+Case 2 comes before case 3. An argument that holds a class instance and also
+has a second name in the function keeps the passed value, and the second name
+comes apart from it.
 
 The rule holds for an argument with a live value inside it:
 

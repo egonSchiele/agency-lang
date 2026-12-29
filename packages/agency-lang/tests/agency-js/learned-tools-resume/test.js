@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { safeDeleteDirectoryWithin } from "../../../dist/lib/utils.js";
+import { storedWithoutIds } from "../../../dist/lib/runtime/revivers/index.js";
 
 // These directories belong to this fixture. Never delete the shared
 // subprocess artifact directory or anything outside the fixture.
@@ -23,7 +24,9 @@ if (!hasInterrupts(paused.data)) {
   throw new Error(`Expected the pause between the turns: ${JSON.stringify(paused.data)}`);
 }
 writeFileSync("test-output/pause.json", JSON.stringify(paused.data));
-const checkpoint = JSON.parse(readFileSync("test-output/pause.json", "utf8"));
+// Read without the object IDs a checkpoint gives each list and object, so
+// the records below are where the program has them.
+const checkpoint = storedWithoutIds(JSON.parse(readFileSync("test-output/pause.json", "utf8")));
 
 function statesIn(value) {
   if (!value || typeof value !== "object") {

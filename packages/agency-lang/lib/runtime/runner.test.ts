@@ -770,6 +770,52 @@ describe("Runner", () => {
       expect(events[1].data.eagerSummarize).toBe(true);
       expect(events[1].data.messages).toEqual([{ role: "user", content: "hi" }]);
     });
+
+    /** Run a thread block whose onThreadEnd callback counts its calls and
+     *  then runs `onEnd`. */
+    async function runThread(
+      body: (runner: Runner) => Promise<void>,
+      onEnd: () => void = () => undefined,
+    ) {
+      const ctx = makeMockCtx();
+      const fired = { count: 0 };
+      ctx.callbacks = {
+        onThreadEnd: () => {
+          fired.count += 1;
+          onEnd();
+        },
+      };
+      const runner = new Runner(ctx, makeFrame(), { threads: ctx.threads });
+      const done = runner.thread(0, testRun(), "create", {}, body);
+      const thrown = await done.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      return { fired, thrown };
+    }
+
+    it("does not fire onThreadEnd while the block is only pausing", async () => {
+      const { fired } = await runThread(async (runner) => {
+        runner.halt([
+          interrupt({ effect: "test::ask", message: "ok?", data: {}, origin: "t", runId: "r" }),
+        ]);
+      });
+      expect(fired.count).toBe(0);
+    });
+
+    it("throws the abort of an onThreadEnd callback, over an ordinary error of the body", async () => {
+      const stop = new AgencyCancelledError("stopped in the callback");
+      const { fired, thrown } = await runThread(
+        async () => {
+          throw new Error("the body failed");
+        },
+        () => {
+          throw stop;
+        },
+      );
+      expect(fired.count).toBe(1);
+      expect(thrown).toBe(stop);
+    });
   });
 
   describe("handle()", () => {

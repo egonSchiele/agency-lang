@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { success, failure, isFailure, isSuccess } from "./result.js";
 import type { ResultValue } from "./result.js";
+import { isAborted } from "./abortedResult.js";
 import { AgencyFunction } from "./agencyFunction.js";
-import { callPlain, type Run } from "./asyncContext.js";
+import { callPlain, withChildRun, type Run } from "./asyncContext.js";
 import { hasInterrupts } from "./isInterrupt.js";
 
 /**
@@ -21,12 +22,9 @@ import { hasInterrupts } from "./isInterrupt.js";
 export type AgencyValidator =
   ((value: unknown) => Promise<ResultValue> | ResultValue) | AgencyFunction;
 
-async function callValidator(run: Run, v: AgencyValidator, value: unknown): Promise<ResultValue> {
+async function callValidator(run: Run, v: AgencyValidator, value: unknown): Promise<unknown> {
   if (AgencyFunction.isAgencyFunction(v)) {
-    return (await (v as AgencyFunction).invoke(run, {
-      type: "positional",
-      args: [value],
-    })) as ResultValue;
+    return (v as AgencyFunction).invoke(run, { type: "positional", args: [value] });
   }
   return callPlain(run, v as (x: unknown) => Promise<ResultValue> | ResultValue, [value]);
 }
@@ -37,17 +35,27 @@ async function callValidator(run: Run, v: AgencyValidator, value: unknown): Prom
  *
  *  A validator cannot pause. A check runs many of them in one step, one for
  *  each part of a value, and a resume runs that step again from its start.
- *  So an interrupt no handler answered fails the check. */
+ *  So an interrupt no handler answered fails the check. It runs as a
+ *  callback body runs: a guard trip that no handler settles stops it, and an
+ *  outside pause and the debugger wait until it is over. */
 async function runValidator(run: Run, v: AgencyValidator, value: unknown): Promise<ResultValue> {
-  const outcome = await callValidator(run, v, value);
+  const outcome: unknown = await withChildRun(
+    run,
+    { activeCallbacks: [...run.activeCallbacks, v] },
+    "a validator",
+    (validatorRun) => callValidator(validatorRun, v, value),
+  );
+  if (isAborted(outcome)) {
+    throw outcome.toError();
+  }
   if (hasInterrupts(outcome)) {
     return failure(
       `the validator '${validatorName(v)}' raised an interrupt that no handler answered, and a validator cannot pause. ` +
         `Raise the interrupt in the code that has the value, before the check.`,
     );
   }
-  assertNotModified(v, value, outcome);
-  return outcome;
+  assertNotModified(v, value, outcome as ResultValue);
+  return outcome as ResultValue;
 }
 
 /** `Object.is`, not `!==`: a NaN pass-through is obeying the contract and

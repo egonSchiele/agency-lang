@@ -1,3 +1,50 @@
+## Dec 29 2026 — v0.63.0
+
+### Breaking
+
+- You can't resume runs or `agency agent` sessions saved by an older version.
+- Compile your programs and packages again.
+- `safeBash` now raises `std::copy` for `cp` and `std::move` for `mv`.
+- In a TypeScript helper, `run.call` now throws if the function pauses. If you catch errors there, rethrow `RunControlSignal`. See the [guide](https://agency-lang.com/guide/ts-helpers.html).
+- If a guard runs out in a callback or thread summary, your handlers can approve more budget.
+- `onThreadEnd` no longer runs when a thread pauses; it runs once when the thread ends.
+- You can't pause a run that holds an object that contains itself, or one nested more than 1,000 levels deep.
+- Lists and objects in a saved checkpoint now have IDs. To read the plain values from TypeScript, use `storedWithoutIds` from `agency-lang/runtime`.
+
+### Interrupts
+
+- Some calls skipped their interrupt. This code deleted the files without asking:
+
+  ```ts
+  if (ready && confirmDelete()) {
+    deleteFiles()
+  }
+  ```
+
+  Agency now asks first. The same fix covers `while` conditions, `for` lists, and calls like `holder.ask()`.
+- Two variables that hold the same list or object still share it after a resume. Before, each got its own copy.
+- Interrupts have a new `toolCallId` field. It tells you which tool call raised the interrupt.
+
+### Guards
+
+- Agency no longer skips your handlers after a guard runs out in a callback or validator.
+- Time limits, including `--max-time`, now work inside `onThreadEnd`.
+- If a handler rejects an interrupt in `onThreadEnd`, the guard now fails.
+- Guards keep working after a resume. Before, a cut-off `llm()` call in a callback or validator could turn them off.
+
+### Language
+
+- You can use `interrupt` and `?` on the right side of `&&`, `||`, `??`, and `catch`.
+- `const value = go && second("a")` no longer moves to the node `second` when `go` is false.
+
+### Safe Bash
+
+- `cp` and `mv` ask once per source and show both real paths. Some commands still raise `std::bash`, such as a copy through a link.
+- Security: `cat .app/*.json` could read a file you had blocked with `**/.app/key.json`. Agency now refuses it.
+- File limits now apply to the source and destination of `cp` and `mv`.
+- You can use braces in arguments, as in `cp src/{a,b}.ts out`.
+- When a sandboxed command fails, the agent now sees up to 20 of the folders it can write to. Before, it saw one.
+
 ## Dec 28 2026 — v0.62.0
 
 This release fixes many cases where a paused run resumed with the wrong state or skipped a question. It also closes more ways for code you haven't read to run something.

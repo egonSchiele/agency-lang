@@ -119,6 +119,8 @@ export type { ScopedField } from "./alwaysScope.js";
 export { enterCallable as __enterCallable } from "./capabilities.js";
 
 export { functionRefReviver } from "./revivers/index.js";
+// For a host that reads a value out of a stored checkpoint, or edits a copy.
+export { storedWithoutIds } from "./revivers/index.js";
 export { AgencyFunction, UNSET } from "./agencyFunction.js";
 export type { FuncParam, CallType, ToolDefinition, AgencyFunctionOpts } from "./agencyFunction.js";
 export { mcpToolToAgencyFunction } from "./mcpTool.js";

@@ -1755,7 +1755,13 @@ export async function _runFor(
               // `.` the same on both sides when this run's host was given
               // a folder. No folder arrives as "" or as nothing.
               cwd: path.resolve(ctx.host.system.cwd(), cwd ?? ""),
-              abortSignal,
+              // A cancel of the run aborts only the run's own signal, and a
+              // lost race aborts only the branch's, so the child is given
+              // both. `ctx.getAbortSignal(childStack)` is not used here: it
+              // also fires when an ordinary time guard's limit passes. That
+              // guard may be granted more time, and a stopped child cannot
+              // carry on.
+              abortSignal: AbortSignal.any([abortSignal, ctx.getAbortSignal()]),
               // The branch's copies of the run's root time budgets, which
               // runBatch armed before this call.
               budgets: rootBudgetWatches(childStack, ctx.stateStack),

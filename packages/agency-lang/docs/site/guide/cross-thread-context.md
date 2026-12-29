@@ -149,6 +149,8 @@ When this thread closes, Agency summarizes it right away and caches the result. 
 
 Eager summarization is best-effort. If the summarize call fails, nothing breaks. The thread falls back to the lazy path on the next `listThreads()`.
 
+The summarize call does count toward the [guards](/guide/guards) around the thread. If it takes a guard over its limit and no handler approves more budget, the guard fails. No person is asked.
+
 You can also turn summarization off for a single call. `listThreads(lazySummarize: false)` makes no LLM calls at all. It returns whatever summaries are already cached, and falls back to the thread's label when there is none.
 
 ```ts

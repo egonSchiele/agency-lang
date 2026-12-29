@@ -157,12 +157,6 @@ export type Guard = {
    *  worse, deliver a reject at a step OUTSIDE the owning guard
    *  boundary, where nothing converts it to a Failure. */
   raisableTripAtStep(): boolean;
-  /** True when `check()` has returned this guard's trip, and returns null
-   *  from then on. Always false for a cost guard, whose `check()` returns
-   *  the trip every time. */
-  tripWasReported(): boolean;
-  /** Let `check()` return the trip again. See `raiseDroppedTripsAgain`. */
-  reportTripAgain(): void;
   /** An open trip question for this guard, while one is being decided.
    *  LIVE-ONLY (never serialized) and meaningful only for guards shared
    *  across branches (cost): a sibling branch detecting the same guard
@@ -347,14 +341,6 @@ export class CostGuard implements Guard {
 
   raisableTripAtStep(): boolean {
     return false; // see the Guard interface: cost belongs to the gates
-  }
-
-  tripWasReported(): boolean {
-    return false;
-  }
-
-  reportTripAgain(): void {
-    /* nothing — check() returns the trip every time */
   }
 
   install(_stack: StateStack): void {
@@ -674,14 +660,6 @@ export class TimeGuard implements Guard {
     if (this.suspended || this.disarmed || this.consumed) return false;
     if (this.deliveredTrip()) return false;
     return this.tripped || this.currentElapsed() >= this.timeLimit;
-  }
-
-  tripWasReported(): boolean {
-    return this.consumed;
-  }
-
-  reportTripAgain(): void {
-    this.consumed = false;
   }
 
   pause(): void {

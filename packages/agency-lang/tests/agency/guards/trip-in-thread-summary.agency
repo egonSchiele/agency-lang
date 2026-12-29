@@ -3,9 +3,9 @@
 import { listThreads } from "std::thread"
 
 // The draft and its summary together go over the guard's limit, so the guard
-// trips in the summary call, which cannot pause. The handler decides nothing
-// while writing. It is asked again before the next model call, and rejects.
-// See issue #1771. A model call costs $0.000002 with the test provider.
+// trips in the summary call, which cannot pause. The handler is asked and
+// decides nothing, so the guard fails there. See issue #1771. A model call
+// costs $0.000002 with the test provider.
 
 let phase = "writing"
 let asked: string[] = []

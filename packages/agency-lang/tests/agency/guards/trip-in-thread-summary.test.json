@@ -2,9 +2,9 @@
   "tests": [
     {
       "nodeName": "main",
-      "description": "A cost guard trips in the summary call of thread(summarize: true). The handler is asked again while publishing, and its rejection stands.",
+      "description": "A cost guard trips in the summary call of thread(summarize: true), and no handler decides. The guard fails.",
       "input": "",
-      "expectedOutput": "{\"asked\":[\"handler asked while writing\",\"handler asked while publishing\"],\"ok\":false}",
+      "expectedOutput": "{\"asked\":[\"handler asked while writing\"],\"ok\":false}",
       "evaluationCriteria": [
         {
           "type": "exact"

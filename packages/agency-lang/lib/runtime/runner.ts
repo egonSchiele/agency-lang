@@ -2,11 +2,12 @@ import { withThreadEndHooksEvents } from "./threadEndHooksEvents.js";
 import { nanoid } from "nanoid";
 import type { GlobalStore } from "./state/globalStore.js";
 import { assertUsable, withChildRun, type Run } from "./asyncContext.js";
-import { raiseDroppedTripsAgain, raiseGuardTripsAtStep } from "./guardTripInterrupt.js";
+import { raiseGuardTripsAtStep } from "./guardTripInterrupt.js";
 import { debugStep } from "./debugger.js";
-import { RunControlSignal, readCause } from "./errors.js";
+import { AgencyAbort, RunControlSignal, readCause } from "./errors.js";
+import { isAborted } from "./abortedResult.js";
 import { HaltSignal } from "./haltSignal.js";
-import { hasCallbackConsumer, invokeCallbacks } from "./hooks.js";
+import { hasCallbackConsumer, invokeCallbacks, type CallbackMap } from "./hooks.js";
 import { checkpointInterrupts, hasInterrupts } from "./interrupts.js";
 import { canStopHere, pauseAtStep, throwIfPauseTaken } from "./pause.js";
 import { __pipeBind } from "./result.js";
@@ -400,9 +401,6 @@ export class Runner {
    *  dangling tool_use, because the tool call completes on resume. */
   private async maybeRaiseGuardTrip(id: number, run: Run): Promise<boolean> {
     if (!this.stack) return false;
-    // A halted runner passes through its remaining steps. The trip that
-    // halted it may still be on its way to the guard.
-    if (!this.halted) raiseDroppedTripsAgain(run, this.stack);
     if (this.stack.firstRaisableTrip() === null) return false;
     return raiseGuardTripsAtStep({
       frame: this.frame,
@@ -895,8 +893,12 @@ export class Runner {
     });
 
     this.path.push(id);
+    let bodyError: unknown;
     try {
       await this.runInScope(run, (stepRun) => callback(this, stepRun));
+    } catch (error) {
+      bodyError = error;
+      throw error;
     } finally {
       this.path.pop();
       // Snapshot messages BEFORE popping the active stack so the
@@ -910,52 +912,80 @@ export class Runner {
       // didn't double-push), this pops the resumed entry the user
       // is "closing".
       threads.popActive();
-      // Fire onThreadEnd so the registry stdlib hook sees the
-      // close. We fire from `finally` so exceptions thrown inside
-      // the body still record a close event.
-      await withThreadEndHooksEvents(
-        run.log,
-        {
+      // A block that pauses, or that a restore leaves, has not ended. It
+      // fires onThreadEnd when it ends after the resume. We fire from
+      // `finally` so exceptions thrown inside the body still record a
+      // close event.
+      if (!this.isPaused() && !(bodyError instanceof RunControlSignal)) {
+        await this.fireThreadEnd(run, bodyError, {
           threadId: slug,
+          // Prefer persisted label so resumed threads emit the
+          // original label even when the resumption call site
+          // omits it (mirrors onThreadStart above).
+          label: closingThread?.label ?? opts.label ?? undefined,
           eagerSummarize: opts.summarize === true,
-          messageCount: messagesSnapshot.length,
-        },
-        async () => {
-          try {
-            await invokeCallbacks(run, {
-              name: "onThreadEnd",
-              data: {
-                threadId: slug,
-                // Prefer persisted label so resumed threads emit the
-                // original label even when the resumption call site
-                // omits it (mirrors onThreadStart above).
-                label: closingThread?.label ?? opts.label ?? undefined,
-                eagerSummarize: opts.summarize === true,
-                messages: messagesSnapshot,
-              },
-            });
-          } catch (e) {
-            // Swallow hook errors in finally to avoid masking the
-            // primary exception. `fireWithGuard` inside invokeCallbacks
-            // already logs JS errors; this catch is belt-and-braces for
-            // unexpected throws from the dispatcher itself.
-            if (e instanceof RunControlSignal) throw e;
-            // Surface the failure as a structured statelog event so it
-            // shows up in traces (replaces the prior bare console.error).
-            // Optional chaining: older test contexts may construct a
-            // statelogClient without the threadEndHookError method.
-            run.log?.threadEndHookError?.({
-              threadId: slug,
-              error: e instanceof Error ? e.message : String(e),
-            });
-          }
-        },
-      );
+          messages: messagesSnapshot,
+        });
+      }
     }
 
     if (this.halted) return;
     this.clearDebugFlag(id);
     this.completeStatement(id, run);
+  }
+
+  /** Fire the `onThreadEnd` callbacks of a thread block that has ended.
+   *
+   *  A guard trip or a cancel in a callback stops this function, as it does
+   *  after any other hook. If the block's body was stopped by an abort too,
+   *  the outermost of the two goes on. Any other error is logged. */
+  private async fireThreadEnd(
+    run: Run,
+    bodyError: unknown,
+    data: CallbackMap["onThreadEnd"],
+  ): Promise<void> {
+    try {
+      await withThreadEndHooksEvents(
+        run.log,
+        {
+          threadId: data.threadId,
+          eagerSummarize: data.eagerSummarize,
+          messageCount: data.messages.length,
+        },
+        () => invokeCallbacks(run, { name: "onThreadEnd", data }),
+      );
+    } catch (error) {
+      if (error instanceof RunControlSignal) throw error;
+      if (error instanceof AgencyAbort) {
+        this.stopWithAbort(run, bodyError, error);
+        return;
+      }
+      // `fireWithGuard` already logs JS errors, so this is an unexpected
+      // throw from the dispatcher itself. Optional chaining: older test
+      // contexts may construct a statelogClient without this method.
+      run.log?.threadEndHookError?.({
+        threadId: data.threadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /** Stop with `abort`, raised while the body was ending, unless the body
+   *  was stopped by an abort that reaches further out. A body stops with an
+   *  abort in two ways: it halts with an AbortedResult, or it throws. */
+  private stopWithAbort(run: Run, bodyError: unknown, abort: AgencyAbort): void {
+    if (isAborted(this.haltResult)) {
+      this.haltResult = this.haltResult.orOuter(run.stack, abort.agencyCause);
+      return;
+    }
+    const bodyCause = readCause(bodyError);
+    if (
+      bodyCause !== undefined &&
+      run.stack.outermostAbort(bodyCause, abort.agencyCause) === bodyCause
+    ) {
+      return;
+    }
+    throw abort;
   }
 
   // ── Specialized: handle ──

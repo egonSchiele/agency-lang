@@ -15,7 +15,7 @@ import {
 import renderGuardTripMessage from "../templates/runtime/guardTripMessage.js";
 import type { SourceLocationOpts } from "./state/checkpointStore.js";
 import type { Run } from "./asyncContext.js";
-import { canStopHere, isInCodeThatCannotPause } from "./pause.js";
+import { isInCodeThatCannotPause } from "./pause.js";
 
 /**
  * Cost-guard trips as interrupts (resumable-guards PR 2).
@@ -345,25 +345,6 @@ export function throwRetryForResumableTrip(
     decisionRequest,
   });
   throw new GuardTripRetry(trippedGuard.guardId);
-}
-
-/** Let a time guard report its trip again when the first report was dropped.
- *
- *  A time guard throws its trip once, and the error travels up to the
- *  guard's block. It can be dropped on the way: a thread block drops
- *  whatever its `onThreadEnd` callbacks throw. The guard would then never
- *  stop anything again.
- *
- *  While the error is travelling, only callbacks and `finalize` blocks run,
- *  and the step that removes the guard. The run can't stop in any of them.
- *  So when a step starts where the run can stop, and a guard has already
- *  reported its trip, that report was dropped. The caller must not call this
- *  for a halted runner, which passes through its remaining steps without
- *  running them. */
-export function raiseDroppedTripsAgain(run: Run, stack: StateStack): void {
-  if (!stack.guards.some((guard) => guard.tripWasReported())) return;
-  if (!canStopHere(run, stack)) return;
-  stack.guards.forEach((guard) => guard.reportTripAgain());
 }
 
 /** The RUNNER surface for the same question the prompt gates ask: called

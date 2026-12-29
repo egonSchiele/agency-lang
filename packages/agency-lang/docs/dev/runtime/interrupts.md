@@ -442,18 +442,31 @@ that finds it raises the same question again and does not ask the handlers.
 Storing it for a question that never left the run would skip a handler that
 now wants to reject (issue #1771).
 
-The error stops the callback or validator. Its `llm()` call ends as a failed
-call does, so it leaves no saved frame behind. A leftover frame would be worse
-than untidy: after a later pause and resume, no guard trips while a saved frame
-is unclaimed (`tripWaitsForPausedFrame`).
+The error stops the callback or validator and goes on to the guard, whose block
+fails. No person is asked. Every place that runs such code has to pass the error
+on: `fireWithGuard` and `Runner.thread` for callbacks, `_eagerSummarizeIfNeeded`
+for the summary of `thread(summarize: true)`, `runValidator`,
+`readHiddenCatalog`, and `AbortedResult.withFinalize`. A place that drops it
+loses a rejection. It also switches off a time guard, which reports its trip
+only once.
 
-**The error can be dropped.** A thread block drops what its `onThreadEnd`
-callbacks throw, and a `finalize` block that throws loses its value and nothing
-else. A cost guard looks at its total at every check, so it trips again at the
-next model call. A time guard reports its trip once. So at each step where the
-run can stop, `raiseDroppedTripsAgain` lets a guard that has already reported
-its trip report it again. If the error were still on its way to the guard, no
-such step would be running. This also covers `--max-time`.
+**Two aborts can meet.** A thread's body is stopped by the outer guard's trip,
+and then its `onThreadEnd` callback trips the inner guard. A `finalize` block
+can trip a guard in the same way. `StateStack.outermostAbort` picks the one that
+goes on: a cancel first, then the outermost guard. If the inner trip went on,
+the inner guard would turn it into a Result and the outer trip would be lost.
+
+**An aborted signal keeps its cause.** A time guard whose timer fired has also
+aborted the signal on its stack. Code that finds the signal aborted throws
+`ctx.cancelledError(stack)`, which carries the trip. An `AgencyCancelledError`
+with no cause reads as a cancel and ends the whole run.
+
+**No frame is left behind.** `runPrompt` keeps its frame when it returns
+interrupts, so that a resume can come back to it. In code that cannot pause it
+releases the frame, because those interrupts are refused. A tool that raises an
+interrupt in a validator's `llm()` call is an example. A leftover frame would
+switch off the guards after a later resume, because no guard trips while a saved
+frame is unclaimed (`tripWaitsForPausedFrame`).
 
 ## The guard construct (guard keyword)
 

@@ -1,6 +1,6 @@
 import { describe, it as baseIt, expect } from "vitest";
-import { CostGuard, GuardExceededError, TimeGuard } from "./guard.js";
-import { raiseDroppedTripsAgain, raiseGuardTripsUntilClear } from "./guardTripInterrupt.js";
+import { CostGuard, GuardExceededError } from "./guard.js";
+import { raiseGuardTripsUntilClear } from "./guardTripInterrupt.js";
 import { hasInterrupts } from "./interrupts.js";
 import type { Run } from "./asyncContext.js";
 import { RuntimeContext } from "./state/context.js";
@@ -67,40 +67,5 @@ describe("a guard trip in code that cannot pause", () => {
     expect(handler.asked).toBe(2);
     expect(hasInterrupts(outcome)).toBe(true);
     expect(openQuestions(stack)).toHaveLength(1);
-  });
-});
-
-describe("raiseDroppedTripsAgain", () => {
-  /** A time guard that has already thrown its trip. */
-  function arrangeReportedTrip() {
-    const stack = new StateStack();
-    const guard = new TimeGuard(5);
-    stack.pushGuard(guard);
-    guard.addElapsed(10);
-    expect(stack.detectTrippedGuard()).toBeInstanceOf(GuardExceededError);
-    expect(stack.firstRaisableTrip()).toBeNull();
-    return { stack, guard };
-  }
-  const runWith = (overrides: Partial<Run> = {}): Run =>
-    ({ activeCallbacks: [], inFinalize: false, ...overrides }) as Run;
-
-  it("lets the guard trip again at an ordinary step", () => {
-    const { stack, guard } = arrangeReportedTrip();
-    raiseDroppedTripsAgain(runWith(), stack);
-    expect(stack.firstRaisableTrip()).toBe(guard);
-  });
-
-  it("does nothing in a callback or a finalize block, which run while the trip travels", () => {
-    const { stack } = arrangeReportedTrip();
-    raiseDroppedTripsAgain(runWith(insideCallback), stack);
-    raiseDroppedTripsAgain(runWith(insideFinalize), stack);
-    expect(stack.firstRaisableTrip()).toBeNull();
-  });
-
-  it("does nothing while the guard is held, on its way to being removed", () => {
-    const { stack, guard } = arrangeReportedTrip();
-    stack.holdGuards([guard.guardId]);
-    raiseDroppedTripsAgain(runWith(), stack);
-    expect(guard.tripWasReported()).toBe(true);
   });
 });

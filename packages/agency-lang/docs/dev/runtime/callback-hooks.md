@@ -132,17 +132,20 @@ callback("onThreadEnd") as data {
 The type checker keeps `interrupt` out of a callback, but a guard can trip
 inside this `llm()` call. Every handler is asked, as for any trip. When no
 handler decides, a person can't be asked, because a callback cannot pause. The
-trip stops the callback, as a rejection does.
+trip stops the callback and goes on to the guard, whose block fails. This is the
+same for every hook. The summary call of `thread(summarize: true)` runs in an
+`onThreadEnd` hook, so it works the same way.
 
-What happens next depends on the hook:
+A `try` around the code that fired the callback does not catch the trip. It
+belongs to the guard.
 
-- **`onThreadEnd`**: `Runner.thread` logs the error as `threadEndHookError` and
-  drops it. The work goes on. The guard is still over its limit, so its next
-  check asks the handlers again. That check is outside the callback, so a
-  person can be asked there. The summary call of `thread(summarize: true)`
-  works the same way.
-- **Every other hook**: `fireWithGuard` passes the error on. It reaches the
-  guard, and the guard's block fails. No person is asked.
+### When onThreadEnd fires
+
+`Runner.thread` fires `onThreadEnd` once, when the block ends: at its last
+statement, at a `return`, or when it is stopped by an error or an abort. A block
+that pauses has not ended. It fires the hook when it ends after the resume. If
+the hook ran at the pause, a guard trip in it would replace the question that is
+on its way to the person.
 
 Tests: `tests/agency/guards/trip-where-nothing-can-pause.agency` and
 `trip-in-thread-summary.agency`. The rule itself is under "A guard trip in code

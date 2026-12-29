@@ -1,9 +1,10 @@
 import test { _advanceTime } from "std::date"
+import { setHiddenTools } from "std::thread"
 
 // A guard goes over its limit in code that cannot pause: a callback, a
-// validator, or a finalize block. Every handler is asked there. When none of
-// them decides, nobody else can be asked, so that code stops. The guard's
-// next check asks the handlers again. See issue #1771.
+// validator, a hidden-tools function, or a finalize block. Every handler is
+// asked there. When none of them approves, the guard fails there. No person
+// is asked. See issue #1771.
 //
 // A model call costs $0.000002 with the test provider.
 
@@ -13,7 +14,8 @@ let phase = "writing"
 let asked: string[] = []
 
 // Decides nothing while writing. Rejects every request for more budget made
-// while publishing. The "inner" guards are rejected at once.
+// while publishing, and approves every one made while approving. The "inner"
+// guards are rejected at once.
 def judge(request: any): any {
   if (request.effect != "std::guard") {
     return pass()
@@ -21,6 +23,9 @@ def judge(request: any): any {
   asked.push("${request.data.label} while ${phase}")
   if (request.data.label == "inner" || phase == "publishing") {
     return reject()
+  }
+  if (phase == "approving") {
+    return approve({ maxCost: $1.00 })
   }
   return pass()
 }
@@ -49,9 +54,7 @@ def publish(): string {
   return reply
 }
 
-// The callback's model call takes the guard over its limit. The thread block
-// drops the error, so the work goes on to publish(), where the handler is
-// asked again and rejects.
+// The callback's model call takes the guard over its limit.
 def threadEndWork(): string {
   callback("onThreadEnd") as data {
     const note: string = llm("a note about the thread")
@@ -66,7 +69,51 @@ node threadEndCallback() {
   return underCostLimit(threadEndWork)
 }
 
-// Any other hook passes the error on, so the guard fails at once.
+// The handler rejects in the callback, and no model call comes after it.
+def rejectedWork(): string {
+  callback("onThreadEnd") as data {
+    phase = "publishing"
+    const note: string = llm("a note about the thread")
+  }
+  thread(label: "draft") {
+    const draft: string = llm("write a draft")
+  }
+  return "nothing paid comes after the thread"
+}
+
+node threadEndRejected() {
+  return underCostLimit(rejectedWork)
+}
+
+// The handler approves in the callback, so the callback and the work go on.
+def approvedWork(): string {
+  phase = "approving"
+  callback("onThreadEnd") as data {
+    const note: string = llm("a note about the thread")
+    asked.push("callback finished")
+  }
+  thread(label: "draft") {
+    const draft: string = llm("write a draft")
+  }
+  return "finished"
+}
+
+node threadEndApproved() {
+  return underCostLimit(approvedWork)
+}
+
+// `try` does not catch the trip. It belongs to the guard.
+def triedWork(): string {
+  const outcome = try rejectedWork()
+  asked.push("try returned")
+  return "ran on"
+}
+
+node threadEndInsideTry() {
+  return underCostLimit(triedWork)
+}
+
+// The same in another hook.
 def functionStartWork(): string {
   callback("onFunctionStart") as data {
     if (data.functionName == "publish") {
@@ -86,21 +133,22 @@ def confirm(): string {
   return "confirmed"
 }
 
-// The run pauses after the callback was stopped, and a person approves. The
-// guard still works after the resume.
-def confirmedWork(): string {
+// The thread block pauses for a person. It has not ended, so its callback
+// does not run yet. It runs once, after the person has approved.
+def pausingWork(): string {
   callback("onThreadEnd") as data {
+    asked.push("callback started")
     const note: string = llm("a note about the thread")
   }
   thread(label: "draft") {
     const draft: string = llm("write a draft")
+    asked.push(confirm())
   }
-  confirm()
-  return publish()
+  return "nothing paid comes after the thread"
 }
 
-node resumeAfterCallback() {
-  return underCostLimit(confirmedWork)
+node threadPauses() {
+  return underCostLimit(pausingWork)
 }
 
 def isGood(value: string): Result<string> {
@@ -111,8 +159,7 @@ def isGood(value: string): Result<string> {
 @validate(isGood)
 type GoodText = string
 
-// The validator's model call takes the guard over its limit. The error
-// reaches the guard, so the guard fails at once.
+// The validator's model call takes the guard over its limit.
 def validatorWork(): string {
   const draft: string = llm("write a draft")
   const checked = draft as GoodText!
@@ -123,8 +170,62 @@ node validator() {
   return underCostLimit(validatorWork)
 }
 
+// A model that calls this tool raises an interrupt.
+def confirmNote(text: string): string {
+  """
+  Confirm a note.
+  """
+  interrupt test::confirm("Confirm the note?", { step: text })
+  return "confirmed"
+}
+
+def isConfirmed(value: string): Result<string> {
+  const reply: string = llm("confirm this", tools: [confirmNote])
+  return success(value)
+}
+
+@validate(isConfirmed)
+type ConfirmedText = string
+
+// A validator cannot pause, so the tool's interrupt fails the check. The run
+// pauses after that, and a person approves. The guard still works after the
+// resume.
+def resumedWork(): string {
+  const checked = "a draft" as ConfirmedText!
+  asked.push("check failed ${isFailure(checked)}")
+  confirm()
+  phase = "publishing"
+  const first: string = llm("one")
+  const second: string = llm("two")
+  return "ran past the limit"
+}
+
+node resumeAfterValidator() {
+  return underCostLimit(resumedWork)
+}
+
+def paidCatalog(): any[] {
+  const first: string = llm("one")
+  const second: string = llm("two")
+  const third: string = llm("three")
+  return [confirmNote]
+}
+
+def hiddenToolsWork(): string {
+  thread {
+    setHiddenTools(paidCatalog)
+    const reply: string = llm("write a note", tools: [confirmNote])
+  }
+  asked.push("ran on")
+  return "ran on"
+}
+
+node hiddenToolsFunction() {
+  return underCostLimit(hiddenToolsWork)
+}
+
 // The inner guard is rejected for time, and its finalize block goes over the
-// outer guard's time limit.
+// outer guard's time limit. The outer guard fails.
 def tidyUp(): string {
   finalize {
     _advanceTime(200)
@@ -138,47 +239,73 @@ def finalizeWork(): string {
   const tidied = guard(time: 10ms, label: "inner") {
     return tidyUp()
   }
-  phase = "publishing"
-  return "published"
+  asked.push("outer work ran on")
+  return "ran on"
 }
 
 node finalizeOverTime() {
   return underTimeLimit(finalizeWork)
 }
 
-// The callback runs past the time limit. The thread block drops the error,
-// and the guard still stops the work at the next statement.
+// The callback runs past the time limit.
 def lateCallbackWork(): string {
   callback("onThreadEnd") as data {
-    phase = "publishing"
     _advanceTime(200)
     const after = "not reached"
   }
   thread(label: "draft") {
     const draft = "a draft"
   }
-  const published = "published"
-  return published
+  asked.push("ran on")
+  return "ran on"
 }
 
 node threadEndOverTime() {
   return underTimeLimit(lateCallbackWork)
 }
 
-// The same, and nobody decides. The person is asked at the next statement
-// and grants more time.
-def undecidedCallbackWork(): string {
+// The thread's body goes over the outer guard's limit. Then its callback goes
+// over the inner guard's limit. The outer guard fails, not only the inner one.
+def twoTripsWork(): string {
+  phase = "publishing"
   callback("onThreadEnd") as data {
     _advanceTime(200)
     const after = "not reached"
   }
   thread(label: "draft") {
-    const draft = "a draft"
+    const first: string = llm("one")
+    const second: string = llm("two")
+    const third: string = llm("three")
   }
-  const published = "published"
-  return published
+  return "not reached"
 }
 
-node threadEndPersonGrantsTime() {
-  return underTimeLimit(undecidedCallbackWork)
+def twoGuardsWork(): string {
+  const result = guard(time: 100ms, label: "inner") {
+    return twoTripsWork()
+  }
+  asked.push("outer work ran on")
+  return "ran on"
+}
+
+node outerTripInBody() {
+  return underCostLimit(twoGuardsWork)
+}
+
+// The thread's body runs out of time, and then its callback calls a model.
+// The guard fails, and the program goes on.
+def lateBodyWork(): string {
+  phase = "publishing"
+  callback("onThreadEnd") as data {
+    const note: string = llm("a note about the thread")
+  }
+  thread(label: "draft") {
+    _advanceTime(200)
+    const after = "not reached"
+  }
+  return "not reached"
+}
+
+node bodyOverTime() {
+  return underTimeLimit(lateBodyWork)
 }

@@ -1,5 +1,6 @@
 import * as smoltalk from "smoltalk";
 import type { ToolChange } from "smoltalk";
+import { isAborted } from "./abortedResult.js";
 import { withChildRun, type Run } from "./asyncContext.js";
 import { hasInterrupts } from "./isInterrupt.js";
 import { isFailure } from "./result.js";
@@ -62,6 +63,10 @@ export async function readHiddenCatalog(
       (callbackRun) => fn.invoke(callbackRun, callFromOutside({})),
     ),
   );
+  // A guard trip or a cancel that stopped the function stops this call too.
+  if (isAborted(result)) {
+    throw result.toError();
+  }
   if (hasInterrupts(result)) {
     throw new Error(
       `The hidden-tools function ${fn.name} raised an interrupt. A hidden-tools function ` +

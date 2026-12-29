@@ -211,12 +211,19 @@ def paidCatalog(): any[] {
   return [confirmNote]
 }
 
-def hiddenToolsWork(): string {
+def writeWithHiddenTools(): string {
+  let reply = ""
   thread {
     setHiddenTools(paidCatalog)
-    const reply: string = llm("write a note", tools: [confirmNote])
+    reply = llm("write a note", tools: [confirmNote])
   }
-  asked.push("ran on")
+  return reply
+}
+
+// `try` would catch an ordinary error. The trip goes on to the guard.
+def hiddenToolsWork(): string {
+  const outcome = try writeWithHiddenTools()
+  asked.push("try returned")
   return "ran on"
 }
 

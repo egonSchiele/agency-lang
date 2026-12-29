@@ -74,19 +74,104 @@ Three functions make these copies. Each does one thing:
 | `toTaggedJSON` | live values | tags | creating a checkpoint, and the values a checkpoint edit writes |
 | `reviveNative` | tags | live values | restoring a checkpoint |
 | `deepClone` | live values | live values | copying a value inside a run |
+| `storedWithoutIds` | tags | tags with no object IDs | showing a stored value, or comparing two |
 
 `toTaggedJSON` and `reviveNative` are in `lib/runtime/revivers/index.ts`. Call each once: tagging a stored checkpoint again escapes its tags, and reviving it twice turns a program's own record into what its tag names. Code that only passes a checkpoint on, such as the debugger's channel or the trace writer, uses plain `JSON.stringify`.
 
 A function is recognised by `AgencyFunction.isBranded`, which no record passes. A process that loads two copies of the runtime has two brands, so a function from the other copy is stored as a record of its fields and cannot be called after a resume. Load one copy of the runtime per program.
 
+### One object in two places
+
+Two variables can hold the same list or object, and after a resume they still do:
+
+```agency
+node main() {
+  const list: string[] = []
+  const sameList = list
+  interrupt test::ask("Add milk?", { q: "milk" })
+  sameList.push("milk")
+  return list
+}
+```
+
+This returns `["milk"]`. The same holds for a local and a global, for a list inside an object, for a value bound into two functions with `.partial()`, and for an object that a paused tool call or `fork` branch shares with its parent, as long as nothing changed that object while the branch was paused.
+
+**Each object has an ID.** The first time a checkpoint writes an object, the run gives it a number. The run keeps the numbers in a `WeakMap` (`ctx.objectIds`, `lib/runtime/revivers/objectIds.ts`), so an object has the same ID in every checkpoint that run writes, and an object the program has dropped is not kept alive. A list or a plain object is stored inside a `Shared` tag that holds its ID. Every other tag gets an `id` field:
+
+```
+list            →  { "__nativeType": "Shared", "id": 7, "value": [] }
+sameList        →  { "__nativeType": "Shared", "id": 7, "value": [] }
+new Set(["a"])  →  { "__nativeType": "Set", "id": 8, "values": ["a"] }
+```
+
+Every object is tagged, whether one variable holds it or five, so the writer never has to work out which objects are shared. A function with no bound arguments gets no ID, because a restore finds it by name. The lists a tag is built from, such as a `Set`'s `values`, get none either, because the program never held them (`builtHere`).
+
+**A restore reads the checkpoint with a table.** The table maps an ID to the object built for it (`RestoreTable`). The first time `reviveNative` meets an ID it builds the object. Every later time it returns the one it built. `restoreState` in `lib/runtime/state/context.ts` reads the globals and the root's frames with one table. Held connections are read with none, because the program holds nothing inside them.
+
+**A paused branch joins its parent's object only when the two copies are equal.** A tool call or a `fork` branch that pauses is written when it raises, and its parent is written later, at the join. A sibling can change a shared object in between, so the two copies of one ID can differ:
+
+```agency
+def shipTarget(): string {
+  const order = target
+  interrupt test::ask("Ship order ${order.id} to ${order.address}?", { q: order.address })
+  return ship(order.address)
+}
+```
+
+Say the model calls `shipTarget` and, in the same round, a second tool that sets `target.address` to "Mallory St". `shipTarget` pauses on "Ship order 1 to Alice St?", and the second tool then changes the order. The branch's frames hold the order with Alice St, and the globals hold it with Mallory St. The person approves shipping to Alice St, so `order` must still say Alice St when the function goes on.
+
+The restore reads the newest part first: the globals, then the root's frames, then each branch's own globals (`reviveStackNewestFirst` in `lib/runtime/state/stateStack.ts`). It reads a branch's frames after those, with a table of their own for an earlier part (`earlierPartOf` in `lib/runtime/revivers/objectIds.ts`). For each object in the branch's frames, `restoredById` decides:
+
+- The newer part has an object with that ID, and the branch's copy is equal to it once written to a checkpoint: the branch gets the newer part's object, so the two share it.
+- The copies differ: the branch keeps its own copy, the object as it was when the branch asked its question. This is what happened before objects had IDs.
+
+The comparison is made for each object by itself. In the example, a list inside the order that nobody changed is still shared between `order` and `target`, while the order is the branch's own. A branch inside a branch is read the same way, with its outer branch as the newer part.
+
+**A `fork` branch's own globals are written from its store.** The branch keeps its `GlobalStore` in `BranchState.globals`, and `State.toJSON` writes it with the run's IDs. A copy made for the checkpoint would hold different objects from the ones in the branch's frames.
+
+**The runtime's own records get no IDs.** Code in the runtime, the debugger and the checkpoint edits reads these straight from the stored JSON, so they keep the shape they had. The first three are named in `lib/runtime/state/runtimeRecords.ts`. The rest get none because `State.toJSON` and `Checkpoint.fromStateStack` write them with no IDs:
+
+- every argument and local of a tool loop's frame, which has the scope name `runPrompt` and no module. A program's own function named `runPrompt` has a module, and gets IDs.
+- the locals `__subprocess_state_0` and `__remote_call_state_0`
+- a globals module whose name starts with `__`, such as `__internal`, `__fetchCache` and `__agentTranscript`
+- threads, interrupt data, a saved draft, scoped callbacks, the stack's `other` record and held connections
+
+**An object that contains itself is refused.** JSON cannot hold one, and the write stops with a message. For an argument, a local or a global the message names the variable:
+
+```
+Cannot save "order" in a checkpoint: it contains itself.
+```
+
+For a finished branch's result it says `Cannot save a value in a checkpoint`.
+
+**Code that reads a stored value uses `storedWithoutIds`.** It returns the value with each `Shared` tag replaced by what it holds and with no `id` on the other tags, which is the form a value has when it is written with no IDs. The debugger's panes, `agency debug session` and the event log use it. A restore must not use it, because the IDs are how it knows that two places held one object.
+
+**A checkpoint edit writes its value with no IDs.** `setLocal`, `setArg` and `setGlobal` replace one variable. After the resume that variable holds a new object, and any other variable that held the old one still holds the old one, as an assignment in the program would leave it.
+
+What this does not cover:
+
+1. **An object held only by TypeScript code.** A list kept in a module variable or inside a class instance is not in the checkpoint. A second name for it comes back as a copy.
+2. **A `static` value.** A local that held one comes back as a copy that is no longer frozen. An argument is the exception: a resumed call takes the static itself when the caller passes it again.
+3. **An argument that holds a value a checkpoint cannot save, and that also has a second name in the function.** The function keeps the passed argument, so the second name comes apart from it. A frozen argument, such as a static, is one of these. See "The arguments of a resumed call" in `docs/misc/stateStack.md`.
+4. **A block held under a second name.** After a resume in the same process, calling it through that name changes the frame from before the pause. In a new process the call throws.
+5. **An object shared between a variable and one of the runtime's records,** such as a thread or an interrupt's data. It comes back as two objects.
+6. **A shared object is written once for each variable that holds it,** as it was before objects had IDs. The IDs record that the copies are one object, and each copy is still written in full.
+7. **An object a sibling changed while a branch was paused is no longer shared with that branch.** The branch goes on with its own copy from the moment it paused, so a later write through the branch's name does not reach the other holders. Say a tool call holds `const local = shopping`, pauses, and a second tool call pushes "eggs" onto `shopping` meanwhile. After the resume, the first call's `local.push("milk")` lands on its own copy, and `shopping` is `["eggs"]`. This is the price of the rule above, and it is what happened before objects had IDs.
+8. **Two paused siblings that share an object their parent does not hold.** Each branch is read with its own table, so each gets its own copy.
+9. **A checkpoint edited by hand can give two values one ID.** The restore then makes them one object. The checkpoint's signature covers the IDs, as it covers every field.
+10. **An ID is new after a resume.** The resumed run numbers its objects from 1 again, so the same object has a different ID in a checkpoint written before the pause and in one written after it.
+11. **A structure nested about 1,300 levels deep cannot be restored.** Each object adds two levels of JSON, its tag and its contents, so the deepest chain a restore can read is about half as long as it was: a linked list of 2,000 nodes pauses and then fails to resume with `RangeError: Maximum call stack size exceeded`. Before objects had IDs the limit was about 2,700.
+12. **A function changed with `.describe()`, a rename, `.withParamSchema()` or `.preapprove()` gets no ID.** Two names for one such function come back as two functions, as before. Only a function with bound arguments gets an ID.
+
 ### Checkpoints from an older version
 
 Every one is refused. `format` holds the value `CHECKPOINT_FORMAT` had when the checkpoint was saved, and a checkpoint from before the field has none. A restore compares it first (`assertCurrentFormat` in `lib/runtime/resumeSetup.ts`) and throws `CheckpointFormatError` when it is not the current number.
 
-An older checkpoint cannot be resumed correctly, for two reasons:
+An older checkpoint cannot be resumed correctly, for three reasons:
 
 - **Its frames do not say which call they belong to.** A resume gives a saved frame only to the call that made it (`docs/misc/stateStack.md`), and an older frame has no `calledFrom` to compare.
 - **Its values may not be in tagged form.** An older checkpoint held live values, and a host that saved one with plain `JSON.stringify` kept a function's fields without the function. Those fields look the same as a record a model wrote.
+- **Its objects have no IDs.** A checkpoint from before format 3 says nothing about which values were one object, so a resume would hand the program two lists where it had one.
 
 What each person sees:
 
@@ -373,6 +458,7 @@ node main() {
 
 - **Unit tests**: `lib/runtime/checkpoint.test.ts`, `lib/runtime/state/checkpointStore.test.ts`
 - **Generator fixture**: `tests/typescriptGenerator/checkpoint-restore.agency` + `.mjs`
+- **Object IDs**: `lib/runtime/revivers/objectIdentity.test.ts`, `lib/runtime/state/stateIdentity.test.ts`, `lib/runtime/state/restoreIdentity.test.ts`, `tests/agency/object-identity/`, and the new-process case in `lib/cli/resume.spawn.test.ts`
 - **Execution tests**: `tests/agency/maxRestores.agency`, `tests/agency/set-checkpoint.agency`, `tests/agency/static-survives-restore.agency`, `tests/agency/static-init-once.agency`
 
 ---

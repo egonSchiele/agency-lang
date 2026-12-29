@@ -1,5 +1,7 @@
 import type { Checkpoint } from "../state/checkpointStore.js";
 import { GlobalStore } from "../state/globalStore.js";
+import { isRuntimeModule } from "../state/runtimeRecords.js";
+import { storedWithoutIds } from "../revivers/index.js";
 
 // --- Event types ---
 
@@ -112,6 +114,10 @@ function valuesEqual(a: any, b: any): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** The variables of `curr` whose value differs from `prev`'s. Values are
+ *  compared and reported without their object IDs: an ID says which object a
+ *  variable holds, and it is new after every resume, so a different ID alone
+ *  is not a change to report. */
 function diffObject(
   prev: Record<string, any>,
   curr: Record<string, any>,
@@ -119,8 +125,8 @@ function diffObject(
   const changes: Array<{ key: string; value: any; previousValue: any }> = [];
   for (const key of Object.keys(curr)) {
     if (isInternalVar(key)) continue;
-    const prevVal = prev[key];
-    const currVal = curr[key];
+    const prevVal = storedWithoutIds(prev[key]);
+    const currVal = storedWithoutIds(curr[key]);
     if (!valuesEqual(prevVal, currVal)) {
       changes.push({ key, value: currVal, previousValue: prevVal ?? null });
     }
@@ -219,7 +225,7 @@ export function detectStackChanges(
         ...makeBaseEvent(curr, step),
         type: "function-enter",
         functionName: curr.scopeName,
-        args: { ...frame.args },
+        args: storedWithoutIds(frame.args),
       });
     }
   } else if (currDepth < prevDepth) {
@@ -229,7 +235,7 @@ export function detectStackChanges(
     if (callerFrame && prevCallerFrame) {
       for (const key of Object.keys(callerFrame.locals)) {
         if (!isInternalVar(key) && !(key in prevCallerFrame.locals)) {
-          returnValue = callerFrame.locals[key];
+          returnValue = storedWithoutIds(callerFrame.locals[key]);
           break;
         }
       }
@@ -276,7 +282,9 @@ export function detectVariableChanges(
   for (const moduleId of Object.keys(currStore)) {
     // Runtime state, not program variables: `__internal` and the fetch
     // cache's `__fetchCache`.
-    if (moduleId.startsWith("__")) continue;
+    if (isRuntimeModule(moduleId)) {
+      continue;
+    }
     const prevMod = prevStore[moduleId] ?? {};
     const currMod = currStore[moduleId] ?? {};
     for (const change of diffObject(prevMod, currMod)) {

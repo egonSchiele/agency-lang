@@ -1,0 +1,112 @@
+// A tool call and a fork branch each run on their own stack. A branch that
+// pauses is written to the checkpoint when it raises, and its parent later.
+//
+// An object the branch shares with a global, or with its parent's frame, is
+// still one object after the resume. That holds while nothing changed the
+// object between the branch's pause and the parent's. When a sibling did
+// change it, the branch goes on with the object as it was when it asked,
+// because that is what the person approved.
+
+effect test::ask { q: string }
+
+type Order = { id: string; address: string; shipped: boolean }
+
+let shopping: string[] = []
+let target: Order = { id: "1", address: "Alice St", shipped: false }
+let report: string[] = []
+
+def addItem(item: string): string {
+  """
+  Add an item to the list, after asking.
+
+  @param item - The item to add
+  """
+  const local = shopping
+  interrupt test::ask("add ${item}?", { q: item })
+  local.push(item)
+  return "added ${item}"
+}
+
+// The tool call's local and the global are one list after the resume.
+node toolCallAndGlobal() {
+  const reply = llm("Add milk to the list", tools: [addItem])
+  return shopping
+}
+
+def shipTarget(): string {
+  """
+  Ship the current target order, after asking.
+  """
+  const order = target
+  interrupt test::ask("Ship order ${order.id} to ${order.address}?", { q: order.address })
+  report.push("shipped to ${order.address}")
+  return "shipped"
+}
+
+def retarget(address: string): string {
+  """
+  Change the target order's address.
+
+  @param address - The new address
+  """
+  sleep(50ms)
+  target.address = address
+  return "changed"
+}
+
+// `shipTarget` asks about Alice St and pauses. `retarget` then changes the
+// order. The approval was for Alice St, so that is where the order goes.
+node toolCallKeepsWhatItAskedAbout() {
+  const reply = llm("Ship it, then change the address", tools: [shipTarget, retarget])
+  return { report: report, target: target.address }
+}
+
+// Each branch's item is the parent's own order, and the branch gives it a
+// second name. The parent sees what the branch did through that name after
+// the pause.
+node forkItemAndParentList() {
+  const orders: Order[] = [
+    { id: "1", address: "Alice St", shipped: false },
+    { id: "2", address: "Bob Rd", shipped: false }
+  ]
+  const results = fork(orders) as order {
+    const sameOrder = order
+    interrupt test::ask("Ship order ${order.id}?", { q: order.id })
+    sameOrder.shipped = true
+    return order.id
+  }
+  return [order.shipped for order in orders]
+}
+
+def shipOrder(order: Order): string {
+  interrupt test::ask("Ship order ${order.id} to ${order.address}?", { q: order.address })
+  return "shipped to ${order.address}"
+}
+
+// One branch asks about an order. Its sibling changes the order while the
+// question is open.
+node forkBranchKeepsWhatItAskedAbout() {
+  const orders: Order[] = [{ id: "1", address: "Alice St", shipped: false }]
+  const results = fork(["ask", "change"]) as kind {
+    if (kind == "ask") {
+      return shipOrder(orders[0])
+    } else {
+      sleep(50ms)
+      orders[0].address = "Mallory St"
+      return "changed"
+    }
+  }
+  return results
+}
+
+// A fork branch has its own copy of the globals. Its local and its global
+// are one list.
+node forkBranchAndItsGlobal() {
+  const results = fork(["milk", "eggs"]) as item {
+    const local = shopping
+    interrupt test::ask("add ${item}?", { q: item })
+    local.push(item)
+    return shopping
+  }
+  return results
+}

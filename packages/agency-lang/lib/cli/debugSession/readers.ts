@@ -9,6 +9,7 @@ import * as path from "path";
 
 import type { SourceMap } from "@/backends/sourceMap.js";
 import { frameName, type Checkpoint } from "@/runtime/state/checkpointStore.js";
+import { storedWithoutIds } from "@/runtime/revivers/index.js";
 import { GlobalStore } from "@/runtime/state/globalStore.js";
 import type { StateJSON } from "@/runtime/state/stateStack.js";
 import { statementStepPath } from "@/runtime/promptRunner.js";
@@ -34,8 +35,10 @@ function frameView(frame: StateJSON, index: number): FrameView {
     index,
     name: frameName(frame.scopeName),
     moduleId: frame.moduleId ?? "",
-    args: frame.args ?? {},
-    locals: frame.locals ?? {},
+    // Without their object IDs: a reader wants the values, and an ID is
+    // new after every resume.
+    args: storedWithoutIds(frame.args ?? {}),
+    locals: storedWithoutIds(frame.locals ?? {}),
   };
   const loop = loopOf(frame);
   if (loop !== null) {
@@ -57,6 +60,16 @@ function loopOf(frame: StateJSON): { round: number; removedTools: string[] } | n
     round: locals.toolCallRound + 1,
     removedTools: Array.isArray(locals.removedTools) ? (locals.removedTools as string[]) : [],
   };
+}
+
+/** The globals of `moduleId` as the stack at `branchPath` sees them, without
+ *  their object IDs. */
+export function moduleGlobals(
+  checkpoint: Checkpoint,
+  branchPath: string[],
+  moduleId: string,
+): Record<string, unknown> {
+  return storedWithoutIds(checkpoint.globalsAt(branchPath).store?.[moduleId] ?? {});
 }
 
 /** Frame `index`, or with none the frame a person inspects at the stop:

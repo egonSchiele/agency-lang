@@ -160,15 +160,18 @@ or `shareGlobals: true` only when the user writes `shared: true`.
 `shareThreads: true`.
 
 Per-branch state survives interrupt resume via
-`BranchState.globalsJSON` and `BranchState.activeStack`. The
-capture happens when the body settles as `Interrupt[]`
-(`hasInterrupts(value)`); successful returns are discarded at join
-so capturing then would be wasted work. An isolated branch also
-registers a refresher in `ctx.beforeCheckpoint` for its lifetime,
-so a checkpoint built while it runs (a rolling checkpoint of a step
-inside it, or a sibling's interrupt) carries its current globals
-rather than the values it started with. Restoration on re-entry
-uses `GlobalStore.fromJSON` and `ThreadStore.restoreBranchView`.
+`BranchState.globals` and `BranchState.activeStack`. An isolated
+branch keeps its `GlobalStore` in `BranchState.globals` while it
+runs, and every checkpoint writes the branch's globals from it. So a
+checkpoint built while the branch runs (a rolling checkpoint of a
+step inside it, or a sibling's interrupt) carries its current
+globals, and an object its globals and its frames both hold is
+stored as one object. A branch that returns clears the field,
+because successful returns are discarded at join. `activeStack` is
+captured when the body settles as `Interrupt[]`
+(`hasInterrupts(value)`). After a restore the globals are in
+`BranchState.globalsJSON`, and re-entry uses `GlobalStore.fromJSON`
+and `ThreadStore.restoreBranchView`.
 
 Implementation lives in `runInBranchAlsFrame` (top of `runBatch.ts`):
 it picks the seed values per dial, installs the frame with

@@ -1,0 +1,165 @@
+// After a pause and a resume, two places that held one object still hold
+// one object. Each node raises one interrupt, which the test file approves.
+
+import { box, render } from "std::ui/layout"
+
+effect test::ask { q: string }
+
+type Order = { items: string[] }
+
+let shopping: string[] = []
+
+node twoLocals() {
+  const list: string[] = []
+  const sameList = list
+  interrupt test::ask("Add milk?", { q: "milk" })
+  sameList.push("milk")
+  return list
+}
+
+node localAndGlobal() {
+  const local = shopping
+  interrupt test::ask("Add milk?", { q: "milk" })
+  local.push("milk")
+  return shopping
+}
+
+node partOfAnObject() {
+  const order: Order = { items: ["bread"] }
+  const items = order.items
+  interrupt test::ask("Add milk?", { q: "milk" })
+  items.push("milk")
+  return order.items
+}
+
+def addMilk(order: Order): string[] {
+  const sameOrder = order
+  interrupt test::ask("Add milk?", { q: "milk" })
+  sameOrder.items.push("milk")
+  return order.items
+}
+
+// The caller builds the argument again on the resume. The function keeps
+// the saved one, because `sameOrder` holds it too.
+node argumentWithSecondName() {
+  return addMilk({ items: ["bread"] })
+}
+
+def addEggs(order: Order): string[] {
+  interrupt test::ask("Add eggs?", { q: "eggs" })
+  order.items.push("eggs")
+  return order.items
+}
+
+// The argument has no second name, so the function keeps the caller's own
+// object, and the caller sees the change.
+node argumentTheCallerHolds() {
+  const order: Order = { items: ["bread"] }
+  addEggs(order)
+  return order.items
+}
+
+// The list is built again on the resume. The round keeps the saved item,
+// because `again` holds it too.
+node loopItemWithSecondName() {
+  let count = 0
+  for (order in [{ items: ["bread"] }]) {
+    const again = order
+    interrupt test::ask("Add milk?", { q: "milk" })
+    again.items.push("milk")
+    count = order.items.length
+  }
+  return count
+}
+
+def addTo(items: string[], item: string) {
+  items.push(item)
+}
+
+def countOf(items: string[]): number {
+  return items.length
+}
+
+// One list bound into two functions, and held by a variable.
+node boundIntoTwoFunctions() {
+  const items: string[] = []
+  const add = addTo.partial(items: items)
+  const size = countOf.partial(items: items)
+  interrupt test::ask("Add milk?", { q: "milk" })
+  add("milk")
+  return { size: size(), items: items }
+}
+
+node twoListsThatLookAlike() {
+  const first: string[] = []
+  const second: string[] = []
+  interrupt test::ask("Add milk?", { q: "milk" })
+  first.push("milk")
+  return second
+}
+
+def inner(block: () -> string): string {
+  interrupt test::ask("go?", { q: "x" })
+  return block()
+}
+
+def outer(block: () -> string): string {
+  return inner(block)
+}
+
+// Two functions hold the block. Each resumed call takes the block it is
+// passed, so the block changes the frame that is running.
+node forwardedBlock() {
+  let count = 0
+  const result = outer() as {
+    count = count + 1
+    return "ran"
+  }
+  return { result: result, count: count }
+}
+
+node containsItself() {
+  const order: any = { name: "bread", self: null }
+  order.self = order
+  interrupt test::ask("Add milk?", { q: "milk" })
+  return order.name
+}
+
+// A program may name its own function `runPrompt`, which is also the name
+// the runtime gives a tool loop's frame.
+def runPrompt(order: Order): string[] {
+  const sameOrder = order
+  interrupt test::ask("Add milk?", { q: "milk" })
+  sameOrder.items.push("milk")
+  return order.items
+}
+
+node functionNamedRunPrompt() {
+  return runPrompt({ items: ["bread"] })
+}
+
+static const users: string[] = ["ada"]
+
+def addUser(list: string[]): string {
+  const sameList = list
+  interrupt test::ask("Add bob?", { q: "bob" })
+  list.push("bob")
+  return "added"
+}
+
+// A static is frozen. The function keeps the static itself, so the write
+// fails as it does with no pause, and does not land on a copy.
+node staticArgumentWithSecondName() {
+  return addUser(users)
+}
+
+// `b` is an argument of the block and the value `box` returns. After the
+// resume the block still adds to the box that `box` returns.
+node boxBuiltAcrossAPause(): string {
+  const panel = box() as b {
+    b.text("one")
+    interrupt test::ask("go on?", { q: "x" })
+    b.text("two")
+  }
+  return render(panel, color: false, cols: 20)
+}

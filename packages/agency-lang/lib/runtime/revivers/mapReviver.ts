@@ -1,4 +1,5 @@
 import { BaseReviver } from "./baseReviver.js";
+import { builtHere } from "./objectIds.js";
 
 export class MapReviver implements BaseReviver<Map<unknown, unknown>> {
   nativeTypeName(): string {
@@ -10,7 +11,10 @@ export class MapReviver implements BaseReviver<Map<unknown, unknown>> {
   }
 
   serialize(value: Map<unknown, unknown>): Record<string, unknown> {
-    return { __nativeType: this.nativeTypeName(), entries: Array.from(value.entries()) };
+    return {
+      __nativeType: this.nativeTypeName(),
+      entries: builtHere(Array.from(value.entries(), (pair) => builtHere(pair))),
+    };
   }
 
   validate(value: Record<string, unknown>): boolean {

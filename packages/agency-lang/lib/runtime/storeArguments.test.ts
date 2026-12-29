@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { AgencyFunction } from "./agencyFunction.js";
 import { State } from "./state/stateStack.js";
 import { __storeArguments } from "./storeArguments.js";
+import { reviveNative, toTaggedJSON } from "./revivers/index.js";
+import { newObjectIds, newRestoreTable } from "./revivers/objectIds.js";
 
 function savedFrame(args: Record<string, unknown>): State {
   const frame = new State({ args: args as Record<string, any> });
@@ -82,5 +84,107 @@ describe("__storeArguments", () => {
     const frame = savedFrame({ when: "checked" });
     __storeArguments(frame, { when: "raw", other: 1 }, ["when", "other"]);
     expect(frame.args).toEqual({ when: "checked", other: 1 });
+  });
+});
+
+/** `values` as a restore gives them back: one object for each object that
+ *  two of the names held. */
+function restored<T extends Record<string, unknown>>(values: T): T {
+  const ids = newObjectIds();
+  const stored: Record<string, unknown> = {};
+  for (const name of Object.keys(values)) stored[name] = toTaggedJSON(values[name], ids);
+  return reviveNative(JSON.parse(JSON.stringify(stored)), newRestoreTable()) as T;
+}
+
+describe("__storeArguments on a frame whose saved argument has another holder", () => {
+  it("keeps the saved argument when the caller passes an equal copy", () => {
+    const order = { items: ["bread"] };
+    const saved = restored({ order, sameOrder: order });
+    const frame = savedFrame({ order: saved.order });
+    __storeArguments(frame, { order: { items: ["bread"] } });
+    expect(frame.args.order).toBe(saved.sameOrder);
+  });
+
+  it("keeps the saved argument when a list inside it has another holder", () => {
+    const items = ["bread"];
+    const saved = restored({ order: { items }, sameItems: items });
+    const frame = savedFrame({ order: saved.order });
+    __storeArguments(frame, { order: { items: ["bread"] } });
+    expect((frame.args.order as { items: string[] }).items).toBe(saved.sameItems);
+  });
+
+  it("keeps the saved function when the list bound into it has another holder", () => {
+    const addItem = AgencyFunction.create(
+      {
+        name: "addItem",
+        module: "app.agency",
+        fn: () => null,
+        params: [{ name: "items", hasDefault: false, defaultValue: undefined, variadic: false }],
+        toolDefinition: null,
+      },
+      {},
+    );
+    const items = ["bread"];
+    const again = restored({ items, sameItems: items });
+    const frame = savedFrame({ add: addItem.partial({ items: again.items }) });
+    __storeArguments(frame, { add: addItem.partial({ items: ["bread"] }) });
+    const bound = (frame.args.add as AgencyFunction).params.find((p) => p.name === "items");
+    expect(bound?.boundValue).toBe(again.sameItems);
+  });
+
+  it("keeps the passed argument when the saved one has no other holder", () => {
+    const saved = restored({ order: { items: ["bread"] } });
+    const frame = savedFrame({ order: saved.order });
+    const passed = { items: ["bread"] };
+    __storeArguments(frame, { order: passed });
+    expect(frame.args.order).toBe(passed);
+  });
+
+  it("keeps the passed argument when it holds a block, shared list or not", () => {
+    const items = ["bread"];
+    const saved = restored({ order: { items }, sameItems: items });
+    const frame = savedFrame({ order: { ...saved.order, onDone: agencyFunction("__block_0") } });
+    const passed = { items: ["bread"], onDone: agencyFunction("__block_0") };
+    __storeArguments(frame, { order: passed });
+    expect(frame.args.order).toBe(passed);
+  });
+
+  it("keeps the passed argument when it holds a JavaScript function", () => {
+    const items = ["bread"];
+    const saved = restored({ order: { items }, sameItems: items });
+    const frame = savedFrame({ order: saved.order });
+    const passed = { items: ["bread"], onDone: () => null };
+    __storeArguments(frame, { order: passed });
+    expect(frame.args.order).toBe(passed);
+  });
+
+  it("keeps the passed argument when it is frozen, as a static is", () => {
+    const users = ["ada"];
+    const saved = restored({ users, sameUsers: users });
+    const frame = savedFrame({ users: saved.users });
+    const passed = Object.freeze(["ada"]);
+    __storeArguments(frame, { users: passed });
+    expect(frame.args.users).toBe(passed);
+  });
+
+  it("keeps the passed argument when it holds an object of a class that extends Set", () => {
+    class OwnedTags extends Set<string> {
+      owner = "ada";
+    }
+    const items = ["bread"];
+    const saved = restored({ order: { items, tags: new Set(["cold"]) }, sameItems: items });
+    const frame = savedFrame({ order: saved.order });
+    const passed = { items: ["bread"], tags: new OwnedTags(["cold"]) };
+    __storeArguments(frame, { order: passed });
+    expect(frame.args.order).toBe(passed);
+  });
+
+  it("keeps the passed argument when it holds a class instance", () => {
+    const items = ["bread"];
+    const saved = restored({ order: { items, connection: { url: "db" } }, sameItems: items });
+    const frame = savedFrame({ order: saved.order });
+    const passed = { items: ["bread"], connection: new Connection("db") };
+    __storeArguments(frame, { order: passed });
+    expect(frame.args.order).toBe(passed);
   });
 });

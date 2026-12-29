@@ -42,6 +42,23 @@ node main() {
 }
 `;
 
+// One list under two local names, and a global's list under a local name.
+const SHARED_LIST_SOURCE = `let shopping: string[] = []
+
+node main() {
+  const list: string[] = []
+  const sameList = list
+  const local = shopping
+  const id = checkpoint()
+  print("CHECKPOINT_BEGIN")
+  printJSON(getCheckpoint(id))
+  print("CHECKPOINT_END")
+  sameList.push("milk")
+  local.push("eggs")
+  print("LISTS:\${list.length}:\${shopping.length}")
+}
+`;
+
 const FUNCTION_SOURCE = `def greet(name: string): string {
   const id = checkpoint()
   print("CHECKPOINT_BEGIN")
@@ -239,6 +256,22 @@ describe.skipIf(!existsSync(CLI))("agency resume (end-to-end)", () => {
       ]);
       expect(approved.code, approved.stderr).toBe(0);
       expect(approved.stdout).toContain("AFTER_GATE");
+    } finally {
+      removeTemp(dir);
+    }
+  }, 120_000);
+
+  it("keeps one object under two names when the resume is a new process", async () => {
+    const dir = mkdtempSync(path.join(process.cwd(), ".agency-resume-spawn-"));
+    try {
+      writeFileSync(path.join(dir, "agent.agency"), SHARED_LIST_SOURCE);
+      const fresh = await invoke(dir, ["run", "agent.agency"]);
+      expect(fresh.code, fresh.stderr).toBe(0);
+      writeFileSync(path.join(dir, "checkpoint.json"), checkpointFrom(fresh.stdout));
+
+      const resumed = await invoke(dir, ["resume", "checkpoint.json", "agent.agency"]);
+      expect(resumed.code, resumed.stderr).toBe(0);
+      expect(resumed.stdout).toContain("LISTS:1:1");
     } finally {
       removeTemp(dir);
     }

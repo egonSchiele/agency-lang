@@ -1,4 +1,11 @@
-import { nativeTypeReplacer, nativeTypeReviver, toTaggedJSON } from "../revivers/index.js";
+import {
+  nativeTypeReplacer,
+  nativeTypeReviver,
+  toTaggedJSON,
+  toTaggedRecord,
+} from "../revivers/index.js";
+import type { ObjectIds } from "../revivers/objectIds.js";
+import { isRuntimeModule } from "./runtimeRecords.js";
 // Value import only; redactForStatelog imports GlobalStore type-only, so this is
 // a one-way runtime edge (no cycle). Keeps the default marker single-sourced.
 import { REDACTED } from "../redactForStatelog.js";
@@ -299,8 +306,21 @@ export class GlobalStore {
   }
 
   /** The globals as a checkpoint stores them. */
-  toTaggedJSON(): GlobalStoreJSON {
-    return toTaggedJSON(this.contents());
+  toTaggedJSON(ids?: ObjectIds): GlobalStoreJSON {
+    return GlobalStore.tagged(this.contents(), ids);
+  }
+
+  /** `contents`, which holds live values, as a checkpoint stores it. With
+   *  `ids`, each variable's value is stored with its object IDs. The
+   *  runtime's own modules get none: the token counts and the agent's
+   *  transcript in them are read straight from the stored JSON. */
+  static tagged(contents: GlobalStoreJSON, ids?: ObjectIds): GlobalStoreJSON {
+    const store: GlobalStoreJSON["store"] = {};
+    for (const moduleId of Object.keys(contents.store ?? {})) {
+      const ownIds = isRuntimeModule(moduleId) ? undefined : ids;
+      store[moduleId] = toTaggedRecord(contents.store[moduleId], ownIds);
+    }
+    return { ...toTaggedJSON({ ...contents, store: {} }), store };
   }
 
   getTokenStats(): any {

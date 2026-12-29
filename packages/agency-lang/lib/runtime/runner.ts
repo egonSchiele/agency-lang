@@ -28,7 +28,7 @@ import type { ThreadStore } from "./state/threadStore.js";
 import type { RunHandlerFn } from "./types.js";
 import { matchValName } from "../matchVal.js";
 import { classifyIterable } from "../utils/iteration.js";
-import { sameInCheckpointForm } from "./utils.js";
+import { resumesWithSaved } from "./resumedValue.js";
 
 /** Options bag for the new `Runner.thread(id, method, opts, callback)`
  *  signature. All fields are optional; emitter passes only the ones
@@ -1204,16 +1204,18 @@ export class Runner {
         // numeric index; for records it is the value at the current key. The
         // first callback arg is the element (array) or the key (record).
         //
-        // The saved item is a copy. The body gets the list's own item when
-        // the two are equal, so a change the body makes still reaches the
-        // list, and the saved one when the list has changed or got shorter.
+        // The body gets the list's own item when the list still has the one
+        // the round was saved with, so a change the body makes still reaches
+        // the list. It gets the saved one when the list has changed or got
+        // shorter, or when the list was built again and the saved item has
+        // another holder (`resumesWithSaved`).
         const resuming = i === resumeAt;
         const useSaved =
-          resuming && !(i < iterable.length && sameInCheckpointForm(iterable[i], saved?.item));
+          resuming && (i >= iterable.length || resumesWithSaved(iterable[i], saved?.item));
         const item = useSaved ? saved?.item : iterable[i];
         const liveSecond = isRecord ? (items_ as Record<string, any>)[item] : i;
         const second =
-          resuming && isRecord && !sameInCheckpointForm(liveSecond, saved?.second)
+          resuming && isRecord && resumesWithSaved(liveSecond, saved?.second)
             ? saved?.second
             : liveSecond;
         // Stored every round, and again on a resume, so that a round which

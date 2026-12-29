@@ -6,7 +6,7 @@ import { createLogger, type LogLevel, type LogSink } from "../logger.js";
 import { GlobalStore } from "./state/globalStore.js";
 import { ThreadStore } from "./index.js";
 import { RunNodeCoreResult } from "./types.js";
-import { nativeTypeReplacer, nativeTypeReviver } from "./revivers/index.js";
+import { nativeTypeReplacer, nativeTypeReviver, storedAlike } from "./revivers/index.js";
 import { failure, isSuccess, success, ResultValue } from "./result.js";
 
 export function deepClone<T>(obj: T): T {
@@ -18,7 +18,7 @@ export function deepClone<T>(obj: T): T {
  *  the copy and a live value are still the same thing. */
 export function sameInCheckpointForm(a: unknown, b: unknown): boolean {
   if (a === b) return true;
-  return JSON.stringify(a, nativeTypeReplacer) === JSON.stringify(b, nativeTypeReplacer);
+  return storedAlike(a, b);
 }
 
 /** Keep a JSON copy of a value only when it round-trips through JSON and the

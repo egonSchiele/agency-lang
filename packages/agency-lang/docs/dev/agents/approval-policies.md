@@ -308,7 +308,7 @@ The handler could not ask, so it rejects. `deploy` does not run, and its
 caller reads this reason:
 
 ```
-"myapp::deploy" was rejected automatically: the approval prompt failed, so no one was asked.
+"myapp::deploy" was rejected automatically: the approval prompt failed before it was fully answered.
 ```
 
 The error's own text is left out of the reason, because a model may read

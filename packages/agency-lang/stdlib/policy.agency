@@ -1556,7 +1556,7 @@ def nonInteractiveReject(intr: any, ruleApproves: boolean): any {
 // The error's own text is left out, because the model reads this reason.
 def failedPromptReject(intr: any): any {
   return reject(
-    "\"${intr.effect}\" was rejected automatically: the approval prompt failed, so no one was asked.",
+    "\"${intr.effect}\" was rejected automatically: the approval prompt failed before it was fully answered.",
   )
 }
 

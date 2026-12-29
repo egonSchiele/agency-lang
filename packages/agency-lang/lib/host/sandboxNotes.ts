@@ -10,7 +10,7 @@ import { sandboxHosts, type ShellSandbox } from "./host.js";
  *  like any other), so the model decides. `rerun` says how to leave. */
 export function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
   return (
-    `This command ran in a sandbox. It can write only in ${workFoldersNamed(sandbox)} and temp folders, ` +
+    `This command ran in a sandbox. It can write ${writableNamed(sandbox)}, ` +
     `and it cannot read the rest of the home folder. ${networkLimits(sandbox)}. ` +
     certificateLimit(sandbox) +
     `If that is why it failed, ${rerun}. ` +
@@ -21,15 +21,16 @@ export function sandboxNote(sandbox: ShellSandbox, rerun: string): string {
 }
 
 /** The most folders the note names, so it stays short. */
-const MAX_FOLDERS_NAMED = 8;
+const MAX_FOLDERS_NAMED = 20;
 
-/** The folders opened for the work, so a model knows which it can already
- *  use and does not leave the sandbox for one of them. */
-function workFoldersNamed(sandbox: ShellSandbox): string {
-  const folders = sandbox.workFolders ?? sandbox.writable.slice(0, 1);
-  const named = folders.slice(0, MAX_FOLDERS_NAMED).join(", ");
-  const more = folders.length - MAX_FOLDERS_NAMED;
-  return more > 0 ? `${named}, ${more} more` : named;
+/** Every folder the command may write in, temp folders and caches too, so
+ *  a model knows what it can already use and does not leave the sandbox
+ *  for one of them. */
+function writableNamed({ writable }: ShellSandbox): string {
+  if (writable.length === 0) return "in no folder";
+  const named = `only in ${writable.slice(0, MAX_FOLDERS_NAMED).join(", ")}`;
+  const more = writable.length - MAX_FOLDERS_NAMED;
+  return more > 0 ? `${named} and ${more} more` : named;
 }
 
 /** The caller's note about the programs the sandbox refuses, after a

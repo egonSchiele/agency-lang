@@ -33,19 +33,19 @@ describe("the note a line that exited 0 gets", () => {
 describe("the note a failed sandboxed command gets", () => {
   it("says there is no network and no local ports when there are none", () => {
     const note = sandboxNote(sandbox, "run it again outside");
-    expect(note).toContain("It can write only in /work/proj and temp folders");
+    expect(note).toContain("It can write only in /work/proj, and it cannot read");
     expect(note).toContain("It has no network, and it cannot open or reach local ports");
     expect(note).toContain("If that is why it failed, run it again outside.");
   });
 
-  it("names the folders opened for the work, and not every writable one", () => {
-    const writable = ["/work/proj", "/private/tmp", "/work/main/.git"];
-    const two = { ...sandbox, writable, workFolders: ["/work/proj", "/work/memo"] };
-    expect(sandboxNote(two, "x")).toContain("only in /work/proj, /work/memo and temp folders");
-    const ten = Array.from({ length: 10 }, (_, index) => `/w${index}`);
-    expect(sandboxNote({ ...sandbox, workFolders: ten }, "x")).toContain(
-      "/w6, /w7, 2 more and temp folders",
+  it("names every folder it can write in, up to twenty", () => {
+    const writing = (writable: string[]): string => sandboxNote({ ...sandbox, writable }, "x");
+    expect(writing(["/work/proj", "/private/tmp", "/work/memo"])).toContain(
+      "only in /work/proj, /private/tmp, /work/memo, and",
     );
+    const many = Array.from({ length: 22 }, (_, index) => `/w${index}`);
+    expect(writing(many)).toContain("/w18, /w19 and 2 more, and");
+    expect(writing([])).toContain("It can write in no folder, and");
   });
 
   it("names the sites it reaches", () => {

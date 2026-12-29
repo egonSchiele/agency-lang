@@ -103,7 +103,6 @@ describe("shellSandboxFor", () => {
       real(place.tempDir),
       path.join(real(place.cacheDir), "agency-sandbox"),
     ]);
-    expect(sandbox.workFolders).toEqual([real(place.folder)]);
     expect(sandbox.unreadable).toEqual([real(place.home)]);
     expect(sandbox.readable[0]).toBe(real(place.folder));
   });

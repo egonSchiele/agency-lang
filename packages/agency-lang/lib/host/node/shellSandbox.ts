@@ -115,7 +115,6 @@ export function shellSandboxFor(place: SandboxPlace): ShellSandbox | null {
     certificateService: place.certificateService ?? false,
     packageAgeDays,
     writable,
-    workFolders: [folder],
     // The registry file is read-only in every sandbox, written or not: a
     // command that could replace it with a link would have the next
     // sandbox's write land wherever the link points.

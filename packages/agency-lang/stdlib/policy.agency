@@ -1193,6 +1193,8 @@ def askFolderOf(intr: any, answer: AskUserResult, risk: string): string | null {
 // Which steps apply is `picksWithoutAsking` in
 // lib/runtime/interruptPromptOptions.ts, so this menu and a TypeScript
 // host save the same rule for the same answer.
+// A failed prompt is returned as the failure. Inside a `RulePicks`, a
+// failure would look like a pick, and a rule would be saved from it.
 def askPicksFor(intr: any, answer: AskUserResult): RulePicks | null {
   const known = _picksWithoutAsking(intr, answer.action, globalCliPolicyOpts.fields)
   const risk = _effectRisk(intr.effect)
@@ -1200,12 +1202,18 @@ def askPicksFor(intr: any, answer: AskUserResult): RulePicks | null {
   if (items == null) {
     items = askItems(intr, risk)
   }
+  if (isFailure(items)) {
+    return items
+  }
   if (items == null) {
     return null
   }
   let folder = known.folder
   if (folder == null) {
     folder = askFolderOf(intr, answer, risk)
+  }
+  if (isFailure(folder)) {
+    return folder
   }
   if (folder == null) {
     return null
@@ -1237,6 +1245,11 @@ def withSourceLine(intr: any, body: string): string {
 // We pass `allowFreeText: true` to `interruptChoice` so the user can
 // type a rejection reason instead of picking a key. That single
 // keystroke flow replaces the old two-step "(r), then type reason".
+//
+// When a prompt fails, `askUser` returns the failure and records nothing.
+// It must not return a "reject" answer with a `reason` instead: for a
+// raise that expects a value, `typedValue` reads `reason` as the person's
+// answer and approves with it.
 def askUser(intr: any): AskUserResult {
   // The message comes from whoever raised the interrupt, a tool the agent
   // wrote among them, and it goes to the footer whole. The effect beside
@@ -1293,8 +1306,14 @@ def askUser(intr: any): AskUserResult {
         allowCancel: true,
         expectsValue: intr.expectsValue == true,
       )
+      if (isFailure(choice)) {
+        return choice
+      }
       result = choiceResult(choice, items)
       const picks = askPicksFor(intr, result)
+      if (isFailure(picks)) {
+        return picks
+      }
       if (picks != null) {
         result = { ...result, picks: picks }
         asking = false
@@ -1533,11 +1552,25 @@ def nonInteractiveReject(intr: any, ruleApproves: boolean): any {
   )
 }
 
+// The answer when a prompt failed before the person finished answering.
+// The error's own text is left out, because the model reads this reason.
+def failedPromptReject(intr: any): any {
+  return reject(
+    "\"${intr.effect}\" was rejected automatically: the approval prompt failed, so no one was asked.",
+  )
+}
+
 // Ask the person at the terminal about one interrupt and turn the answer
 // into a response. `_handler` and `askAbout` both end here, so there is
 // one prompt.
 def askPerson(intr: any): any {
   const answer = askUser(intr)
+  // Checked before anything reads `answer`. A failure has no `action`, and
+  // `approves` of a missing action is itself a failure, which `if` takes
+  // as true.
+  if (isFailure(answer)) {
+    return failedPromptReject(intr)
+  }
   if (answer.rule != null) {
     // A rule saved by the interrupt ahead of this one decided it while it
     // waited, so say why the prompt did not appear. Only an approval gets
@@ -1574,6 +1607,10 @@ def askPerson(intr: any): any {
   // the LLM sees concrete feedback as the tool's return value and the
   // agent can course-correct without ending the turn.
   const reason = input("What should the agent do instead? (press enter to skip) ")
+  if (isFailure(reason)) {
+    // The person already said no. Only the guidance is missing.
+    return reject(userRejection(""))
+  }
   return reject(userRejection(reason))
 }
 

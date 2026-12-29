@@ -29,8 +29,10 @@ export function idOf(ids: ObjectIds, object: object): number {
  *
  *  `newer` is the table of the parts written after this one. A paused branch
  *  is written when it raises, and its parent later, at the join, so a branch's
- *  frames are read with a table of their own whose `newer` is the parent's
- *  (`earlierPartOf`). */
+ *  frames are read with a table of their own (`earlierPartOf`). Its `newer`
+ *  is the parent's table when the branch is the only one of its frame that
+ *  goes on after the resume, and the table of the branch's own globals
+ *  otherwise (`reviveBranch` in `stateStack.ts`). */
 export type RestoreTable = { objects: Record<number, unknown>; newer?: RestoreTable };
 
 export function newRestoreTable(): RestoreTable {
@@ -77,10 +79,15 @@ function newerCopyOf(table: RestoreTable, id: number): { object: unknown } | und
  *  - Otherwise: the object `build` makes.
  *
  *  The third case is a paused branch whose copy differs from its parent's. A
- *  sibling changed the object after the branch paused. The branch keeps the
- *  copy it paused with, because the question its interrupt asked was about
- *  that copy: a person who approved "Ship to Alice St?" must not find the
- *  address changed when the function goes on. */
+ *  sibling changed the object after the branch paused and before the
+ *  checkpoint was written. The branch keeps the copy it paused with, because
+ *  the question its interrupt asked was about that copy: a person who
+ *  approved "Ship to Alice St?" must not find the address changed when the
+ *  function goes on.
+ *
+ *  This check cannot see a change a sibling makes after the resume. The
+ *  caller covers that one by what it passes as `newer`: a branch that goes on
+ *  beside a sibling is given no link to its parent's objects. */
 export function restoredById<T>(
   table: RestoreTable | undefined,
   id: unknown,

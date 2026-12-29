@@ -125,6 +125,19 @@ node containsItself() {
   return order.name
 }
 
+// A restore cannot read a value nested this deeply, so the pause refuses it
+// before anyone is asked.
+node nestedTooDeeply() {
+  let chain: any = { next: null }
+  let made = 1
+  while (made < 1100) {
+    chain = { next: chain }
+    made = made + 1
+  }
+  interrupt test::ask("Add milk?", { q: "milk" })
+  return made
+}
+
 // A program may name its own function `runPrompt`, which is also the name
 // the runtime gives a tool loop's frame.
 def runPrompt(order: Order): string[] {

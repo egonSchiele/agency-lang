@@ -64,6 +64,22 @@ export function nativeTypeReplacer(this: any, key: string, value: unknown): unkn
 /** The tag around a list or a plain object written with its ID. */
 const SHARED = "Shared";
 
+/** How many objects deep a value written with IDs can be, each inside the
+ *  one before. A restore reads a checkpoint with a `JSON.parse` reviver,
+ *  which runs out of stack at about 1,300. A value past this limit is
+ *  refused when it is written, so a program never pauses on a question
+ *  whose answer it could not resume from. */
+const DEEPEST_OBJECTS = 1000;
+
+/** The same limit in levels of JSON: the record the write wraps its value
+ *  in, then a tag and its contents for each object. */
+const DEEPEST_LEVELS = 1 + 2 * DEEPEST_OBJECTS;
+
+function cannotSave(name: string | undefined, why: string): Error {
+  const what = name === undefined ? "a value" : JSON.stringify(name);
+  return new Error(`Cannot save ${what} in a checkpoint: ${why}`);
+}
+
 /** The replacer for one write that stores each object's ID with it. A list
  *  or a plain object is wrapped in a `Shared` tag, and a value a reviver
  *  writes as a tag gets an `id` field. `rootHolder` is the record the write
@@ -76,6 +92,13 @@ function replacerWithIds(ids: ObjectIds, rootHolder: object, name: string | unde
 
   const enter = (walking: object, object: object | null, isWrapper = false) => {
     open.push({ walking, object, isWrapper });
+    if (open.length > DEEPEST_LEVELS) {
+      throw cannotSave(
+        name,
+        `it is nested too deeply. A checkpoint can hold objects up to about ` +
+          `${DEEPEST_OBJECTS} deep, each inside the one before.`,
+      );
+    }
     return walking;
   };
 
@@ -102,9 +125,9 @@ function replacerWithIds(ids: ObjectIds, rootHolder: object, name: string | unde
     const object = typeof held === "object" && held !== null ? held : raw;
     const built = wasBuiltByReviver(raw);
     if (!built && open.some((entry) => entry.object === object)) {
-      throw new Error(
-        `Cannot save ${name === undefined ? "a value" : JSON.stringify(name)} in a checkpoint: ` +
-          `it contains itself. A checkpoint cannot hold an object, a Set, a Map or a function ` +
+      throw cannotSave(
+        name,
+        `it contains itself. A checkpoint cannot hold an object, a Set, a Map or a function ` +
           `that contains itself.`,
       );
     }

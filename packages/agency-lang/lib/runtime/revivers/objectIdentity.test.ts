@@ -170,6 +170,33 @@ describe("writing a value with its object IDs", () => {
     );
   });
 
+  /** `count` records, each in the `next` field of the one after it. */
+  function chainOf(count: number) {
+    let node: { next: unknown } = { next: null };
+    for (let made = 1; made < count; made += 1) {
+      node = { next: node };
+    }
+    return node;
+  }
+
+  it("refuses a value nested deeper than a restore can read, and names it", () => {
+    expect(() => toTaggedJSON(chainOf(1001), newObjectIds(), "list")).toThrow(
+      'Cannot save "list" in a checkpoint: it is nested too deeply.',
+    );
+  });
+
+  it("writes a value at the depth limit, and a restore reads it back", () => {
+    const stored = toTaggedJSON(chainOf(1000), newObjectIds(), "list");
+    const text = JSON.stringify(stored);
+    let node = reviveNative(JSON.parse(text), newRestoreTable()) as { next: unknown };
+    let count = 1;
+    while (node.next !== null) {
+      node = node.next as { next: unknown };
+      count += 1;
+    }
+    expect(count).toBe(1000);
+  });
+
   it("writes an object held in two fields in full both times", () => {
     const list = ["milk"];
     const stored = toTaggedJSON({ first: list, second: list }, newObjectIds()) as any;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Checkpoint } from "./checkpointStore.js";
 import { RuntimeContext } from "./context.js";
+import { GlobalStore } from "./globalStore.js";
 import { StateStack } from "./stateStack.js";
 
 function makeMockCtx() {
@@ -74,18 +75,26 @@ describe("a restore keeps two names for one object as one object", () => {
    *  and before the parent's. */
   async function pausedBranchHolding(shared: unknown, change: () => void) {
     const first = await newRun();
-    const branch = new StateStack();
-    branch.getNewState().locals = { local: shared, again: shared };
-    const atTheRaise = JSON.parse(JSON.stringify(branch.toJSON(first.objectIds)));
+    const branch = pausedBranch(first, shared);
     change();
     const parent = first.stateStack.getNewState();
-    Object.assign(parent.newBranch("paused"), { stack: branch, interruptId: "1" });
-    parent.getBranchOrThrow("paused").checkpoint = { stack: atTheRaise } as any;
+    Object.assign(parent.newBranch("paused"), branch);
     return { first, parent };
   }
 
-  const pausedLocals = (ctx: RuntimeContext<any>) =>
-    ctx.stateStack.stack[0].getBranchOrThrow("paused").stack.stack[0].locals;
+  /** A branch that raised an interrupt while two of its locals held
+   *  `shared`, with its frames as they were written at the raise. */
+  function pausedBranch(first: RuntimeContext<any>, shared: unknown) {
+    const stack = new StateStack();
+    stack.getNewState().locals = { local: shared, again: shared };
+    const atTheRaise = JSON.parse(JSON.stringify(stack.toJSON(first.objectIds)));
+    return { stack, interruptId: "1", checkpoint: { stack: atTheRaise } as any };
+  }
+
+  const localsOf = (ctx: RuntimeContext<any>, branch: string) =>
+    ctx.stateStack.stack[0].getBranchOrThrow(branch).stack.stack[0].locals;
+
+  const pausedLocals = (ctx: RuntimeContext<any>) => localsOf(ctx, "paused");
 
   it("gives a paused branch and a global one object when nothing changed it since the pause", async () => {
     const shared = ["bread"];
@@ -144,6 +153,78 @@ describe("a restore keeps two names for one object as one object", () => {
       "milk",
     ]);
     expect(pausedLocals(resumed).local).toEqual(["bread"]);
+  });
+
+  it("gives the one paused branch its parent's object when its sibling has finished", async () => {
+    const shared = ["bread"];
+    const { first, parent } = await pausedBranchHolding(shared, () => {});
+    first.globals.set("m", "shared", shared);
+    parent.newBranch("done").result = { result: "finished" };
+
+    const resumed = await newRun();
+    resumed.restoreState(savedCheckpoint(first));
+
+    expect(pausedLocals(resumed).local).toBe(resumed.globals.get("m", "shared"));
+  });
+
+  // Both branches go on after the resume, so one could change the object
+  // under the other, whose question was already answered.
+  it("leaves two paused branches each their own copy of an object their parent holds", async () => {
+    const first = await newRun();
+    const order = { address: "Alice St" };
+    first.globals.set("m", "order", order);
+    const parent = first.stateStack.getNewState();
+    parent.locals = { order };
+    Object.assign(parent.newBranch("ship"), pausedBranch(first, order));
+    Object.assign(parent.newBranch("tidy"), pausedBranch(first, order));
+
+    const resumed = await newRun();
+    resumed.restoreState(savedCheckpoint(first));
+
+    const ship = localsOf(resumed, "ship");
+    const tidy = localsOf(resumed, "tidy");
+    tidy.local.address = "Mallory St";
+    expect(ship.local).toEqual({ address: "Alice St" });
+    expect(ship.again).toBe(ship.local);
+    expect(resumed.globals.get("m", "order")).toEqual({ address: "Alice St" });
+    expect(resumed.globals.get("m", "order")).toBe(resumed.stateStack.stack[0].locals.order);
+  });
+
+  it("counts a branch that is still running as one that goes on", async () => {
+    const first = await newRun();
+    const order = { address: "Alice St" };
+    first.globals.set("m", "order", order);
+    const parent = first.stateStack.getNewState();
+    Object.assign(parent.newBranch("ship"), pausedBranch(first, order));
+    const running = new StateStack();
+    running.getNewState().locals = { local: order };
+    parent.newBranch("running").stack = running;
+
+    const resumed = await newRun();
+    resumed.restoreState(savedCheckpoint(first));
+
+    expect(localsOf(resumed, "ship").local).not.toBe(resumed.globals.get("m", "order"));
+    expect(localsOf(resumed, "running").local).not.toBe(resumed.globals.get("m", "order"));
+  });
+
+  it("still gives a branch and its own globals one object when a sibling is paused too", async () => {
+    const first = await newRun();
+    const parent = first.stateStack.getNewState();
+    for (const key of ["milk", "eggs"]) {
+      const shopping: string[] = [];
+      const ownGlobals = new GlobalStore();
+      ownGlobals.set("m", "shopping", shopping);
+      Object.assign(parent.newBranch(key), pausedBranch(first, shopping), { globals: ownGlobals });
+    }
+
+    const resumed = await newRun();
+    resumed.restoreState(savedCheckpoint(first));
+
+    for (const key of ["milk", "eggs"]) {
+      const branch = resumed.stateStack.stack[0].getBranchOrThrow(key);
+      expect(branch.stack.stack[0].locals.local).toBe(branch.globalsJSON!.store.m.shopping);
+    }
+    expect(localsOf(resumed, "milk").local).not.toBe(localsOf(resumed, "eggs").local);
   });
 
   it("gives a branch inside a branch the object a global holds", async () => {

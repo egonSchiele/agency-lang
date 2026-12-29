@@ -706,8 +706,8 @@ Settled:
 
 ## What the build changed
 
-Four things came out differently from the text above. The first is a change
-to part 4 that the final code review asked for.
+Seven things came out differently from the text above. The first two change
+part 4, and the code reviews asked for both.
 
 - **A paused branch joins its parent's object only when the two copies are
   equal.** Part 4 says the branch gets the object as the parent last saw it.
@@ -724,10 +724,27 @@ to part 4 that the final code review asked for.
   during the pause. The tests in the "Tests" section that have a sibling
   change the shared object now check that the branch keeps what it asked
   about.
+- **Two branches that both go on after a resume share nothing with their
+  parent.** The comparison above only sees a change made before the
+  checkpoint was written. When two tool calls pause together, their copies
+  are still equal when the checkpoint is read, and one could change the
+  object under the other after both are approved. So a branch shares its
+  parent's objects only when it is the one branch of its frame with no
+  result. With two or more, each gets its own copy, as on main. The cost is
+  the second case of limit 7 in `checkpointing.md`: a `fork` over several
+  items that pauses in every branch no longer shows the parent what each
+  branch did through a second name for its item.
 - **A frozen argument is a value a checkpoint cannot save.** A `static`
   passed as an argument and given a second name was replaced by an unfrozen
   copy, so a write that should fail succeeded on the copy. Part 5's second
   row now covers it.
+- **So is a function no restore can find again.** An MCP tool is built
+  outside the function registry, so a restore gives back a stand-in that
+  throws when called. A list of tools that a function gave a second name
+  now comes from the caller, as a block does.
+- **A value nested more than 1,000 objects deep is refused when it is
+  written.** A restore could not read it back, and the refusal comes before
+  anyone is asked a question.
 
 - **Every globals module whose name starts with `__` gets no IDs,** where the
   proposal named only `__internal`. The agent's transcript

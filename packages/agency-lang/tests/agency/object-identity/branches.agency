@@ -2,10 +2,14 @@
 // pauses is written to the checkpoint when it raises, and its parent later.
 //
 // An object the branch shares with a global, or with its parent's frame, is
-// still one object after the resume. That holds while nothing changed the
-// object between the branch's pause and the parent's. When a sibling did
-// change it, the branch goes on with the object as it was when it asked,
-// because that is what the person approved.
+// still one object after the resume when the branch is the only one that
+// goes on, and nothing changed the object between its pause and its
+// parent's.
+//
+// Otherwise the branch goes on with its own copy of the object, as it was
+// when the branch asked, because that is what the person approved. That
+// covers a sibling that changed the object before the checkpoint, and a
+// sibling that is also paused and could change it after the resume.
 
 effect test::ask { q: string }
 
@@ -61,9 +65,37 @@ node toolCallKeepsWhatItAskedAbout() {
   return { report: report, target: target.address }
 }
 
-// Each branch's item is the parent's own order, and the branch gives it a
-// second name. The parent sees what the branch did through that name after
-// the pause.
+def cleanUp(): string {
+  """
+  Tidy the order book, after asking.
+  """
+  interrupt test::ask("Tidy the order book?", { q: "tidy" })
+  target.address = "Mallory St"
+  return "tidied"
+}
+
+def shipTargetSlowly(): string {
+  """
+  Ship the current target order, after asking.
+  """
+  const order = target
+  interrupt test::ask("Ship order ${order.id} to ${order.address}?", { q: order.address })
+  sleep(50ms)
+  report.push("shipped to ${order.address}")
+  return "shipped"
+}
+
+// Both calls pause, and both questions are approved. `cleanUp` then changes
+// the order while `shipTargetSlowly` is still going. Nobody was asked about
+// the new address, so the order goes to the one that was approved.
+node twoPausedToolCalls() {
+  const reply = llm("Ship it and tidy up", tools: [shipTargetSlowly, cleanUp])
+  return { report: report, target: target.address }
+}
+
+// The branch for order 1 is the only one that pauses. Its item is the
+// parent's own order, and the branch gives it a second name. The parent
+// sees what the branch did through that name after the pause.
 node forkItemAndParentList() {
   const orders: Order[] = [
     { id: "1", address: "Alice St", shipped: false },
@@ -71,7 +103,9 @@ node forkItemAndParentList() {
   ]
   const results = fork(orders) as order {
     const sameOrder = order
-    interrupt test::ask("Ship order ${order.id}?", { q: order.id })
+    if (order.id == "1") {
+      interrupt test::ask("Ship order ${order.id}?", { q: order.id })
+    }
     sameOrder.shipped = true
     return order.id
   }
@@ -99,8 +133,27 @@ node forkBranchKeepsWhatItAskedAbout() {
   return results
 }
 
-// A fork branch has its own copy of the globals. Its local and its global
-// are one list.
+// Two branches hold the parent's order, and both pause. One changes the
+// order after the resume, while the other is still going.
+node twoPausedForkBranches() {
+  const orders: Order[] = [{ id: "1", address: "Alice St", shipped: false }]
+  const results = fork(["ship", "tidy"]) as kind {
+    const order = orders[0]
+    if (kind == "ship") {
+      interrupt test::ask("Ship order ${order.id} to ${order.address}?", { q: order.address })
+      sleep(50ms)
+      return "shipped to ${order.address}"
+    } else {
+      interrupt test::ask("Tidy the order book?", { q: "tidy" })
+      order.address = "Mallory St"
+      return "tidied"
+    }
+  }
+  return results
+}
+
+// A fork branch has its own copy of the globals, which no sibling can
+// reach. Its local and its global are one list, with both branches paused.
 node forkBranchAndItsGlobal() {
   const results = fork(["milk", "eggs"]) as item {
     const local = shopping

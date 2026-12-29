@@ -4,7 +4,12 @@ import type { QueuedReplyAttachment } from "../replyAttachments.js";
 import { guardFromJSON, TimeGuard } from "../guard.js";
 import { Checkpoint } from "../index.js";
 import { reviveNative, toTaggedJSON, toTaggedRecord } from "../revivers/index.js";
-import { earlierPartOf, type ObjectIds, type RestoreTable } from "../revivers/objectIds.js";
+import {
+  earlierPartOf,
+  newRestoreTable,
+  type ObjectIds,
+  type RestoreTable,
+} from "../revivers/objectIds.js";
 import { isPromptFrame, RUNTIME_LOCALS } from "./runtimeRecords.js";
 import { deepClone } from "../utils.js";
 import { type Clock, realClock } from "../clock.js";
@@ -506,10 +511,7 @@ export const EMPTY_TURN_MARKS: TurnMarks = { endTurn: false, scope: "llm", messa
  *  frame that holds the branch was written later, with every finished
  *  branch's result and the branch's own globals, after its other branches
  *  settled. A sibling can change an object in that time. So this stack's own
- *  frames are read first, and then each branch's own globals, with `table`.
- *  A branch's frames are read after those, with a table for an earlier part
- *  (`earlierPartOf`): an object in them joins the newer copy when the two
- *  are equal, and stays the branch's own when they differ. */
+ *  frames are read first, and each branch after them (`reviveBranch`). */
 export function reviveStackNewestFirst(json: StateStackJSON, table: RestoreTable): StateStackJSON {
   const heldBack: { frame: number; key: string; branch: BranchStateJSON }[] = [];
   const frames = (json.stack || []).map((frame, index) => {
@@ -526,13 +528,44 @@ export function reviveStackNewestFirst(json: StateStackJSON, table: RestoreTable
   });
   const revived = reviveNative({ ...json, stack: frames }, table) as StateStackJSON;
   for (const { frame, key, branch } of heldBack) {
-    const target = revived.stack[frame].branches![key];
-    if (branch.globalsJSON !== undefined) {
-      target.globalsJSON = reviveNative(branch.globalsJSON, table);
-    }
-    target.stack = reviveStackNewestFirst(branch.stack, earlierPartOf(table));
+    const siblings = Object.values(json.stack[frame].branches!);
+    const goesOnAlone = siblings.filter(goesOn).length <= 1;
+    reviveBranch(branch, revived.stack[frame].branches![key], goesOnAlone ? table : undefined);
   }
   return revived;
+}
+
+/** True for a branch that runs again after a resume: one that paused, or
+ *  one that was still running when the checkpoint was written. */
+function goesOn(branch: BranchStateJSON): boolean {
+  return branch.result === undefined;
+}
+
+/** Reads `branch`'s own globals and its frames into `target`.
+ *
+ *  `parentTable` is the table its parent's frames were read with, given
+ *  when no other branch of that frame goes on after the resume. The branch
+ *  then shares its parent's objects: its globals are read with that table,
+ *  and its frames with a table for an earlier part (`earlierPartOf`), so an
+ *  object in them joins the parent's copy when the two are equal and stays
+ *  the branch's own when a sibling changed it before the checkpoint.
+ *
+ *  With no `parentTable`, a sibling goes on too. Either of them could
+ *  change an object after the resume, under a question the other already
+ *  had answered: a person approves "Ship order 1 to Alice St?", and a
+ *  sibling that was also paused then changes the address. So the branch
+ *  shares nothing with its parent or its siblings. Its frames and its own
+ *  globals, which no sibling can reach, still share with each other. */
+function reviveBranch(
+  branch: BranchStateJSON,
+  target: Partial<BranchStateJSON>,
+  parentTable: RestoreTable | undefined,
+): void {
+  const table = parentTable ?? newRestoreTable();
+  if (branch.globalsJSON !== undefined) {
+    target.globalsJSON = reviveNative(branch.globalsJSON, table);
+  }
+  target.stack = reviveStackNewestFirst(branch.stack, earlierPartOf(table));
 }
 
 export type StateStackJSON = {

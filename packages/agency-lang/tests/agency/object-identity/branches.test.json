@@ -6,12 +6,30 @@
       "description": "a paused tool call's local and a global stay one list",
       "useTestLLMProvider": true,
       "llmMocks": [
-        { "toolCall": { "name": "addItem", "args": { "item": "milk" } } },
-        { "return": "Added." }
+        {
+          "toolCall": {
+            "name": "addItem",
+            "args": {
+              "item": "milk"
+            }
+          }
+        },
+        {
+          "return": "Added."
+        }
       ],
-      "interruptHandlers": [{ "action": "approve", "expectedMessage": "add milk?" }],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "add milk?"
+        }
+      ],
       "expectedOutput": "[\"milk\"]",
-      "evaluationCriteria": [{ "type": "exact" }]
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
     },
     {
       "nodeName": "toolCallKeepsWhatItAskedAbout",
@@ -21,43 +39,147 @@
       "llmMocks": [
         {
           "toolCalls": [
-            { "name": "shipTarget", "args": {} },
-            { "name": "retarget", "args": { "address": "Mallory St" } }
+            {
+              "name": "shipTarget",
+              "args": {}
+            },
+            {
+              "name": "retarget",
+              "args": {
+                "address": "Mallory St"
+              }
+            }
           ]
         },
-        { "return": "Done." }
+        {
+          "return": "Done."
+        }
       ],
       "interruptHandlers": [
-        { "action": "approve", "expectedMessage": "Ship order 1 to Alice St?" }
+        {
+          "action": "approve",
+          "expectedMessage": "Ship order 1 to Alice St?"
+        }
       ],
       "expectedOutput": "{\"report\":[\"shipped to Alice St\"],\"target\":\"Mallory St\"}",
-      "evaluationCriteria": [{ "type": "exact" }]
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "twoPausedToolCalls",
+      "input": "",
+      "description": "two tool calls pause together: the one that asked about an object goes on with it as it was asked about, when the other changes it after the resume",
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "toolCalls": [
+            {
+              "name": "shipTargetSlowly",
+              "args": {}
+            },
+            {
+              "name": "cleanUp",
+              "args": {}
+            }
+          ]
+        },
+        {
+          "return": "Done."
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Ship order 1 to Alice St?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "Tidy the order book?"
+        }
+      ],
+      "expectedOutput": "{\"report\":[\"shipped to Alice St\"],\"target\":\"Mallory St\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
     },
     {
       "nodeName": "forkItemAndParentList",
       "input": "",
-      "description": "a paused fork branch's item and the parent's list item stay one object",
-      "interruptHandlers": [{ "action": "approve" }, { "action": "approve" }],
+      "description": "the one paused fork branch's item and the parent's list item stay one object",
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Ship order 1?"
+        }
+      ],
       "expectedOutput": "[true,true]",
-      "evaluationCriteria": [{ "type": "exact" }]
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
     },
     {
       "nodeName": "forkBranchKeepsWhatItAskedAbout",
       "input": "",
       "description": "a paused fork branch goes on with the object it asked about when a sibling changed it meanwhile",
       "interruptHandlers": [
-        { "action": "approve", "expectedMessage": "Ship order 1 to Alice St?" }
+        {
+          "action": "approve",
+          "expectedMessage": "Ship order 1 to Alice St?"
+        }
       ],
       "expectedOutput": "[\"shipped to Alice St\",\"changed\"]",
-      "evaluationCriteria": [{ "type": "exact" }]
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "twoPausedForkBranches",
+      "input": "",
+      "description": "two fork branches pause together: the one that asked about an object goes on with it as it was asked about, when the other changes it after the resume",
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Ship order 1 to Alice St?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "Tidy the order book?"
+        }
+      ],
+      "expectedOutput": "[\"shipped to Alice St\",\"tidied\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
     },
     {
       "nodeName": "forkBranchAndItsGlobal",
       "input": "",
-      "description": "a paused fork branch's local and its own copy of a global stay one list",
-      "interruptHandlers": [{ "action": "approve" }, { "action": "approve" }],
+      "description": "a paused fork branch's local and its own copy of a global stay one list, with a sibling paused too",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        },
+        {
+          "action": "approve"
+        }
+      ],
       "expectedOutput": "[[\"milk\"],[\"eggs\"]]",
-      "evaluationCriteria": [{ "type": "exact" }]
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { AgencyFunction } from "./agencyFunction.js";
 import { isBlockName } from "./blockNames.js";
 import { errorConstructors } from "./revivers/errorReviver.js";
+import { functionRefReviver } from "./revivers/index.js";
 import { wasRestoredShared } from "./revivers/objectIds.js";
 import { isPlainObjectOrArray } from "./state/tagSymbol.js";
 import { sameInCheckpointForm } from "./utils.js";
@@ -38,6 +39,8 @@ export function resumesWithSaved(given: unknown, saved: unknown): boolean {
  *    extends a built-in such as `Error` is one too.
  *  - a block, which is stored as a name that no longer finds it after a
  *    restore
+ *  - a function no restore can find again, such as an MCP tool, which comes
+ *    back as a stand-in that throws when called
  *  - a frozen object, such as a `static` value, which comes back from a
  *    checkpoint as a copy that can be written to */
 export function cannotBeSaved(value: unknown): boolean {
@@ -48,7 +51,7 @@ export function cannotBeSaved(value: unknown): boolean {
     return false;
   }
   if (AgencyFunction.isBranded(value)) {
-    return isBlockName(value.name);
+    return isBlockName(value.name) || !functionRefReviver.findsAgain(value);
   }
   if (Object.isFrozen(value)) {
     return true;

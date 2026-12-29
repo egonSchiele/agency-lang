@@ -30,6 +30,21 @@ export class FunctionRefReviver implements BaseReviver<AgencyFunction> {
     return value.params.some((param) => param.isBound);
   }
 
+  /** Whether a restore gives back a function that works for `value`. It
+   *  does not for a function the registry has never had, such as an MCP tool,
+   *  which is built with `new AgencyFunction`: `revive` gives a stand-in
+   *  that throws when called. A created tool is built again around its
+   *  executor, so it is found when its executor is. */
+  findsAgain(value: AgencyFunction): boolean {
+    if (value.created) {
+      return this.findsAgain(value.created.executor);
+    }
+    if (!this.registry) {
+      return false;
+    }
+    return lookupInRegistry(this.registry, value.registeredName, value.module) !== undefined;
+  }
+
   serialize(value: AgencyFunction): Record<string, unknown> {
     const result: Record<string, unknown> = {
       __nativeType: this.nativeTypeName(),

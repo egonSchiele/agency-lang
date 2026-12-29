@@ -97,9 +97,9 @@ function and a block both store their arguments with `__storeArguments`
    what the function's questions were asked about.
 2. They are equal, and the passed value holds something a checkpoint cannot
    save: use the passed value. A JavaScript function, a class instance, a
-   block and a frozen object such as a `static` are such values
-   (`cannotBeSaved`). The saved copy has lost that part, and the passed value
-   still has it.
+   block, a function no restore can find again such as an MCP tool, and a
+   frozen object such as a `static` are such values (`cannotBeSaved`). The
+   saved copy has lost that part, and the passed value still has it.
 3. They are equal, and the saved value, or an object inside it, is held
    somewhere else in the restored program: keep the saved value. See below.
 4. They are equal otherwise: use the passed value. For a list or an object it

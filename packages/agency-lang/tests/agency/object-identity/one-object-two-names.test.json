@@ -151,6 +151,12 @@
       "expectedError": "Cannot save \"order\" in a checkpoint: it contains itself."
     },
     {
+      "nodeName": "nestedTooDeeply",
+      "input": "",
+      "description": "a pause refuses a value nested deeper than a restore can read, and names the variable",
+      "expectedError": "Cannot save \"chain\" in a checkpoint: it is nested too deeply."
+    },
+    {
       "nodeName": "functionNamedRunPrompt",
       "input": "",
       "description": "a program's own function named runPrompt keeps an argument and its second name as one object",

@@ -1,8 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { AgencyFunction } from "./agencyFunction.js";
 import { State } from "./state/stateStack.js";
 import { __storeArguments } from "./storeArguments.js";
-import { reviveNative, toTaggedJSON } from "./revivers/index.js";
+import { functionRefReviver, reviveNative, toTaggedJSON } from "./revivers/index.js";
 import { newObjectIds, newRestoreTable } from "./revivers/objectIds.js";
 
 function savedFrame(args: Record<string, unknown>): State {
@@ -113,25 +113,6 @@ describe("__storeArguments on a frame whose saved argument has another holder", 
     expect((frame.args.order as { items: string[] }).items).toBe(saved.sameItems);
   });
 
-  it("keeps the saved function when the list bound into it has another holder", () => {
-    const addItem = AgencyFunction.create(
-      {
-        name: "addItem",
-        module: "app.agency",
-        fn: () => null,
-        params: [{ name: "items", hasDefault: false, defaultValue: undefined, variadic: false }],
-        toolDefinition: null,
-      },
-      {},
-    );
-    const items = ["bread"];
-    const again = restored({ items, sameItems: items });
-    const frame = savedFrame({ add: addItem.partial({ items: again.items }) });
-    __storeArguments(frame, { add: addItem.partial({ items: ["bread"] }) });
-    const bound = (frame.args.add as AgencyFunction).params.find((p) => p.name === "items");
-    expect(bound?.boundValue).toBe(again.sameItems);
-  });
-
   it("keeps the passed argument when the saved one has no other holder", () => {
     const saved = restored({ order: { items: ["bread"] } });
     const frame = savedFrame({ order: saved.order });
@@ -147,6 +128,56 @@ describe("__storeArguments on a frame whose saved argument has another holder", 
     const passed = { items: ["bread"], onDone: agencyFunction("__block_0") };
     __storeArguments(frame, { order: passed });
     expect(frame.args.order).toBe(passed);
+  });
+
+  describe("with a function inside the argument", () => {
+    const registryBefore = functionRefReviver.registry;
+    const registry: Record<string, AgencyFunction> = {};
+    const options = { module: "app.agency", fn: () => "LIVE", params: [], toolDefinition: null };
+
+    beforeEach(() => {
+      functionRefReviver.registry = registry;
+    });
+    afterEach(() => {
+      functionRefReviver.registry = registryBefore;
+    });
+
+    // An MCP tool is built with `new AgencyFunction`, so the registry never
+    // has it, and a restore gives back a stand-in that throws when called.
+    it("keeps the passed argument when a restore cannot find the function again", () => {
+      const tools = [new AgencyFunction({ ...options, name: "srv__read" })];
+      const saved = restored({ tools, sameTools: tools });
+      const frame = savedFrame({ tools: saved.tools });
+      const passed = [new AgencyFunction({ ...options, name: "srv__read" })];
+      __storeArguments(frame, { tools: passed });
+      expect(frame.args.tools).toBe(passed);
+    });
+
+    it("keeps the saved function when the list bound into it has another holder", () => {
+      const addItem = AgencyFunction.create(
+        {
+          ...options,
+          name: "addItem",
+          params: [{ name: "items", hasDefault: false, defaultValue: undefined, variadic: false }],
+        },
+        registry,
+      );
+      const items = ["bread"];
+      const again = restored({ items, sameItems: items });
+      const frame = savedFrame({ add: addItem.partial({ items: again.items }) });
+      __storeArguments(frame, { add: addItem.partial({ items: ["bread"] }) });
+      const bound = (frame.args.add as AgencyFunction).params.find((p) => p.name === "items");
+      expect(bound?.boundValue).toBe(again.sameItems);
+    });
+
+    it("keeps the saved argument when a restore finds the function again", () => {
+      const read = AgencyFunction.create({ ...options, name: "read" }, registry);
+      const tools = [read];
+      const saved = restored({ tools, sameTools: tools });
+      const frame = savedFrame({ tools: saved.tools });
+      __storeArguments(frame, { tools: [read] });
+      expect(frame.args.tools).toBe(saved.sameTools);
+    });
   });
 
   it("keeps the passed argument when it holds a JavaScript function", () => {

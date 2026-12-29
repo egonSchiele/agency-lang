@@ -1067,6 +1067,7 @@ node copyAndMoveAskLikeTheTools() {
     fileRow("rm -rf sub && cp -R other sub"),
     fileRow("mv sub old && mv new sub"),
     fileRow("cd sub && cp ../one.txt \"two words.txt\" && cat 'two words.txt'"),
+    fileRow("cp {one,two}.txt sub"),
     fileRow("cp *.txt sub && git status"),
     fileRow("cp -v one.txt sub | tail -5"),
     fileRow("cp -i one.txt sub"),
@@ -2120,6 +2121,7 @@ node punctuationInWords() {
     wordRow("git show HEAD@{1}"),
     wordRow("date +%Y"),
     wordRow("echo a{b,c}"),
+    wordRow("echo a{1..3}"),
   ]
 }
 

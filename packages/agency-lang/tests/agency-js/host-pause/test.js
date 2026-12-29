@@ -1,7 +1,7 @@
 import "./fakeClock.mjs";
 import * as agent from "./agent.js";
 import { writeFileSync } from "fs";
-import { recorded, startCase } from "./helpers.mjs";
+import { record, recorded, startCase } from "./helpers.mjs";
 import { DebuggerState } from "../../../dist/lib/debugger/debuggerState.js";
 
 // More stops than any case here needs. A run that stops at one statement
@@ -62,6 +62,16 @@ async function runCase(nodeName, options = {}) {
 
 // A pause that a helper requests while the node runs.
 const pauseInside = () => ({ first: { pause: new AbortController() } });
+
+// The same, with "resumed" recorded among what the program did. That shows
+// where the pause landed.
+const pauseInsideRecorded = () => ({
+  ...pauseInside(),
+  resumeWith: () => {
+    record("resumed");
+    return {};
+  },
+});
 
 // The first resume, and only that one, has a pause requested before it
 // starts.
@@ -166,6 +176,13 @@ const results = {
   }),
   raiseInCatch: await runCase("raiseInCatch", pauseInside()),
   listOfALoop: await runCase("listOfALoop", pauseInside()),
+  pauseInLastRound: await runCase("pauseInLastRound", pauseInsideRecorded()),
+  pauseInHelperLoop: await runCase("pauseInHelperLoop", pauseInsideRecorded()),
+  pauseInHelperSteps: await runCase("pauseInHelperSteps", pauseInsideRecorded()),
+  // The same three nodes with no pause, to compare with.
+  lastRoundNoPause: await runCase("pauseInLastRound"),
+  helperLoopNoPause: await runCase("pauseInHelperLoop"),
+  helperStepsNoPause: await runCase("pauseInHelperSteps"),
 };
 
 writeFileSync("__result.json", JSON.stringify(results, null, 2));

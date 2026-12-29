@@ -35,6 +35,24 @@
     ],
     "ended": "saved"
   },
+  "whileInTool": {
+    "asked": [
+      [
+        "sure about draft 1?"
+      ],
+      [
+        "sure about draft 2?"
+      ]
+    ],
+    "did": [
+      "asked about draft 1",
+      "WROTE draft 1",
+      "asked about draft 2",
+      "WROTE draft 2",
+      "asked about secret"
+    ],
+    "ended": "saved"
+  },
   "inFork": {
     "asked": [
       [

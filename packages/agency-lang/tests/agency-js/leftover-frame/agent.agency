@@ -60,6 +60,33 @@ node inTool() {
   return llm("save the drafts", { tools: [saveDrafts] })
 }
 
+// The same questions from a `while`. `round` is already 2 when "draft 2" asks,
+// so the condition is false by the time the run resumes inside that round.
+def saveDraftsInWhile(): string {
+  let round = 0
+  handle {
+    while (round < 2) {
+      round = round + 1
+      save("draft ${round}")
+    }
+    save("secret")
+  } with (writeRequest) {
+    if (writeRequest.effect != "demo::write") {
+      return propagate()
+    }
+    note("asked about ${writeRequest.data.what}")
+    if (writeRequest.data.what == "secret") {
+      return reject()
+    }
+    return approve()
+  }
+  return "done"
+}
+
+node whileInTool() {
+  return llm("save the drafts", { tools: [saveDraftsInWhile] })
+}
+
 node inFork() {
   return fork([1, 2]) as branch {
     return saveDrafts()

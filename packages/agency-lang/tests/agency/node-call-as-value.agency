@@ -38,6 +38,8 @@ node inAList() {
   return "came back with ${value}"
 }
 
+// The type checker reports AG2002 for this condition, because `second`
+// returns a string. The program still compiles and runs, so the case stays.
 node inACondition() {
   if (second("a")) {
     return "came back"

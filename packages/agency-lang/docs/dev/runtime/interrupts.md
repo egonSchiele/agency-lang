@@ -198,7 +198,7 @@ Rules:
 - **`HaltSignal` is a `RunControlSignal`.** So `try`, and the catch around a generated function body, let it through.
 - **After a stop, no more calls.** A TypeScript helper can swallow the signal and go on. Its next `run.call` throws the signal again.
 - **A call with no runner returns the interrupts.** Code at the top level of a file has no statement to stop.
-- **`callForOutcome` stops nothing.** It returns a value or interrupts, for code that does something with the interrupts of a call. The REPL prints that a turn stopped, and the agent saves its session at an approval. `__call` is `callForOutcome` and then the check.
+- **`callForOutcome` stops nothing.** It returns a value or interrupts, for code that does something with the interrupts of a call. The REPL prints that a turn stopped, and the agent saves its session at an approval. `__call` is `callForOutcome` and then the check. The linter refuses an import of `callForOutcome` in any file that is not listed in `CALL_FOR_OUTCOME_IMPORTERS` in `eslint.config.js`.
 
 A stop leaves the statement unfinished, so the resume runs it again from its start. That is only correct when no other call in it has finished. [hoist-calls.md](../compiler/hoist-calls.md) explains how the compiler gives each call a statement of its own.
 

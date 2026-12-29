@@ -33,7 +33,9 @@ def loadResult(works: boolean): Result<string> {
   return failure("nothing saved")
 }
 
-def askResult(): Result<string> {
+// Typed `any` so that it can be the fallback in the middle of a chain of
+// `catch`. The type checker wants a fallback of the value's own type.
+def askResult(): any {
   interrupt("go?")
   log.push("askResult")
   return failure("asked and failed")
@@ -167,7 +169,7 @@ node addAndAssign() {
 
 node field() {
   const flag = true
-  let box = { word: "" }
+  let box: { word: any } = { word: "" }
   box.word = flag && ask()
   return { box: box, log: log }
 }
@@ -216,7 +218,7 @@ node insideATryLeftDecides() {
 
 node tryInsideATry() {
   const flag = true
-  const word = try joinAfterAsking(try ask() catch "failed", flag && try ask() catch "failed") catch "failed"
+  const word = try joinAfterAsking(try ask() catch "failed", flag && (try ask() catch "failed")) catch "failed"
   return { word: word, log: log }
 }
 

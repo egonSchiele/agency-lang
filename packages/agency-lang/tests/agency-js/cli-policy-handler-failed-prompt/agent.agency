@@ -1,0 +1,50 @@
+import { cliPolicyHandler, currentPolicy, flushPolicy } from "std::policy"
+
+type Outcome = {
+  first: string;
+  second: string;
+  rules: any
+}
+
+// Each branch asks permission and then only returns a string, so nothing
+// real happens when a request is approved. "ran" in an outcome means the
+// code after the interrupt was reached.
+def request(kind: string, dir: string): string {
+  if (kind == "read") {
+    interrupt std::read("Read this file?", { dir: dir, filename: "notes.txt" })
+  } else if (kind == "exec") {
+    interrupt std::exec("Run this command?", { command: "echo", args: ["run", "build"], cwd: dir })
+  } else if (kind == "question") {
+    const reply = interrupt myapp::name("Which name?", { key: "k" })
+    return "ran with ${reply}"
+  } else {
+    interrupt myapp::deploy("Deploy?", { env: "prod" })
+  }
+  return "ran"
+}
+
+def outcomeOf(kind: string, dir: string): string {
+  const result = try request(kind, dir)
+  if (result is failure(why)) {
+    return "rejected: ${why}"
+  }
+  return result.value
+}
+
+// Makes the same request twice. The flush in between puts any rule the
+// first answer saved on disk. A saved rule would also answer the second
+// request without a prompt.
+node main(args: { policyFile: string, kind: string, dir: string }): Outcome {
+  const handler = cliPolicyHandler(file: args.policyFile)
+  let first = ""
+  let second = ""
+  handle {
+    first = outcomeOf(args.kind, args.dir)
+  } with handler
+  flushPolicy() with approve
+  const rules = currentPolicy()
+  handle {
+    second = outcomeOf(args.kind, args.dir)
+  } with handler
+  return { first: first, second: second, rules: rules }
+}

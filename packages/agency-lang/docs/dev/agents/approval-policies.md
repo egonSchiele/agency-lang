@@ -293,6 +293,50 @@ message for no rule; a rule that approves but could not be used gets its
 own, because the first one is false in exactly the case that produces it
 and sends whoever reads it looking for a policy bug.
 
+## A prompt that fails rejects
+
+A prompt can fail before the person answers it. For example, a program
+passes an `inputOverride` that throws when its terminal goes away:
+
+```
+handle {
+  deploy()   // raises myapp::deploy("Deploy to production?")
+} with handler   // from cliPolicyHandler(file: policyFile)
+```
+
+The handler could not ask, so it rejects. `deploy` does not run, and its
+caller reads this reason:
+
+```
+"myapp::deploy" was rejected automatically: the approval prompt failed before it was fully answered.
+```
+
+The error's own text is left out of the reason, because a model may read
+it. A raise that expects a value is rejected in the same way.
+
+**The follow-up questions count too.** "Always approve" can ask which
+commands and which folder the rule should cover. If one of those prompts
+fails, the handler rejects and saves no rule. `askUser` returns the
+failure before it calls `recordAnswer`, which is the function that saves
+rules.
+
+**The guidance question after "r" is different.** The person has already
+said no when the handler asks "What should the agent do instead?". If that
+prompt fails, the reason is the ordinary "The user rejected this call."
+
+These checks have to be explicit. A failure counts as true in an `if`, so
+a handler that uses one as a condition takes the approving branch. If you
+write a handler that asks a person, check the answer first:
+
+```
+const answer = askThePerson(intr)
+if (isFailure(answer)) {
+  return reject("Could not ask for approval.")
+}
+```
+
+`tests/agency-js/cli-policy-handler-failed-prompt` covers each prompt.
+
 ## The handler's own file operations
 
 `_internalIo` names the operation open on the handler's own policy file,

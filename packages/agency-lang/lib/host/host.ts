@@ -304,6 +304,11 @@ export type Command =
 export type ShellSandbox = {
   /** Folders the command may write in. */
   writable: string[];
+  /** The writable folders that were opened for the work itself, for the
+   *  note a failed command gets. `writable` also holds temp folders, tool
+   *  caches and git's own files, which that note should not point at.
+   *  When left out, the note names the first writable folder. */
+  workFolders?: string[];
   /** Folders inside a writable one that stay read-only, with all they hold. */
   protected: string[];
   /** Paths that cannot be replaced, renamed or removed. What is inside one stays writable. */

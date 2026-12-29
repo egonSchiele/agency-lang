@@ -38,6 +38,16 @@ describe("the note a failed sandboxed command gets", () => {
     expect(note).toContain("If that is why it failed, run it again outside.");
   });
 
+  it("names the folders opened for the work, and not every writable one", () => {
+    const writable = ["/work/proj", "/private/tmp", "/work/main/.git"];
+    const two = { ...sandbox, writable, workFolders: ["/work/proj", "/work/memo"] };
+    expect(sandboxNote(two, "x")).toContain("only in /work/proj, /work/memo and temp folders");
+    const ten = Array.from({ length: 10 }, (_, index) => `/w${index}`);
+    expect(sandboxNote({ ...sandbox, workFolders: ten }, "x")).toContain(
+      "/w6, /w7, 2 more and temp folders",
+    );
+  });
+
   it("names the sites it reaches", () => {
     const note = sandboxNote({ ...sandbox, hosts: ["registry.npmjs.org", "pypi.org"] }, "x");
     expect(note).toContain(

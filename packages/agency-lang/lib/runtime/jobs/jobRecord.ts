@@ -53,6 +53,7 @@ export type JobStart = {
 const ShellSandboxSchema = z
   .object({
     writable: z.array(z.string()),
+    workFolders: z.array(z.string()).optional(),
     protected: z.array(z.string()),
     pinned: z.array(z.string()),
     unreadable: z.array(z.string()),

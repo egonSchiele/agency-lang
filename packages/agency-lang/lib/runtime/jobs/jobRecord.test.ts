@@ -71,6 +71,7 @@ describe("readRecord", () => {
     const sandboxed = record({
       sandbox: {
         writable: ["/work"],
+        workFolders: ["/work"],
         protected: [],
         pinned: [],
         unreadable: [],

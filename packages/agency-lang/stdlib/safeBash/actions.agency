@@ -193,6 +193,8 @@ export type Effect =
   | { name: "std::exec"; payload: ExecPayload }
   | { name: "std::remove"; payload: RemovePayload }
   | { name: "std::mkdir"; payload: MkdirPayload }
+  | { name: "std::copy"; payload: CopyPayload }
+  | { name: "std::move"; payload: CopyPayload }
   | { name: "std::env"; payload: { name: string } }
   | { name: "std::github::prGet"; payload: GhNumberPayload; lookup: string | null }
   | { name: "std::github::prDiff"; payload: GhNumberPayload; lookup: string | null }
@@ -305,6 +307,29 @@ export def mkdirEffect(payload: MkdirPayload): Effect {
   """Build a make-folder approval descriptor without raising it."""
   return {
     name: "std::mkdir",
+    payload: payload
+  }
+}
+
+/** The fields the copy and move tools' own interrupts carry: the real path
+ of the source, and of what is there afterwards. */
+export type CopyPayload = {
+  src: string;
+  dest: string
+}
+
+export def copyEffect(payload: CopyPayload): Effect {
+  """Build a copy approval descriptor without raising it."""
+  return {
+    name: "std::copy",
+    payload: payload
+  }
+}
+
+export def moveEffect(payload: CopyPayload): Effect {
+  """Build a move approval descriptor without raising it."""
+  return {
+    name: "std::move",
     payload: payload
   }
 }
@@ -886,6 +911,8 @@ def lookupOf(effect: Effect): string | null {
     "std::exec" => null
     "std::remove" => null
     "std::mkdir" => null
+    "std::copy" => null
+    "std::move" => null
     "std::env" => null
   }
 }
@@ -1156,21 +1183,24 @@ export type FileAccess = {
   path: string
 }
 
-def accessOf(effect: Effect): FileAccess | null {
+def accessesOfOne(effect: Effect): FileAccess[] {
   // Every effect that is not a file effect has no access. A clone and a
   // worktree add write the folder they make, so file limits keep them out
-  // of a folder the caller refused, as they keep out a mkdir.
+  // of a folder the caller refused, as they keep out a mkdir. A copy and a
+  // move have two, so the limits see both ends.
   return match(effect.name) {
-    "std::read" => fileAccess("read", join(effect.payload.dir, effect.payload.filename))
-    "std::grep" => fileAccess("search", grepPath(effect.payload))
-    "std::ls" => fileAccess("list", effect.payload.dir)
-    "std::glob" => fileAccess("find", effect.payload.dir)
-    "std::write" => fileAccess("write", join(effect.payload.dir, effect.payload.filename))
-    "std::remove" => fileAccess("remove", effect.payload.target)
-    "std::mkdir" => fileAccess("write", effect.payload.dir)
-    "std::git::clone" => fileAccess("write", effect.payload.path)
-    "std::git::worktreeAdd" => fileAccess("write", effect.payload.path)
-    _ => null
+    "std::read" => [fileAccess("read", join(effect.payload.dir, effect.payload.filename))]
+    "std::grep" => [fileAccess("search", grepPath(effect.payload))]
+    "std::ls" => [fileAccess("list", effect.payload.dir)]
+    "std::glob" => [fileAccess("find", effect.payload.dir)]
+    "std::write" => [fileAccess("write", join(effect.payload.dir, effect.payload.filename))]
+    "std::remove" => [fileAccess("remove", effect.payload.target)]
+    "std::copy" => [fileAccess("read", effect.payload.src), fileAccess("write", effect.payload.dest)]
+    "std::move" => [fileAccess("remove", effect.payload.src), fileAccess("write", effect.payload.dest)]
+    "std::mkdir" => [fileAccess("write", effect.payload.dir)]
+    "std::git::clone" => [fileAccess("write", effect.payload.path)]
+    "std::git::worktreeAdd" => [fileAccess("write", effect.payload.path)]
+    _ => []
   }
 }
 
@@ -1205,10 +1235,7 @@ export def accessesOf(effects: Effect[]): FileAccess[] {
   """
   let accesses: FileAccess[] = []
   for (effect in effects) {
-    const access = accessOf(effect)
-    if (access != null) {
-      accesses.push(access)
-    }
+    accesses = [...accesses, ...accessesOfOne(effect)]
   }
   return accesses
 }

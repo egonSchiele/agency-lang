@@ -48,6 +48,20 @@ node hookWrite(): string {
   return refusedOrNot("echo x > .git/hooks/pre-commit", "hook")
 }
 
+// Both ends of a copy are checked, and `hooks` links to `.git/hooks`.
+node hookCopy(): string[] {
+  const linked = "/tmp/agency-safebash-limits-link-${Math.floor(Math.random() * 1000000000)}"
+  const repo = freshRepo("linked")
+  bash("ln -s ${repo}/.git/hooks ${linked}") with approve
+  return [
+    refusedOrNot("cp README.md .git/hooks/pre-commit", "copy"),
+    refusedOrNot("mv README.md .git/hooks/", "move"),
+    refusedOrNot("cp README.md ${linked}", "link"),
+    refusedOrNot("cp .git/config sub/", "source"),
+    refusedOrNot("cp README.md sub/", "allowed"),
+  ]
+}
+
 node configRead(): string {
   return refusedOrNot("cat .git/config", "config")
 }

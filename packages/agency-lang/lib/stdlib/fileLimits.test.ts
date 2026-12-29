@@ -204,6 +204,13 @@ describe("accessesRefusal", () => {
     expect(one("read", "/r/sec*/k", limits({ disallowedDirs: ["/r/secrets"] }))).not.toBeNull());
   it("refuses a glob that could name a disallowed file", () =>
     expect(one("read", "/r/certs/*", limits({ disallowedFiles: ["**/*.pem"] }))).not.toBeNull());
+  it("refuses a glob that could name an entry with a folder, at any depth", () => {
+    const keys = limits({ disallowedFiles: ["**/.app/key.json"], disallowedDirs: ["**/.app/k"] });
+    expect(one("read", "/r/x/.app/*.json", keys)).not.toBeNull();
+    expect(one("read", "/r/.app/k/*.json", keys)).not.toBeNull();
+    expect(one("read", "/r/other/*.json", keys)).toBeNull();
+    expect(one("read", "/r/.app/*.md", keys)).toBeNull();
+  });
   it("passes a glob inside an allowed folder", () =>
     expect(one("read", "/s/src/*.ts", limits({ allowedDirs: ["/s"] }))).toBeNull());
   it("refuses a glob whose folders leave an allowed folder", () =>

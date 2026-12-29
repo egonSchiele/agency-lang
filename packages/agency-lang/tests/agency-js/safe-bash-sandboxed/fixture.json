@@ -712,7 +712,7 @@
       "sandboxed": true
     },
     {
-      "text": "echo git worktree add x; ls {a,b}",
+      "text": "echo git worktree add x; ls {1..3}",
       "sandboxed": true
     }
   ],
@@ -1408,11 +1408,11 @@
       "sandboxed": false
     },
     {
-      "text": "git worktree add .worktrees/x x; cp -R a b",
+      "text": "git worktree add .worktrees/x x; ln -s a b",
       "sandboxed": false
     },
     {
-      "text": "git worktree add .worktrees/x x; ls {a,b}",
+      "text": "git worktree add .worktrees/x x; ls {1..3}",
       "sandboxed": false
     },
     {
@@ -1540,7 +1540,7 @@
       "sandboxed": false
     },
     {
-      "text": "echo git worktree add x; ls {a,b}",
+      "text": "echo git worktree add x; ls {1..3}",
       "sandboxed": false
     }
   ],

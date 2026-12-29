@@ -72,6 +72,7 @@ describe("_copyPaths", () => {
     ["cp -R docs out", ["docs > out/docs"]],
     ["cp -R docs new", ["docs > new"]],
     ["mv docs new", ["docs > new"]],
+    ["mv linked docs out", ["linked > out/linked", "docs > out/docs"]],
     ["mv -f a.md docs/x.md", ["a.md > docs/x.md"]],
     // What a folder holds, straight into the destination.
     ["cp -R docs/. out", ["docs/* > out/*"]],
@@ -104,11 +105,15 @@ describe("_copyPaths", () => {
     ["cp linked/*.md out", "matches the link"],
     ["cp -r linked out", "holds the link"],
     ["cp -R docs taken", "holds the link"],
+    ["cp -R linked docs out", "holds the link"],
+    ["cp -a linked/. docs/. out", "holds the link"],
     // A repository, in any letter case.
     ["cp -R repo out", "git's own folder"],
     ["cp -R repo/. out", "git's own folder"],
     ["mv repo out", "git's own folder"],
     ["cp -R repo/.GIT out", "git's own folder"],
+    ["cp -R docs out/.git", "git's own folder"],
+    ["mv docs out/.git", "git's own folder"],
     // `rm` would refuse these too.
     ["mv ~ out", "may not be moved"],
     ["mv . out", "may not be moved"],

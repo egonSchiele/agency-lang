@@ -1900,11 +1900,15 @@ These have no rule, so the line asks `std::bash`:
   link itself, so a link is a fine source for it.
 - **A folder that holds a link, under `cp -r`.** macOS copies what the
   link points at. `-R` and `-a` copy the link.
+- **A folder that holds a link, when `cp` has several sources.** On Linux
+  `cp -R a/x b/x dest` puts the link `a/x/l` in `dest/x`, then writes
+  `b/x/l` through it, to a file no question names. `mv` never writes
+  through a link.
 - **A folder copied onto one that holds a link.** Something may be
   written through it.
-- **Anything named `.git`, or a folder that holds one, in any letter
-  case.** `cp -R evil/. repo/` would put a hook in `repo/.git/hooks`, and
-  git would run it.
+- **Anything named `.git`, a folder that holds one, or anything that lands
+  as `.git`, in any letter case.** `cp -R evil/. repo/` and `cp -R evil
+  repo/.git` would put a hook in `repo/.git/hooks`, and git would run it.
 - **A folder with more than 5,000 entries,** so planning stays quick.
 - **A source of `mv` that `rm` would refuse,** such as the home folder.
 

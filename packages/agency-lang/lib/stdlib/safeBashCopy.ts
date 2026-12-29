@@ -160,6 +160,7 @@ async function globQuestion(
  *  it runs. */
 async function checkItem(item: Item, checks: Checks): Promise<void> {
   refuseGitFolder(item.path);
+  refuseGitFolder(item.landing);
   await refuseLink(item.landing);
   if (item.kind === "other") {
     throw new Error(`\`${item.path}\` is not a file or a folder`);
@@ -173,12 +174,8 @@ async function checkItem(item: Item, checks: Checks): Promise<void> {
 async function checkFolder(folder: string, landing: string, checks: Checks): Promise<void> {
   const { entries, links } = await folderEntries(folder, checks);
   [...entries, ...links].forEach(({ name }) => refuseGitFolder(name));
-  // `cp -r` on macOS copies the file a link points at. `-R` and `-a` copy
-  // the link.
-  if (links.length > 0 && checks.request.flags.includes("r")) {
-    throw new Error(
-      `\`${folder}\` holds the link \`${links[0].name}\`, which \`cp -r\` may follow`,
-    );
+  if (links.length > 0 && mayFollowCopiedLinks(checks.request)) {
+    throw new Error(`\`${folder}\` holds the link \`${links[0].name}\`, which \`cp\` may follow`);
   }
   if ((await kindAt(landing)) === "dir") {
     const inLanding = (await folderEntries(landing, checks)).links;
@@ -191,6 +188,16 @@ async function checkFolder(folder: string, landing: string, checks: Checks): Pro
       await checkFolder(path.join(folder, name), path.join(landing, name), checks);
     }
   }
+}
+
+/** Whether the command may read or write through a link in a folder it
+ *  copies. `cp -r` on macOS copies the file a link points at, where `-R`
+ *  and `-a` copy the link. With several sources, `cp` on Linux writes one
+ *  source's file through a link an earlier source just put there:
+ *  `cp -R a/x b/x dest`, where `a/x/l` is a link and `b/x/l` is a file.
+ *  `mv` replaces a link and never follows one. */
+function mayFollowCopiedLinks({ verb, flags, sources }: CopyRequest): boolean {
+  return verb === "cp" && (flags.includes("r") || sources.length > 1);
 }
 
 function takesFolders(request: CopyRequest): boolean {

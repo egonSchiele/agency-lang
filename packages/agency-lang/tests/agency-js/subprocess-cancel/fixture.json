@@ -1,0 +1,36 @@
+{
+  "notCancelled": {
+    "outcome": {
+      "returned": "finished\n"
+    },
+    "wasRunning": true,
+    "childExited": true,
+    "workFinished": true
+  },
+  "firstRun": {
+    "outcome": "cancelled",
+    "wasRunning": true,
+    "childExited": true,
+    "workFinished": false
+  },
+  "afterResume": {
+    "outcome": "cancelled",
+    "wasRunning": true,
+    "childExited": true,
+    "workFinished": false
+  },
+  "lostRace": {
+    "outcome": {
+      "returned": "winner"
+    },
+    "wasRunning": true,
+    "childExited": true,
+    "workFinished": false
+  },
+  "underSpentGuard": {
+    "outcome": "cancelled",
+    "wasRunning": true,
+    "childExited": true,
+    "workFinished": false
+  }
+}

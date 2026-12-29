@@ -1,3 +1,9 @@
+## Unreleased
+
+### Subprocesses
+
+- Cancelling a run now stops a program it started with `run`, `runFile`, `runCode` or `runFunction`. Before, the program carried on to its end. In `agency agent`, Esc now stops such a program too.
+
 ## Dec 29 2026 — v0.63.0
 
 ### Breaking

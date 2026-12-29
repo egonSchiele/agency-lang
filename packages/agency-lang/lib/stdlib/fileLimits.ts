@@ -170,6 +170,9 @@ export type FileAccess = { mode: string; path: string };
  *  `bashGlobMayName` reads. */
 const BASH_GLOB = /[*?[]/;
 
+/** The start of an entry that holds at any depth. */
+const ANY_DEPTH = "**/";
+
 /** Why a shell line may not touch one of `accesses`, or null when it may
  *  touch them all: the first refusal, in order. Paths are absolute and, up
  *  to their first glob, already spelled as their real path (the caller
@@ -224,22 +227,21 @@ function literalFolders(glob: string): string {
   return literal === "" ? "/" : literal;
 }
 
-/** Whether `glob`, expanded by bash, could name what `entry` keeps out. A
- *  `**`/name entry is a name at any depth: for a `…Dirs` entry any segment
- *  may be it, for a `…Files` entry the last. Any other entry is read as
- *  the text of a path: for a `…Dirs` entry the glob or a folder above it
- *  may name it, for a `…Files` entry the glob itself. */
+/** Whether `glob`, expanded by bash, could name what `entry` keeps out: the
+ *  glob itself, or for a `…Dirs` entry a folder above it too. An entry is
+ *  read as the text of a path. One that starts with `**`/ is a name or a
+ *  few folders at any depth, so only that many last segments are compared. */
 function globMayName(glob: string, entry: string, baseDir: string, isDirs: boolean): boolean {
   const stripped = entry.length > 1 && entry.endsWith("/") ? entry.slice(0, -1) : entry;
   const pattern = substituteDot(stripped, baseDir).toLowerCase();
   const lower = glob.toLowerCase();
-  const anyDepth = /^\*\*\/([^/]+)$/.exec(pattern);
-  if (anyDepth !== null) {
-    const name = anyDepth[1];
-    const segments = lower.split("/").filter((segment) => segment !== "");
-    const candidates = isDirs ? segments : segments.slice(-1);
-    return candidates.some((segment) => bashGlobMayName(segment, name));
-  }
   const candidates = isDirs ? pathAndAncestors(lower) : [lower];
-  return candidates.some((candidate) => bashGlobMayName(candidate, pattern));
+  if (!pattern.startsWith(ANY_DEPTH)) {
+    return candidates.some((candidate) => bashGlobMayName(candidate, pattern));
+  }
+  const name = pattern.slice(ANY_DEPTH.length);
+  const depth = name.split("/").length;
+  return candidates.some((candidate) =>
+    bashGlobMayName(candidate.split("/").slice(-depth).join("/"), name),
+  );
 }

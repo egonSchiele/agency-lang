@@ -1,0 +1,155 @@
+// A call in a condition can pause, wherever it sits in the condition (issue
+// #1763). The person is asked, and every call runs once. `log` is saved in the
+// checkpoint, so a call that ran twice would be in it twice.
+
+let log: string[] = []
+
+def confirmDelete(): boolean {
+  interrupt("Delete the files?")
+  return true
+}
+
+def load(): boolean {
+  log.push("load")
+  return true
+}
+
+def isAdmin(): boolean {
+  log.push("isAdmin")
+  return false
+}
+
+def askWord(): string {
+  interrupt("which word?")
+  log.push("askWord")
+  return "yes"
+}
+
+node rightOfAnd() {
+  const ready = true
+  if (ready && confirmDelete()) {
+    log.push("deleted")
+  }
+  return log
+}
+
+node secondCallPauses() {
+  const ready = true
+  if (ready && load() && confirmDelete()) {
+    log.push("deleted")
+  }
+  return log
+}
+
+node insideAnOr() {
+  const ready = true
+  if (ready && (isAdmin() || confirmDelete())) {
+    log.push("deleted")
+  }
+  return log
+}
+
+node bothPause() {
+  const ready = true
+  if (ready && confirmDelete() && confirmDelete()) {
+    log.push("deleted")
+  }
+  return log
+}
+
+node leftDecides() {
+  const ready = false
+  if (ready && load() && confirmDelete()) {
+    log.push("deleted")
+  }
+  return log
+}
+
+node negated() {
+  const ready = true
+  if (!(ready && confirmDelete())) {
+    log.push("kept")
+  } else {
+    log.push("deleted")
+  }
+  return log
+}
+
+node elseIf() {
+  const ready = true
+  if (!ready) {
+    log.push("not ready")
+  } else if (load() && confirmDelete()) {
+    log.push("deleted")
+  }
+  return log
+}
+
+node methodCall() {
+  const files = { mayDelete: confirmDelete }
+  if (files.mayDelete()) {
+    log.push("deleted")
+  }
+  return log
+}
+
+node ifExpression() {
+  const ready = true
+  const word = if ready && confirmDelete() then askWord() else "no"
+  return { word: word, log: log }
+}
+
+// Two compared arms: the first is no match, so a call in the matched
+// expression would run again for the second.
+node matchedExpression() {
+  const ready = true
+  const arm = match(ready && askWord()) {
+    "no" => "first"
+    "yes" => "second"
+    _ => "last"
+  }
+  return { arm: arm, log: log }
+}
+
+node matchedMethodCall() {
+  const words = { ask: askWord }
+  const arm = match(words.ask()) {
+    "no" => "first"
+    "yes" => "second"
+    _ => "last"
+  }
+  return { arm: arm, log: log }
+}
+
+node matchGuard() {
+  const ready = true
+  const arm = match(1) {
+    n if (ready && load() && confirmDelete()) => "guarded"
+    _ => "other"
+  }
+  return { arm: arm, log: log }
+}
+
+def deleteIfReady(ready: boolean): string {
+  if (ready && load() && confirmDelete()) {
+    return "deleted"
+  }
+  return "kept"
+}
+
+node inFunction() {
+  return { did: deleteIfReady(true), log: log }
+}
+
+node handlerApproves() {
+  const ready = true
+  handle {
+    if (ready && load() && confirmDelete()) {
+      log.push("deleted")
+    }
+  } with (request) {
+    log.push("handler heard: ${request.message}")
+    return approve()
+  }
+  return log
+}

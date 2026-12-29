@@ -48,15 +48,20 @@
  * idempotent. A user cannot declare such a name: the parser refuses
  * every `__` name (`lib/reservedNames.ts`).
  *
+ * The right side of `&&`, `||`, `??` and `catch` runs only when the left
+ * side leaves it to, so it cannot simply move up. When it holds a call, the
+ * operator becomes an `if` statement (`lowerOperator`), and the call gets a
+ * statement of its own inside it.
+ *
  * Known residuals (tripwire territory, not silent corruption): calls
- * nested inside opaque positions (short-circuit right sides, catch
- * fallbacks, a `try` operand that holds a nested interrupt, a checked
- * cast or another `try`, `static` wrappers, mid-chain method calls
- * inside a hoisted chain), and
- * block bodies nested inside opaque expressions.
+ * nested inside opaque positions (a `try` operand that holds a nested
+ * interrupt or a checked cast, `static` wrappers, mid-chain method calls
+ * inside a hoisted chain), and block bodies nested inside opaque
+ * expressions.
  */
 import type { AgencyNode, AgencyProgram } from "../types.js";
 import { bodySlots } from "../utils/bodySlots.js";
+import { MUTATING_OPERATORS } from "../types/binop.js";
 import { createKeyword } from "../types/keyword.js";
 import { handleBlockFor } from "../types/withModifier.js";
 import { chainPieces, hasUnwrap } from "../types/access.js";
@@ -138,6 +143,16 @@ function seedCounter(body: AgencyNode[]): number {
  *  call itself) and node calls even throw in value position. */
 const TAIL_VALUE_KINDS = ["assignment", "returnStatement", "matchYield"];
 
+/** Expression kinds that stay in place as the value of one of those
+ *  statements. A `catch` there keeps the call on its left in place too. */
+const TAIL_EXPRESSION_KINDS = [
+  "functionCall",
+  "valueAccess",
+  "castExpression",
+  "interruptStatement",
+  "tryExpression",
+];
+
 /** The statement kinds extraction applies to — the pre-slots dispatch
  *  set, kept exactly for behavior identity. */
 export const EXTRACTED_STATEMENT_KINDS = [
@@ -162,16 +177,18 @@ export const STATEMENT_CASE_KINDS = [
   "valueAccess",
   "withModifier",
   "staticStatement",
+  "binOpExpression",
 ];
 
 /** Statement kinds whose own expression positions the pass lifts from:
- *  the slot-driven kinds, plus the three with a dedicated extracting case.
+ *  the slot-driven kinds, plus the four with a dedicated extracting case.
  *  Read by hoistPositions.ts, which models where the pass can lift. */
 export const EXTRACTING_STATEMENT_KINDS: readonly string[] = [
   ...EXTRACTED_STATEMENT_KINDS,
   "functionCall",
   "interruptStatement",
   "whileLoop",
+  "binOpExpression",
 ];
 
 /** Statement kinds the pass deliberately does NOT extract from. Each
@@ -185,10 +202,6 @@ export const NON_EXTRACTED_STATEMENT_KINDS = [
   // reaches the pass only from a hand-built tree. Ruled like a bare
   // expression statement: its own step, nothing extracted from it.
   "castExpression",
-  // A bare expression statement (`print(...) + greet` parses as one
-  // binOp). The pre-slots pass never touched these — recorded hole,
-  // tripwire-covered.
-  "binOpExpression",
   // break / continue: no expression positions.
   "keyword",
   // Statement containers with no extraction applied at the container
@@ -274,16 +287,15 @@ function rewriteStatement(stmt: any, counter: Counter): AgencyNode[] {
       }
       return [handleBlockFor(stmt, lowered)];
     }
+    case "binOpExpression":
+      return rewriteOperatorStatement(stmt, counter);
     case "staticStatement":
       // Fully opaque; `static` belongs to init-topsort.
       return [stmt];
     default: {
       // Slot iteration for the statement kinds the pass extracts from;
-      // bare EXPRESSION statements (a naked binOp like the parsed form
-      // of `print(...) + greet`, a naked string) are recursed for
-      // bodies but never extracted — the pre-slots pass did not touch
-      // them, and behavior identity is the contract of this refactor.
-      // A recorded hole, tripwire-covered like the others.
+      // a bare expression statement such as a naked string is recursed
+      // for bodies but never extracted.
       if (!EXTRACTED_STATEMENT_KINDS.includes(stmt.type)) {
         return [recurseSlots(stmt, counter)];
       }
@@ -315,9 +327,8 @@ function rewriteStatement(stmt: any, counter: Counter): AgencyNode[] {
           TAIL_VALUE_KINDS.includes(stmt.type) &&
           i === slots.length - 1 &&
           (slot.expr as any).type !== undefined &&
-          (["functionCall", "valueAccess", "castExpression", "interruptStatement"].includes(
-            (slot.expr as any).type,
-          ) ||
+          (TAIL_EXPRESSION_KINDS.includes((slot.expr as any).type) ||
+            isCatch(slot.expr) ||
             (stmt.type === "assignment" && isPipe(slot.expr)));
         const walked = walk(slot.expr, counter, !isTail);
         temps.push(...walked.temps);
@@ -406,18 +417,17 @@ function walk(node: any, counter: Counter, hoistSelf: boolean): Extraction {
   }
 
   if (node.type === "tryExpression") {
-    return walkTry(node, counter);
+    return walkTry(node, counter, hoistSelf);
   }
 
-  if (
-    node.type === "binOpExpression" &&
-    node.operator === "catch" &&
-    node.left?.type === "tryExpression"
-  ) {
-    // The left side of `catch` is opaque, but a try keeps its own lifted
-    // arguments inside its error boundary, so they may still be lifted.
-    const tried = walkTry(node.left, counter);
-    return { temps: tried.temps, expr: { ...node, left: tried.expr } };
+  if (isLoweredOperator(node)) {
+    return lowerOperator(node, counter);
+  }
+
+  if (isCatch(node)) {
+    // The fallback holds no call, so only the left side has work to do.
+    const left = walk(node.left, counter, hoistSelf);
+    return { temps: left.temps, expr: { ...node, left: left.expr } };
   }
 
   if (isPipe(node)) {
@@ -456,9 +466,9 @@ function walk(node: any, counter: Counter, hoistSelf: boolean): Extraction {
   }
 
   // Everything else: slot iteration. Hoist from unconditionally-
-  // evaluated positions; conditional and opaque positions are skipped
-  // (the first inline call in a conditional position is resume-aligned
-  // by construction; only calls nested under it remain residual).
+  // evaluated positions; conditional and opaque positions are skipped.
+  // A conditional position that holds a call never gets here: the
+  // operator was lowered above.
   const temps: AgencyNode[] = [];
   let expr: any = node;
   for (const slot of expressionSlots(node)) {
@@ -479,6 +489,161 @@ function walk(node: any, counter: Counter, hoistSelf: boolean): Extraction {
   return { temps, expr };
 }
 
+/** An operator as a statement of its own: `ready && send()`, or
+ *  `total += count()`, which parses as an operator too. In the first, nobody
+ *  reads the value, so a reference to a temp that holds it is dropped. In the
+ *  second, `count()` is the statement tail and stays in place. */
+function rewriteOperatorStatement(stmt: any, counter: Counter): AgencyNode[] {
+  if (MUTATING_OPERATORS.includes(stmt.operator)) {
+    const value = expressionSlots(stmt).find((slot) => slot.mode === "once");
+    if (!value) {
+      return [stmt];
+    }
+    const walked = walk(value.expr, counter, false);
+    return [...walked.temps, value.write(stmt, walked.expr)];
+  }
+  const { temps, expr } = walk(stmt, counter, true);
+  return isTempReference(expr) ? temps : [...temps, expr];
+}
+
+function isTempReference(node: any): boolean {
+  return node?.type === "variableName" && /^__hoist_\d+$/.test(node.value);
+}
+
+/** Operators whose right side runs only when the left side leaves it to. */
+const CONDITIONAL_OPERATORS = ["&&", "||", "??", "catch"];
+
+function isCatch(node: any): boolean {
+  return node?.type === "binOpExpression" && node.operator === "catch";
+}
+
+/** Whether `lowerOperator` applies. An operator with no call on its right
+ *  stays an expression. */
+function isLoweredOperator(node: any): boolean {
+  return (
+    node?.type === "binOpExpression" &&
+    CONDITIONAL_OPERATORS.includes(node.operator) &&
+    holdsCall(node.right)
+  );
+}
+
+/** Whether something in `node` can pause or return early, so that it needs a
+ *  statement of its own. */
+function holdsCall(node: any): boolean {
+  if (!node || typeof node !== "object") {
+    return false;
+  }
+  if (["functionCall", "interruptStatement", "tryExpression"].includes(node.type)) {
+    return true;
+  }
+  if (node.type === "castExpression" && node.checked) {
+    return true;
+  }
+  if (node.type === "valueAccess" && (hasUnwrap(node) || callsInChain(node))) {
+    return true;
+  }
+  if (isPipe(node) || bodySlots(node).length > 0) {
+    return true;
+  }
+  return expressionSlots(node).some((slot) => holdsCall(slot.expr));
+}
+
+/** Turn an operator with a call on its right into statements, so that the
+ *  call gets a statement of its own and still runs only when it should:
+ *
+ *    const r = ready && load() && confirmDelete()
+ *
+ *    let __hoist_0 = ready
+ *    if (__hoist_0) { __hoist_0 = load() }
+ *    if (__hoist_0) { __hoist_0 = confirmDelete() }
+ *    const r = __hoist_0
+ *
+ *  `a || f()` runs `f` in the `else`, and `a ?? f()` when the temp is null.
+ *  For `catch`, see `lowerFallback`. */
+function lowerOperator(node: any, counter: Counter): Extraction {
+  const name = `__hoist_${counter.n++}`;
+  const temps = storeInTemp(name, node, { declKind: "let" }, counter);
+  return { temps, expr: { type: "variableName", value: name, loc: operatorLoc(node) } };
+}
+
+type Declaration = { declKind?: "let" };
+
+/** The statements that work out `expr` and put it in the temp `name`. A chain
+ *  of operators works in one temp from its first operand to its last. */
+function storeInTemp(
+  name: string,
+  expr: any,
+  declaration: Declaration,
+  counter: Counter,
+): AgencyNode[] {
+  const loc = operatorLoc(expr);
+  if (!isLoweredOperator(expr)) {
+    const store = { type: "assignment", ...declaration, variableName: name, value: expr, loc };
+    return rewriteStatement(store, counter);
+  }
+  const ref = { type: "variableName", value: name, loc };
+  const left = storeInTemp(name, expr.left, declaration, counter);
+  if (expr.operator === "catch") {
+    return [...left, ...lowerFallback(ref, expr, counter)];
+  }
+  const right = storeInTemp(name, expr.right, {}, counter);
+  const branches: Record<string, any> = {
+    "&&": { condition: ref, thenBody: right },
+    "||": { condition: ref, thenBody: [], elseBody: right },
+    "??": {
+      condition: {
+        type: "binOpExpression",
+        operator: "==",
+        left: ref,
+        right: { type: "null", loc },
+        loc,
+      },
+      thenBody: right,
+    },
+  };
+  return [...left, { type: "ifElse", ...branches[expr.operator], loc } as AgencyNode];
+}
+
+/** The fallback of `load() catch ask()`, with `load()` already in the temp:
+ *
+ *    const __hoist_1 = isFailure(__hoist_0)
+ *    if (__hoist_1) { __hoist_0 = ask() } else { __hoist_0 = __hoist_0 catch null }
+ *
+ *  The `catch` in the `else` never falls back. It takes the value out of a
+ *  success and leaves anything that is not a `Result` as it is. */
+function lowerFallback(ref: any, node: any, counter: Counter): AgencyNode[] {
+  const loc = ref.loc;
+  const temps: AgencyNode[] = [];
+  const failed = makeTemp(resultCheckCall("failure", ref, loc), temps, counter);
+  const unwrapped = {
+    type: "binOpExpression",
+    operator: "catch",
+    left: ref,
+    right: { type: "null", loc },
+    loc,
+  };
+  return [
+    ...temps,
+    {
+      type: "ifElse",
+      condition: failed,
+      thenBody: storeInTemp(ref.value, node.right, {}, counter),
+      elseBody: storeInTemp(ref.value, unwrapped, {}, counter),
+      loc,
+    } as unknown as AgencyNode,
+  ];
+}
+
+/** An operator node can lack a position of its own. One of its sides has one,
+ *  and a statement needs one for diagnostics, the source map, and the
+ *  debugger. */
+function operatorLoc(node: any): any {
+  if (node.loc || node.type !== "binOpExpression") {
+    return node.loc;
+  }
+  return operatorLoc(node.left) ?? operatorLoc(node.right);
+}
+
 /** A `try` operand. The tried call stays where it is, and the calls in its
  *  arguments become temps, each one a `try` of its own that is marked as an
  *  argument:
@@ -494,47 +659,91 @@ function walk(node: any, counter: Counter, hoistSelf: boolean): Extraction {
  *  one of them threw, so the failure is the one the original `try` would
  *  have produced. See docs/dev/compiler/hoist-calls.md.
  *
- *  Only calls are lifted. An operand that holds a nested interrupt, a
- *  checked cast, or another `try` is left whole. */
-function walkTry(node: any, counter: Counter): Extraction {
+ *  An operand that holds a nested interrupt, a checked cast, or a `?` is left
+ *  whole.
+ *
+ *  A `try` that is not the statement tail becomes a temp, as a call does. */
+function walkTry(node: any, counter: Counter, hoistSelf: boolean): Extraction {
+  const { temps, expr } = liftTriedArguments(node, counter);
+  if (!hoistSelf) {
+    return { temps, expr };
+  }
+  return { temps, expr: makeTemp(expr, temps, counter) };
+}
+
+function liftTriedArguments(node: any, counter: Counter): Extraction {
   // Number the temps on a copy of the counter, and keep the numbers only
   // when the operand is rewritten.
   const trial: Counter = { n: counter.n };
   const operand = walk(node.call, trial, false);
-  if (operand.temps.length === 0 || !operand.temps.every(isLiftedCall)) {
+  if (operand.temps.length === 0 || !operand.temps.every(canRunInsideTry)) {
     return { temps: [], expr: node };
   }
   counter.n = trial.n;
-  const names = operand.temps.map((temp: any) => temp.variableName as string);
-  const temps = operand.temps.map((temp: any, index: number) => {
-    return {
-      ...temp,
-      value: {
-        type: "tryExpression",
-        call: readArgumentValues(temp.value, names),
-        isArgument: true,
-        argumentTemps: argumentRefs(operand.temps.slice(0, index)),
-        loc: temp.loc,
-      },
-    } as AgencyNode;
-  });
+  const names = declaredTemps(operand.temps);
   const tried = {
     ...node,
     call: readArgumentValues(operand.expr, names),
-    argumentTemps: argumentRefs(operand.temps),
+    argumentTemps: argumentRefs(names, node.loc),
   };
-  return { temps, expr: tried };
+  return { temps: runInsideTry(operand.temps, []), expr: tried };
 }
 
-/** True for `const __hoist_N = <call>`, the one kind of temp walkTry lifts. */
-function isLiftedCall(temp: any): boolean {
-  return temp.type === "assignment" && ["functionCall", "valueAccess"].includes(temp.value?.type);
+/** Whether a lifted statement can become part of the `try`. A `?` lowers to a
+ *  `return`, which cannot. */
+function canRunInsideTry(statement: any): boolean {
+  if (statement.type === "ifElse") {
+    return [...statement.thenBody, ...(statement.elseBody ?? [])].every(canRunInsideTry);
+  }
+  const { type, value } = statement;
+  const isCheckedCast = value?.type === "castExpression" && value.checked;
+  return type === "assignment" && value.type !== "interruptStatement" && !isCheckedCast;
 }
 
-function argumentRefs(temps: any[]): AgencyNode[] {
-  return temps.map((temp) => {
-    return { type: "variableName", value: temp.variableName, loc: temp.loc } as AgencyNode;
+function declaredTemps(statements: any[]): string[] {
+  return statements
+    .filter((statement) => statement.type === "assignment" && statement.declKind)
+    .map((statement) => statement.variableName);
+}
+
+/** Rewrite the statements lifted out of a tried call so that each value is
+ *  worked out by a `try` marked as an argument. `earlier` names the temps that
+ *  are already set. The `if` of a lowered operator keeps its shape:
+ *
+ *    const r = try send(ready && load())
+ *
+ *    let __hoist_0 = try ready                                 // isArgument
+ *    if (__hoist_0.value) { __hoist_0 = try load() }           // isArgument
+ *    const r = try send(__hoist_0.value)
+ *
+ *  A temp whose call threw has no `.value`. Whichever branch that picks, the
+ *  `try` in it is handed the temp, does not run, and passes the failure on. */
+function runInsideTry(statements: any[], earlier: string[]): AgencyNode[] {
+  return statements.map((statement, index) => {
+    const names = [...earlier, ...declaredTemps(statements.slice(0, index))];
+    if (statement.type === "ifElse") {
+      return {
+        ...statement,
+        condition: readArgumentValues(statement.condition, names),
+        thenBody: runInsideTry(statement.thenBody, names),
+        elseBody: statement.elseBody && runInsideTry(statement.elseBody, names),
+      };
+    }
+    return {
+      ...statement,
+      value: {
+        type: "tryExpression",
+        call: readArgumentValues(statement.value, names),
+        isArgument: true,
+        argumentTemps: argumentRefs(names, statement.loc),
+        loc: statement.loc,
+      },
+    };
   });
+}
+
+function argumentRefs(names: string[], loc: any): AgencyNode[] {
+  return names.map((name) => ({ type: "variableName", value: name, loc }) as AgencyNode);
 }
 
 /** Replace each reference to one of the temps in `names` with a read of
@@ -553,10 +762,18 @@ function readArgumentValues(node: any, names: string[]): any {
       loc: node.loc,
     };
   }
-  return expressionSlots(node).reduce(
+  const read = expressionSlots(node).reduce<any>(
     (owner, slot) => slot.write(owner, readArgumentValues(slot.expr, names)),
     node,
   );
+  if (!read.argumentTemps) {
+    return read;
+  }
+  // A `try` in an argument of a `try`. Its temps are wrapped once by each.
+  return {
+    ...read,
+    argumentTemps: read.argumentTemps.map((temp: any) => readArgumentValues(temp, names)),
+  };
 }
 
 /** The chain rule: the base and every argument/index/bound hoist; chain
@@ -564,14 +781,19 @@ function readArgumentValues(node: any, names: string[]): any {
  *  walked args-only), and a chain that still contains one hoists as a
  *  UNIT — splitting a chain mid-way would mean rebuilding it across
  *  statements. A pause inside a later segment re-running an earlier
- *  method call is the documented residual (tripwire). */
+ *  method call is the documented residual (tripwire). `asks[0]()` calls the
+ *  value the chain has reached, and is such a call too. */
 function walkChain(node: any, counter: Counter, hoistSelf: boolean): Extraction {
   const methodCalls = (node.chain ?? [])
     .filter((en: any) => en?.kind === "methodCall" && en.functionCall)
     .map((en: any) => en.functionCall);
   const { temps, expr: out } = walkSlots(node, counter, (slot) => !methodCalls.includes(slot.expr));
-  if (!hoistSelf || methodCalls.length === 0) return { temps, expr: out };
+  if (!hoistSelf || !callsInChain(node)) return { temps, expr: out };
   return { temps, expr: makeTemp(out, temps, counter) };
+}
+
+function callsInChain(node: any): boolean {
+  return (node.chain ?? []).some((entry: any) => ["methodCall", "call"].includes(entry?.kind));
 }
 
 /** The `?` operator. Each piece of the chain before a `?` becomes its own

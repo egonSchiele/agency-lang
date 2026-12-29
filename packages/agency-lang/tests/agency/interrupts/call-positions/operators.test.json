@@ -1,0 +1,485 @@
+{
+  "tests": [
+    {
+      "nodeName": "and",
+      "description": "The right of `&&`",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "or",
+      "description": "The right of `||`",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "nullish",
+      "description": "The right of `??`",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "fallback",
+      "description": "The right of `catch`",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"loadResult\",\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "leftDecides",
+      "description": "The right side does not run when the left side decides",
+      "input": "",
+      "expectedOutput": "{\"and\":false,\"or\":\"yes\",\"nullish\":\"some\",\"fallback\":\"saved\",\"notAResult\":\"some\",\"log\":[\"loadResult\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "falseIsNotNull",
+      "description": "`??` keeps false, and `||` does not keep 0",
+      "input": "",
+      "expectedOutput": "{\"nullish\":false,\"or\":7,\"log\":[]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "chainOfThree",
+      "description": "Three operands, where the last one pauses",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"load nothing\",\"load nothing\",\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "chainOfFallbacks",
+      "description": "A `catch` on the left of a `catch`, and both fallbacks pause",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"loadResult\",\"askResult\",\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "loadThenAsk",
+      "description": "An earlier call runs once",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"load first\",\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "twoInOneStatement",
+      "description": "Two operators in one statement, and both right sides pause",
+      "input": "",
+      "expectedOutput": "{\"words\":[\"yes\",\"yes\"],\"log\":[\"ask\",\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "insideAnArgument",
+      "description": "As an argument",
+      "input": "",
+      "expectedOutput": "{\"word\":\"a yes\",\"log\":[\"load a\",\"ask\",\"join\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "insideAString",
+      "description": "In a string",
+      "input": "",
+      "expectedOutput": "{\"word\":\"said yes to a\",\"log\":[\"ask\",\"load a\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "insideAnObject",
+      "description": "In an object",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"other\":\"a\",\"log\":[\"ask\",\"load a\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "returned",
+      "description": "Returned from a node",
+      "input": "",
+      "expectedOutput": "\"yes\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "returnedAndValidated",
+      "description": "Returned from a function whose return type is checked",
+      "input": "",
+      "expectedOutput": "{\"__type\":\"resultType\",\"success\":true,\"value\":\"yes\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "bareStatement",
+      "description": "As a statement of its own",
+      "input": "",
+      "expectedOutput": "[\"load a\",\"ask\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "bareFallback",
+      "description": "A `catch` as a statement of its own",
+      "input": "",
+      "expectedOutput": "[\"loadResult\",\"ask\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "addAndAssign",
+      "description": "The right of `+=`",
+      "input": "",
+      "expectedOutput": "{\"total\":6,\"log\":[\"askNumber\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "field",
+      "description": "Assigned to a field",
+      "input": "",
+      "expectedOutput": "{\"box\":{\"word\":\"yes\"},\"log\":[\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "underPropagate",
+      "description": "Under `with propagate` the person is asked",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"load a\",\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "underApprove",
+      "description": "Under `with approve` nobody is asked",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"load a\",\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "underReject",
+      "description": "Under `with reject` the call is rejected",
+      "input": "",
+      "expectedOutput": "{\"rejected\":true,\"log\":[\"load a\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "onTheRightOfTry",
+      "description": "The fallback of a tried call",
+      "input": "",
+      "expectedOutput": "{\"parsed\":\"yes\",\"log\":[\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "tryOnTheRight",
+      "description": "A tried call on the right of `&&`",
+      "input": "",
+      "expectedOutput": "{\"worked\":true,\"log\":[\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "insideATry",
+      "description": "In an argument of a tried call that pauses too",
+      "input": "",
+      "expectedOutput": "{\"word\":\"a yes\",\"log\":[\"load a\",\"load b\",\"ask\",\"join\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "join them?"
+        }
+      ]
+    },
+    {
+      "nodeName": "insideATryLeftDecides",
+      "description": "In an argument of a tried call, where the left side decides",
+      "input": "",
+      "expectedOutput": "{\"word\":\"a false\",\"log\":[\"load a\",\"join\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "tryInsideATry",
+      "description": "Tried calls in the arguments of a tried call",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes yes\",\"log\":[\"ask\",\"ask\",\"join\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "join them?"
+        }
+      ]
+    },
+    {
+      "nodeName": "insideATryThatThrows",
+      "description": "An argument that throws gives the fallback, and no later argument runs",
+      "input": "",
+      "expectedOutput": "{\"word\":\"failed\",\"log\":[]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "fallbackInsideATry",
+      "description": "A `catch` in an argument of a tried call",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes saved\",\"log\":[\"loadResult\",\"ask\",\"loadResult\",\"join\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "join them?"
+        }
+      ]
+    }
+  ]
+}

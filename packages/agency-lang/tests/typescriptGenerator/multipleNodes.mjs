@@ -235,16 +235,17 @@ if (hasInterrupts(__stack.locals.greeting)) {
           }
         });
         await runner.step(2, __run, async (runner, __run) => {
-__run.stack.release(__stack)
-__functionCompleted = true;
-runner.halt(goToNode("processGreeting", {
+const __next = goToNode("processGreeting", {
             messages: __run.threads,
             ctx: __run.ctx,
             data: {
               msg: __stack.locals.greeting
             },
             run: __state.run
-          }))
+          });
+__run.stack.release(__stack)
+__functionCompleted = true;
+runner.halt(__next)
 return;
         });
       })
@@ -439,14 +440,15 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
-__run.stack.release(__stack)
-__functionCompleted = true;
-runner.halt(goToNode("greet", {
+const __next = goToNode("greet", {
             messages: __run.threads,
             ctx: __run.ctx,
             data: {},
             run: __state.run
-          }))
+          });
+__run.stack.release(__stack)
+__functionCompleted = true;
+runner.halt(__next)
 return;
         });
       })

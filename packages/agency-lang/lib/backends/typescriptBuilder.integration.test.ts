@@ -235,7 +235,7 @@ destructive def rm(id: string): string {
     expect(plainOut).not.toContain("markers:");
   });
 
-  it("the conservative pre-flip is its own step, before a compound statement", () => {
+  it("a destructive call in a condition is tracked before the body runs", () => {
     const output = generateWithBuilder(`
 destructive def rm(id: string): string {
   return id
@@ -248,12 +248,32 @@ def viaCondition(id: string, b: boolean): string {
 }
 `);
     const body = bodyOf(output, "viaCondition");
-    // The if owns the call on the right of &&. Its flip has to run before
-    // the if, or the return inside leaves the flag false.
+    // The call on the right of && has a statement of its own, so it is
+    // tracked by what it returns, before the `if` whose body returns.
+    const call = body.search(/__call\(__run\d*, rm,/);
+    const flip = body.indexOf("__activation.__destructiveRan = __activation.__destructiveRan ||");
+    const lastIf = body.lastIndexOf("runner.ifElse(");
+    expect(call).toBeGreaterThan(-1);
+    expect(flip).toBeGreaterThan(call);
+    expect(flip).toBeLessThan(lastIf);
+  });
+
+  it("a call that stays inside a larger statement marks the function before it runs", () => {
+    const output = generateWithBuilder(`
+destructive def rm(id: string): string {
+  return id
+}
+def viaAssignment(id: string): string {
+  let gone: any = null
+  gone ??= rm(id)
+  return id
+}
+`);
+    const body = bodyOf(output, "viaAssignment");
     const flip = body.indexOf("__activation.__destructiveRan = true");
-    const ifElse = body.indexOf("runner.ifElse(");
+    const call = body.search(/__call\(__run\d*, rm,/);
     expect(flip).toBeGreaterThan(-1);
-    expect(flip).toBeLessThan(ifElse);
+    expect(flip).toBeLessThan(call);
   });
 
   it("a destructive call in an inline handler function gets the outcome flip inside the handler, after the call", () => {

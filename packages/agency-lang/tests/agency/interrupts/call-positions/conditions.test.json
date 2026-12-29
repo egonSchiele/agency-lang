@@ -1,0 +1,238 @@
+{
+  "tests": [
+    {
+      "nodeName": "rightOfAnd",
+      "description": "`ready && confirmDelete()` asks before the body runs",
+      "input": "",
+      "expectedOutput": "[\"deleted\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "secondCallPauses",
+      "description": "An earlier call in the condition runs once and the person is asked",
+      "input": "",
+      "expectedOutput": "[\"load\",\"deleted\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "insideAnOr",
+      "description": "`ready && (isAdmin() || confirmDelete())` asks, and `isAdmin` runs once",
+      "input": "",
+      "expectedOutput": "[\"isAdmin\",\"deleted\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "bothPause",
+      "description": "Two calls that both pause are both asked about",
+      "input": "",
+      "expectedOutput": "[\"deleted\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "leftDecides",
+      "description": "Nothing on the right runs when the left side is false",
+      "input": "",
+      "expectedOutput": "[]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "negated",
+      "description": "A condition under `!`",
+      "input": "",
+      "expectedOutput": "[\"deleted\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "elseIf",
+      "description": "An `else if` condition",
+      "input": "",
+      "expectedOutput": "[\"load\",\"deleted\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "methodCall",
+      "description": "A method call as the whole condition",
+      "input": "",
+      "expectedOutput": "[\"deleted\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "ifExpression",
+      "description": "The condition and the value of an if expression",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"askWord\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "which word?"
+        }
+      ]
+    },
+    {
+      "nodeName": "matchedExpression",
+      "description": "The matched expression is worked out once for all arms",
+      "input": "",
+      "expectedOutput": "{\"arm\":\"second\",\"log\":[\"askWord\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "which word?"
+        }
+      ]
+    },
+    {
+      "nodeName": "matchedMethodCall",
+      "description": "The same for a method call",
+      "input": "",
+      "expectedOutput": "{\"arm\":\"second\",\"log\":[\"askWord\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "which word?"
+        }
+      ]
+    },
+    {
+      "nodeName": "matchGuard",
+      "description": "The guard of a match arm",
+      "input": "",
+      "expectedOutput": "{\"arm\":\"guarded\",\"log\":[\"load\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "inFunction",
+      "description": "The same inside a function",
+      "input": "",
+      "expectedOutput": "{\"did\":\"deleted\",\"log\":[\"load\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "handlerApproves",
+      "description": "A handler around the condition is asked",
+      "input": "",
+      "expectedOutput": "[\"load\",\"handler heard: Delete the files?\",\"deleted\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

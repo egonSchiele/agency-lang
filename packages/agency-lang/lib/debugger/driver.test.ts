@@ -23,6 +23,9 @@ const ifElseCompiled = path.join(fixtureDir, "if-else-test.ts");
 const nestedAgency = path.join(fixtureDir, "nested-calls-test.agency");
 const nestedCompiled = path.join(fixtureDir, "nested-calls-test.ts");
 
+const conditionAgency = path.join(fixtureDir, "call-right-of-and.agency");
+const conditionCompiled = path.join(fixtureDir, "call-right-of-and.ts");
+
 // Compiled fixtures are shared across test files (testSession.test.ts,
 // exportFrames.test.ts) so we compile but don't clean up — tests/debugger/*.ts
 // is in .gitignore to exclude generated files from git.
@@ -33,6 +36,7 @@ beforeAll(() => {
   compile({}, loopAgency, loopCompiled, { ts: true });
   compile({}, ifElseAgency, ifElseCompiled, { ts: true });
   compile({}, nestedAgency, nestedCompiled, { ts: true });
+  compile({}, conditionAgency, conditionCompiled, { ts: true });
 });
 
 // --- Helpers ---
@@ -231,6 +235,21 @@ describe("Debugger stepping with function calls", () => {
     await session.press("s", { times: 10 });
     const result = await session.quit();
     expect(result).toBe(17);
+  });
+
+  // A stop inside the function is an interrupt, so it leaves the condition
+  // the way any pause does.
+  it("steps into a function called on the right of && in a condition", async () => {
+    const mod = await freshImport(conditionCompiled);
+    const session = await DebuggerTestSession.create({ mod });
+
+    const seen: string[] = [];
+    for (let presses = 0; presses < 12; presses++) {
+      seen.push(localsText(session));
+      await session.press("s");
+    }
+    expect(seen.some((locals) => locals.includes("a.txt"))).toBe(true);
+    expect(await session.quit()).toBe("deleted");
   });
 
   it("next steps over a function call without entering it", async () => {

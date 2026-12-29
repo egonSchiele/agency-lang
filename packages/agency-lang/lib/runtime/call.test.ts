@@ -1,7 +1,12 @@
 import { describe, it as baseIt, expect } from "vitest";
-import { __call, __callMethod } from "./call.js";
+import { __call, __callMethod, callForOutcome } from "./call.js";
+import type { Run } from "./asyncContext.js";
+import { interrupt } from "./interrupts.js";
+import { Runner } from "./runner.js";
+import { State, StateStack } from "./state/stateStack.js";
+import { ThreadStore } from "./state/threadStore.js";
 import { AgencyFunction } from "./agencyFunction.js";
-import { testRun, withTestFrame } from "./__tests__/testHelpers.js";
+import { makeMockCtx, testRun, withTestFrame } from "./__tests__/testHelpers.js";
 
 // These tests call runtime functions that keep a value on the frame.
 const it = withTestFrame(baseIt);
@@ -204,5 +209,73 @@ describe("__callMethod", () => {
         namedArgs: { foo: 1 },
       }),
     ).rejects.toThrow(".preapprove() takes no arguments");
+  });
+});
+
+describe("a call to a function that pauses", () => {
+  const noArgs = { type: "positional" as const, args: [] };
+  const questions = [interrupt({ message: "go on?", effect: "demo::ask" } as any)];
+  const ask = makeAgencyFn(async () => questions);
+
+  function makeRunner(nodeContext = false) {
+    return new Runner(makeMockCtx(), new State({ args: {}, locals: {}, step: 0 }), {
+      nodeContext,
+      stack: new StateStack(),
+      threads: new ThreadStore(),
+    });
+  }
+
+  const calls = {
+    __call: (run: Run) => __call(run, ask, noArgs),
+    __callMethod: (run: Run) => __callMethod(run, { ask }, "ask", noArgs),
+  };
+  Object.entries(calls).forEach(([name, call]) => {
+    it(`${name} ends the step, and the runner holds the interrupts`, async () => {
+      const runner = makeRunner();
+      const after: string[] = [];
+      await runner.step(0, testRun(), async (_runner, run) => {
+        await call(run);
+        after.push("ran");
+      });
+      expect(after).toEqual([]);
+      expect(runner.haltResult).toBe(questions);
+      expect(runner.stoppedOnInterrupts).toBe(true);
+    });
+  });
+
+  it("in a node, the interrupts travel with the threads", async () => {
+    const runner = makeRunner(true);
+    await runner.step(0, testRun(), async (_runner, run) => {
+      await __call(run, ask, noArgs);
+    });
+    expect(runner.haltResult.data).toBe(questions);
+    expect(runner.haltResult.messages).toBeInstanceOf(ThreadStore);
+  });
+
+  it("after a stop that was swallowed, no other call runs", async () => {
+    const runner = makeRunner();
+    const calls: string[] = [];
+    const send = () => calls.push("sent");
+    await runner.step(0, testRun(), async (_runner, run) => {
+      await __call(run, ask, noArgs).catch(() => {});
+      await __callMethod(run, { send }, "send", noArgs).catch(() => {});
+      await __call(run, send, noArgs);
+    });
+    expect(calls).toEqual([]);
+    expect(runner.haltResult).toBe(questions);
+  });
+
+  it("callForOutcome returns the interrupts and stops nothing", async () => {
+    const runner = makeRunner();
+    const outcomes: unknown[] = [];
+    await runner.step(0, testRun(), async (_runner, run) => {
+      outcomes.push(await callForOutcome(run, ask, noArgs));
+    });
+    expect(outcomes).toEqual([questions]);
+    expect(runner.halted).toBe(false);
+  });
+
+  it("with no runner there is nothing to stop, and the interrupts are returned", async () => {
+    expect(await __call(testRun(), ask, noArgs)).toBe(questions);
   });
 });

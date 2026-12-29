@@ -240,13 +240,7 @@ export async function interruptFor<T = unknown>(
   intr.checkpointId = checkpointId;
   intr.checkpoint = ctx.checkpoints.get(checkpointId);
 
-  // Halt shape mirrors the codegen template: `{messages, data}` in a
-  // node body, raw `data` in a function/scope body. The graph engine
-  // unwraps the former; the function-call path consumes the latter.
-  const haltPayload = runner.isNodeContext
-    ? { messages: rt.threads, data: interrupts }
-    : interrupts;
-  runner.halt(haltPayload);
+  runner.haltOnInterrupts(interrupts, rt.threads);
 
   // Unwind the rest of the step body. `Runner.step` absorbs this
   // signal once `runner.halted` is true.

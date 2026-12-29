@@ -1,0 +1,13 @@
+def confirmDelete(name: string): boolean {
+  const question = "Delete ${name}?"
+  return question != ""
+}
+
+node main() {
+  const ready = true
+  let did = "kept"
+  if (ready && confirmDelete("a.txt")) {
+    did = "deleted"
+  }
+  return did
+}

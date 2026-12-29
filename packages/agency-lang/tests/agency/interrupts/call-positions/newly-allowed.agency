@@ -1,0 +1,29 @@
+// Programs that did not compile before the right side of `&&` got a statement
+// of its own: an interrupt there, and a `?` there.
+
+let log: string[] = []
+
+def askResult(): Result<string> {
+  interrupt("go?")
+  log.push("askResult")
+  return failure("asked and failed")
+}
+
+node interruptAsValue() {
+  const flag = true
+  const word = flag && interrupt("which word?")
+  return { word: word, log: log }
+}
+
+def unwrapOnTheRight(flag: boolean): Result<any> {
+  const word = flag && askResult()?
+  log.push("after the unwrap")
+  return success(word)
+}
+
+// The `?` returns the failure only when the right side runs.
+node unwraps() {
+  const skipped = unwrapOnTheRight(false)
+  const stopped = unwrapOnTheRight(true)
+  return { skipped: isSuccess(skipped), stopped: isFailure(stopped), log: log }
+}

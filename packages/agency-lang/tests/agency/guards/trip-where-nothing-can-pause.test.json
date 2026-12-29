@@ -1,0 +1,403 @@
+{
+  "tests": [
+    {
+      "nodeName": "threadEndCallback",
+      "description": "A cost guard trips in an onThreadEnd callback and no handler decides. The guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ]
+    },
+    {
+      "nodeName": "threadEndRejected",
+      "description": "A handler rejects in an onThreadEnd callback, and no model call comes after it. The guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while publishing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ]
+    },
+    {
+      "nodeName": "threadEndApproved",
+      "description": "A handler approves in an onThreadEnd callback. The callback finishes and the work goes on.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while approving\",\"callback finished\"],\"ok\":true}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ]
+    },
+    {
+      "nodeName": "threadEndInsideTry",
+      "description": "A try around the thread block does not catch the guard's trip.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while publishing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ]
+    },
+    {
+      "nodeName": "functionStartCallback",
+      "description": "A cost guard trips in an onFunctionStart callback. The guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ]
+    },
+    {
+      "nodeName": "threadPauses",
+      "description": "A thread block pauses for a person. Its onThreadEnd callback runs once, after the resume, and the guard fails there.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"confirmed\",\"callback started\",\"outer while writing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ]
+    },
+    {
+      "nodeName": "validator",
+      "description": "A cost guard trips in a validator. The guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ]
+    },
+    {
+      "nodeName": "resumeAfterValidator",
+      "description": "A tool raises an unanswered interrupt in a validator. After a later pause and resume, the guard still trips.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"check failed true\",\"outer while publishing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "toolCall": {
+            "name": "confirmNote",
+            "args": {
+              "text": "x"
+            }
+          }
+        },
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ]
+    },
+    {
+      "nodeName": "hiddenToolsFunction",
+      "description": "A cost guard trips in a hidden-tools function. The guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ]
+    },
+    {
+      "nodeName": "finalizeOverTime",
+      "description": "An outer time guard runs out in an inner guard's finalize block. The outer guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"inner while writing\",\"outer while writing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ],
+      "fakeClock": true
+    },
+    {
+      "nodeName": "threadEndOverTime",
+      "description": "A time guard runs out in an onThreadEnd callback. The guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while writing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ],
+      "fakeClock": true
+    },
+    {
+      "nodeName": "outerTripInBody",
+      "description": "An outer guard trips in a thread's body, and then an inner guard trips in its onThreadEnd callback. The outer guard fails.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while publishing\",\"inner while publishing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ],
+      "fakeClock": true
+    },
+    {
+      "nodeName": "bodyOverTime",
+      "description": "A time guard runs out in a thread's body, and its onThreadEnd callback then calls a model. The guard fails and the program goes on.",
+      "input": "",
+      "expectedOutput": "{\"asked\":[\"outer while publishing\"],\"ok\":false}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "one"
+        },
+        {
+          "return": "two"
+        },
+        {
+          "return": "three"
+        },
+        {
+          "return": "four"
+        },
+        {
+          "return": "five"
+        }
+      ],
+      "fakeClock": true
+    }
+  ]
+}

@@ -83,10 +83,14 @@ Mechanically, finalize plugs into the three stop sites:
   This lowering is exhaustive because AG6036 rejects any other
   call-bearing return shape in a finalize scope.
 
-`withFinalize` owns the failure rule. A finalize never masks the trip,
-whether it throws, resolves to interrupts, or resolves to an aborted
-result of its own. The abort continues with the saved draft, or with
-nothing, and the failure is logged as a `finalizeError`.
+`withFinalize` owns the failure rule. A finalize that throws, or resolves
+to interrupts, never masks the trip. The abort continues with the saved
+draft, or with nothing, and the failure is logged as a `finalizeError`.
+
+A finalize can also be stopped by an abort of its own. Say an inner guard
+trips, and its finalize goes over the outer guard's limit. The outermost
+abort goes on, here the outer guard's trip, with the same saved draft
+(`AbortedResult.orOuter`).
 
 A finalize with no `return` is cleanup only, so the saved draft survives
 it. Any returned value replaces the draft, including `null` and a JS

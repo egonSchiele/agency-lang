@@ -19,6 +19,15 @@ const FS_IMPORTERS = {
 
 const FS_MODULES = ["fs", "fs/promises", "node:fs", "node:fs/promises"];
 
+// callForOutcome (lib/runtime/call.ts) returns the interrupts of a call that
+// paused as a value, and stops nothing. Used where __call belongs, it lets a
+// statement go on with nobody asked (issue #1763). Only these files may
+// import it, each for the reason beside it.
+const CALL_FOR_OUTCOME_IMPORTERS = {
+  "lib/stdlib/cli.ts": "the REPL prints that a turn stopped on interrupts",
+  "lib/stdlib/agentReplSession.ts": "the agent session saves a turn's interrupts",
+};
+
 // Every Node module, with and without the "node:" prefix.
 const NODE_MODULES = builtinModules
   .filter((name) => !name.startsWith("_") && !name.startsWith("node:"))
@@ -273,6 +282,28 @@ export default [
         {
           selector: "ImportExpression",
           message: "Dynamic imports are not allowed. Use static import statements.",
+        },
+      ],
+    },
+  },
+  {
+    // The @typescript-eslint copy of no-restricted-imports, so that this
+    // block does not replace the no-restricted-imports blocks above. ESLint
+    // keeps only the last block that sets a rule for a file.
+    files: ["lib/**/*.ts"],
+    ignores: ["**/*.test.ts", ...Object.keys(CALL_FOR_OUTCOME_IMPORTERS)],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/call.js"],
+              importNames: ["callForOutcome"],
+              message:
+                "Call through __call, which stops the statement when the function pauses. If this file has to keep a call's interrupts as a value, add it to CALL_FOR_OUTCOME_IMPORTERS in eslint.config.js with the reason.",
+            },
+          ],
         },
       ],
     },

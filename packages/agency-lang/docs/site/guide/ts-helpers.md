@@ -480,9 +480,11 @@ export async function withRetry(fn: any): Promise<string> {
 }
 ```
 
-`RunControlSignal` is the base class of the two signals that stop a run from inside: a pause, and a restore of a checkpoint. Rethrow it from a `catch`.
+The same thing happens when the function you call [raises an interrupt](/guide/interrupts) that nobody has answered yet. `run.call` throws, and the run stops until there is an answer.
 
-If your `catch` returns a value for a pause, Agency discards the value and pauses the run anyway. When the run is resumed, your helper is called again from the start. The code in your `catch` still runs, so a `catch` that logs a failure logs one that did not happen.
+`RunControlSignal` is the base class of every signal that stops a run from inside: a pause, an interrupt, and a restore of a checkpoint. Rethrow it from a `catch`.
+
+If your `catch` returns a value, Agency discards the value and stops the run anyway. When the run is resumed, your helper is called again from the start. The code in your `catch` still runs, so a `catch` that logs a failure logs one that did not happen.
 
 A loop with no limit on its attempts, like the one above, must rethrow it. Every attempt after the pause throws the same signal, so the loop would never end.
 

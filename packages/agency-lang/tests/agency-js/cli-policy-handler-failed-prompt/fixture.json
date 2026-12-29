@@ -1,0 +1,51 @@
+{
+  "firstPrompt": {
+    "first": "rejected: \"myapp::deploy\" was rejected automatically: the approval prompt failed before it was fully answered.",
+    "second": "ran",
+    "rules": {},
+    "saved": null,
+    "remainingAnswers": 0
+  },
+  "alwaysHereFolder": {
+    "first": "rejected: \"std::read\" was rejected automatically: the approval prompt failed before it was fully answered.",
+    "second": "ran",
+    "rules": {},
+    "saved": null,
+    "remainingAnswers": 0
+  },
+  "alwaysSetFolder": {
+    "first": "rejected: \"std::read\" was rejected automatically: the approval prompt failed before it was fully answered.",
+    "second": "ran",
+    "rules": {},
+    "saved": null,
+    "remainingAnswers": 0
+  },
+  "alwaysHereCommand": {
+    "first": "rejected: \"std::exec\" was rejected automatically: the approval prompt failed before it was fully answered.",
+    "second": "ran",
+    "rules": {},
+    "saved": null,
+    "remainingAnswers": 0
+  },
+  "alwaysHereCommandThenFolder": {
+    "first": "rejected: \"std::exec\" was rejected automatically: the approval prompt failed before it was fully answered.",
+    "second": "ran",
+    "rules": {},
+    "saved": null,
+    "remainingAnswers": 0
+  },
+  "rejectGuidance": {
+    "first": "rejected: The user rejected this call.",
+    "second": "ran",
+    "rules": {},
+    "saved": null,
+    "remainingAnswers": 0
+  },
+  "question": {
+    "first": "rejected: \"myapp::name\" was rejected automatically: the approval prompt failed before it was fully answered.",
+    "second": "ran with Ada",
+    "rules": {},
+    "saved": null,
+    "remainingAnswers": 0
+  }
+}

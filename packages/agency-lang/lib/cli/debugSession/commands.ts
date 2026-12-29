@@ -17,6 +17,7 @@ import type { DebugStopData } from "@/runtime/debugger.js";
 import {
   frameAt,
   lineFor,
+  moduleGlobals,
   readSourceMap,
   shownPath,
   sourceAround,
@@ -219,10 +220,10 @@ function frameResult(
     if (found === null) {
       return refused(`no frame ${index}; \`stack\` numbers them`);
     }
-    const moduleGlobals = globals
-      ? (checkpoint.globalsAt(stop?.branchPath ?? []).store?.[found.moduleId] ?? {})
+    const shownGlobals = globals
+      ? moduleGlobals(checkpoint, stop?.branchPath ?? [], found.moduleId)
       : null;
-    return ok(frameText(found, moduleGlobals), { ...found, globals: moduleGlobals });
+    return ok(frameText(found, shownGlobals), { ...found, globals: shownGlobals });
   }
 }
 

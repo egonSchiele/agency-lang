@@ -62,18 +62,44 @@ describe("AG2024: the enclosing function must be able to return a failure", () =
 });
 
 describe("AG1021: positions the hoist pass cannot lower", () => {
+  it.each(['success(1) |> use(parseName("x")?)', 'try use(parseName("x")?)'])(
+    "refuses %s",
+    (expr) => {
+      expect(count(inMain(`  const r = ${expr}`), "AG1021")).toBe(1);
+    },
+  );
+
+  // The operator becomes an `if`, and the early return a statement in it.
   it.each([
     'a && parseName("x")?',
+    'a || parseName("x")?',
     'a ?? parseName("x")?',
-    'parseName("x")? catch ""',
     'parseName("x") catch parseName("y")?',
-    'success(1) |> use(parseName("x")?)',
-  ])("refuses %s", (expr) => {
+  ])("allows %s", (expr) => {
+    expect(count(inMain(`  const r = ${expr}`), "AG1021")).toBe(0);
+  });
+
+  // The `?` would leave the function before the `catch` could look at it.
+  it.each([
+    'parseName("x")? catch ""',
+    'use(parseName("x")?) catch ""',
+    '(a && parseName("x")?) catch ""',
+    '(parseName("x")? catch "") catch ""',
+  ])("refuses %s, where the fallback would never be used", (expr) => {
     expect(count(inMain(`  const r = ${expr}`), "AG1021")).toBe(1);
   });
 
-  it("refuses a compound assignment, which is a bare expression statement", () => {
-    expect(count(inMain(`  let n = 0\n  n += parseName("x")?.length`), "AG1021")).toBe(1);
+  it("allows a ? in a block body on the left of catch, which returns from the block", () => {
+    const line = `  const r = map([1]) as x {\n    return parseName("x")?\n  } catch ""`;
+    expect(count(inMain(line), "AG1021")).toBe(0);
+  });
+
+  it("allows a ? on the right of +=", () => {
+    expect(count(inMain(`  let n = 0\n  n += parseName("x")?.length`), "AG1021")).toBe(0);
+  });
+
+  it("refuses a ? on the right of ??=, which the pass leaves alone", () => {
+    expect(count(inMain(`  let n: any = null\n  n ??= parseName("x")?`), "AG1021")).toBe(1);
   });
 
   it("its own line is fine", () => {
@@ -89,13 +115,13 @@ describe("AG1021: positions the hoist pass cannot lower", () => {
   });
 
   it("the message names the expression", () => {
-    const [error] = errorsWithCode(inMain(`  const r = a && parseName("x")?`), "AG1021");
+    const [error] = errorsWithCode(inMain(`  const r = try use(parseName("x")?)`), "AG1021");
     // expressionToString prints string literals without quotes.
     expect(error.message).toContain("`parseName(x)?` cannot be lowered");
   });
 
   it("the message stops at the first ? when the chain continues", () => {
-    const [error] = errorsWithCode(inMain(`  const r = a && parseName("x")?.length`), "AG1021");
+    const [error] = errorsWithCode(inMain(`  const r = try use(parseName("x")?.length)`), "AG1021");
     expect(error.message).toContain("`parseName(x)?` cannot be lowered");
     expect(error.message).toContain("`const value = parseName(x)?`");
   });
@@ -146,9 +172,9 @@ describe("AG1025: an assignment target", () => {
 });
 
 describe("unwrapRefusals runs on the bare tree, so the compile path can call it with the checker off", () => {
-  it("reports AG1021 for a ? on the right of && without any type information", () => {
+  it("reports AG1021 for a ? in a tried call without any type information", () => {
     const parsed = parseAgency(
-      `def g(): Result<number> {\n  return success(1)\n}\n\ndef f(): Result<number> {\n  const r = true && g()?\n  return success(r)\n}\n`,
+      `def g(): Result<number> {\n  return success(1)\n}\n\ndef f(): Result<number> {\n  const r = try use(g()?)\n  return success(r)\n}\n`,
       {},
       false,
     );

@@ -46,10 +46,9 @@ import type { AgencyNode } from "../types.js";
 
 /** When a slot's expression executes, relative to its owner running.
  *  Rewriters key safety decisions on this; read-only consumers ignore
- *  it. NOTE: no consumer today branches on conditional-vs-opaque — both
- *  mean "skip" to rewriters and "include" to readers. The distinction
- *  is kept as documentation of WHY a position is untouchable; do not
- *  build logic on it without adding tests that distinguish them.
+ *  it. The hoist pass leaves an "opaque" position as it is, and turns the
+ *  owner of a "conditional" one into an `if`. hoistPositions.test.ts has a
+ *  program for each.
  *  - "once": exactly once when the owner executes. Hoisting a call out
  *    to a prior statement preserves semantics.
  *  - "perIteration": re-evaluated every loop pass (a while condition).
@@ -57,10 +56,13 @@ import type { AgencyNode } from "../types.js";
  *    or leave it. The mode is the prohibition; the restructure strategy
  *    belongs to the rewriter and is keyed on the owner's kind.
  *  - "conditional": may never execute (short-circuit right sides,
- *    catch fallbacks). Hoisting would run code the program skipped.
+ *    catch fallbacks). Hoisting would run code the program skipped. The
+ *    hoist pass turns the operator into an `if` when this side holds a
+ *    call (`lowerOperator` in hoistCalls.ts).
  *  - "opaque": executes inside a runtime boundary that must not move
- *    (try operands, the whole catch expression, with/static wrapped
- *    statements, pipe stages). */
+ *    (try operands, with/static wrapped statements, pipe stages), or
+ *    belongs to a write (the `total` in `total += 1`, all of
+ *    `total ??= count()`). */
 export type EvalMode = "once" | "perIteration" | "conditional" | "opaque";
 
 export type ExpressionSlot = {
@@ -256,11 +258,22 @@ function chainSlots(chain: any[], key: string): ExpressionSlot[] {
 /** Operator-position rulings for binOpExpression. Unlisted operators
  *  evaluate both sides unconditionally. */
 const OPERATOR_MODES: Record<string, { left: EvalMode; right: EvalMode }> = {
-  // The whole catch expression is a boundary today: the fallback runs
-  // only on Failure (__catchResult), and the left side is excluded for
-  // boundary simplicity — a deliberate landed ruling; revisit only with
-  // a test change.
-  catch: { left: "opaque", right: "conditional" },
+  // The left side is a place to write to, not a value to move.
+  "+=": { left: "opaque", right: "once" },
+  "-=": { left: "opaque", right: "once" },
+  "*=": { left: "opaque", right: "once" },
+  "/=": { left: "opaque", right: "once" },
+  "++": { left: "opaque", right: "once" },
+  "--": { left: "opaque", right: "once" },
+  // These write only when the left side leaves them to, and the hoist pass
+  // does not turn them into an `if`.
+  "&&=": { left: "opaque", right: "opaque" },
+  "||=": { left: "opaque", right: "opaque" },
+  "??=": { left: "opaque", right: "opaque" },
+  // The fallback runs only on a failure. The left side always runs, and
+  // `catch` does not stop a throw (only `try` does), so a call in it can
+  // move out.
+  catch: { left: "once", right: "conditional" },
   // Pipe input evaluates inline at statement level, outside the
   // per-stage memoization; stages are memoized AND failure-gated.
   "|>": { left: "once", right: "opaque" },

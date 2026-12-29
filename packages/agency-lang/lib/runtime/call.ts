@@ -9,6 +9,39 @@ import {
 import { isFailure, normalizeForeignResult } from "./result.js";
 import { hasInterrupts } from "./interrupts.js";
 import { type AbortedResult, isAborted } from "./abortedResult.js";
+import { HaltSignal } from "./haltSignal.js";
+
+/** Once a statement has stopped on interrupts, it makes no more calls. A
+ *  TypeScript helper can swallow the first stop and go on:
+ *
+ *    try { await run.call(ask); } catch {}
+ *    return await run.call(sendMail);
+ *
+ *  The person has yet to answer `ask`, so `sendMail` must not run. A pause
+ *  from outside works the same way (`throwIfPauseTaken`). */
+function throwIfStopped(run: Run): void {
+  if (assertUsable(run, "make a call").runner?.stoppedOnInterrupts) {
+    throw new HaltSignal();
+  }
+}
+
+/** Stop the statement a call is in when the function it called paused.
+ *
+ *  A paused function returns its list of interrupts. In
+ *  `if (ready && confirmDelete())` that list would count as true and the body
+ *  would run with nobody asked. So the runner is halted on the interrupts, and
+ *  the throw ends the statement, however deep in it the call sits.
+ *
+ *  A run with no runner has no statement to stop. Code that runs at the top of
+ *  a file is one, and so is the body of a resumable scope outside `s.step`.
+ *  There the interrupts are returned. */
+function stopOnInterrupts(run: Run, outcome: unknown): unknown {
+  if (!hasInterrupts(outcome) || !run.runner) {
+    return outcome;
+  }
+  run.runner.haltOnInterrupts(outcome, run.threads);
+  throw new HaltSignal();
+}
 
 /** Find an aborted result among a call's arguments (`f(g())` where g was
  *  aborted). Checked at the call boundary itself so the rule holds for
@@ -60,16 +93,18 @@ function findAbortedArg(descriptor: CallType): AbortedResult | undefined {
 }
 
 /**
- * Runtime dispatcher for every Agency call site. Generated code emits
- * `__call(target, descriptor)` (or `__callMethod(obj, prop, descriptor)`)
- * and this helper figures out whether `target` is an `AgencyFunction`
- * (named-arg aware, preapprove handler wiring) or a plain TS callable.
+ * Call `target` and return what came of it: its value, or its interrupts when
+ * it paused. Nothing is stopped, so the caller has to look with
+ * `hasInterrupts`. This is for code that keeps the interrupts of a call to do
+ * something with them, such as the REPL, which prints that a turn stopped. An
+ * ordinary call uses `__call`.
  *
- * `run` is the run the call site runs under. An Agency function is handed
- * it, and makes its own child run from it. A plain TypeScript function is
- * called with its arguments only.
+ * `target` is an `AgencyFunction` (named-arg aware, preapprove handler
+ * wiring) or a plain TS callable. `run` is the run the call site runs under.
+ * An Agency function is handed it, and makes its own child run from it. A
+ * plain TypeScript function is called with its arguments only.
  */
-export async function __call(
+export async function callForOutcome(
   run: Run,
   target: unknown,
   descriptor: CallType,
@@ -127,7 +162,8 @@ export async function __call(
   );
 }
 
-export async function __callMethod(
+/** `callForOutcome` for `obj[prop](...)`. */
+async function callMethodForOutcome(
   run: Run,
   obj: unknown,
   prop: string | number,
@@ -139,7 +175,7 @@ export async function __callMethod(
   }
   assertUsable(run, "make a call");
 
-  // Same argument rules as __call: an aborted result never enters a
+  // Same argument rules as callForOutcome: an aborted result never enters a
   // method call (the abort continues without its partial), and an
   // Interrupt[] passes through as the call's own result.
   const interruptArg = findInterruptArg(descriptor);
@@ -195,11 +231,11 @@ export async function __callMethod(
   // function-wrapping success). Throws a plain Error; the enclosing
   // auto-try converts it into a catchable failure.
   //
-  // Deliberately the ONLY check in __callMethod: method ARGUMENTS are not
+  // Deliberately the ONLY check on a method call: method ARGUMENTS are not
   // scanned, because native prototype methods are untagged plain functions
   // and `arr.push(someFailure)` / `arr.includes(f)` must keep working
   // (collecting Results into arrays is the pattern the shallow check
-  // protects). The TS-function argument scan lives in __call only.
+  // protects). The TS-function argument scan lives in callForOutcome only.
   checkResultMethodCall(run, obj, prop);
 
   const target = (obj as any)[prop];
@@ -212,7 +248,7 @@ export async function __callMethod(
     );
   }
   if (descriptor.type === "named") {
-    // See the matching branch in `__call` above. A trailing block on
+    // See the matching branch in `callForOutcome` above. A trailing block on
     // a JS method desugars to a "named" descriptor with `blockArg`;
     // detect that case so the user gets the actual diagnostic.
     if (descriptor.blockArg !== undefined) {
@@ -225,4 +261,33 @@ export async function __callMethod(
   }
   // Reuse the single property lookup while preserving `this` binding.
   return callPlain(run, target as (...args: unknown[]) => unknown, descriptor.args, obj);
+}
+
+/**
+ * Every call in generated code. `f(x)` compiles to `__call(run, f, ...)`, and
+ * `obj.m(x)` to `__callMethod(run, obj, "m", ...)`. When the function pauses,
+ * the statement the call is in stops (see `stopOnInterrupts`).
+ *
+ * Keep both to these two lines. A `return` of its own in either one would be
+ * a call that can lose an interrupt.
+ */
+export async function __call(
+  run: Run,
+  target: unknown,
+  descriptor: CallType,
+  optional?: boolean,
+): Promise<unknown> {
+  throwIfStopped(run);
+  return stopOnInterrupts(run, await callForOutcome(run, target, descriptor, optional));
+}
+
+export async function __callMethod(
+  run: Run,
+  obj: unknown,
+  prop: string | number,
+  descriptor: CallType,
+  optional?: boolean,
+): Promise<unknown> {
+  throwIfStopped(run);
+  return stopOnInterrupts(run, await callMethodForOutcome(run, obj, prop, descriptor, optional));
 }

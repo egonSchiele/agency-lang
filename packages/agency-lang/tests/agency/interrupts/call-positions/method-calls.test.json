@@ -1,0 +1,609 @@
+{
+  "tests": [
+    {
+      "nodeName": "variable",
+      "description": "Assigned to a variable",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "field",
+      "description": "Assigned to a field",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "item",
+      "description": "Assigned to an item of a list",
+      "input": "",
+      "expectedOutput": "[\"yes\",\"b\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "slice",
+      "description": "Assigned to a slice",
+      "input": "",
+      "expectedOutput": "[\"yes\",\"no\",\"b\",\"c\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "objectPattern",
+      "description": "Taken apart by an object pattern",
+      "input": "",
+      "expectedOutput": "[\"yes\",\"no\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "listPattern",
+      "description": "Taken apart by a list pattern",
+      "input": "",
+      "expectedOutput": "{\"first\":\"yes\",\"second\":\"no\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "global",
+      "description": "Assigned to a global",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "bareStatement",
+      "description": "A statement of its own stops the lines after it",
+      "input": "",
+      "expectedOutput": "[\"ask\",\"sent\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "bareTwice",
+      "description": "Two of them, with a line after each",
+      "input": "",
+      "expectedOutput": "[\"ask\",\"sent\",\"ask\",\"sent again\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "returned",
+      "description": "Returned, with and without a checked return type",
+      "input": "",
+      "expectedOutput": "[\"yes\",{\"__type\":\"resultType\",\"success\":true,\"value\":\"yes\"}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "validated",
+      "description": "Assigned to a variable with a checked type",
+      "input": "",
+      "expectedOutput": "{\"__type\":\"resultType\",\"success\":true,\"value\":\"yes\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "checkedCast",
+      "description": "Under a checked cast",
+      "input": "",
+      "expectedOutput": "{\"__type\":\"resultType\",\"success\":true,\"value\":\"yes\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "uncheckedCast",
+      "description": "Under a plain cast",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "propertyOfTheResult",
+      "description": "A property read from what it returns",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "functionInAList",
+      "description": "A function in a list, `asks[0]()`",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "functionThatWasReturned",
+      "description": "A function that a function returned, `pickAsk()()`",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "partial",
+      "description": "A function with an argument filled in",
+      "input": "",
+      "expectedOutput": "[\"hello Ada\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "twoInAList",
+      "description": "Two such calls in one statement",
+      "input": "",
+      "expectedOutput": "{\"words\":[\"yes\",\"yes\"],\"log\":[\"ask\",\"ask\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "argument",
+      "description": "Two of them as arguments of a function",
+      "input": "",
+      "expectedOutput": "\"yes 1\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "argumentOfAMethod",
+      "description": "As an argument of a method",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "insideAString",
+      "description": "In a string",
+      "input": "",
+      "expectedOutput": "\"said yes\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "insideAListAndAnObject",
+      "description": "In a list, an object, and a spread",
+      "input": "",
+      "expectedOutput": "{\"words\":[\"yes\",\"b\"],\"more\":[\"yes\",\"no\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "compared",
+      "description": "Under `==` and `+`",
+      "input": "",
+      "expectedOutput": "{\"same\":true,\"sum\":2}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "addAndAssign",
+      "description": "The right of `+=`",
+      "input": "",
+      "expectedOutput": "2",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "index",
+      "description": "As an index, in a read and in a target",
+      "input": "",
+      "expectedOutput": "{\"second\":\"b\",\"words\":[\"a\",\"changed\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "unwrapped",
+      "description": "Under `?`",
+      "input": "",
+      "expectedOutput": "\"unwrapped yes\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "tried",
+      "description": "Under `try` and `catch`",
+      "input": "",
+      "expectedOutput": "[\"yes\",\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "pipeStage",
+      "description": "As the input of a pipe whose stages pause",
+      "input": "",
+      "expectedOutput": "{\"__type\":\"resultType\",\"success\":true,\"value\":\"hello hello yes\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "promptOfAModelCall",
+      "description": "As the prompt of a model call",
+      "input": "",
+      "expectedOutput": "[\"ok\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ],
+      "useTestLLMProvider": true,
+      "llmMocks": [
+        {
+          "return": "ok"
+        }
+      ]
+    },
+    {
+      "nodeName": "messageOfAnInterrupt",
+      "description": "In the message of an interrupt",
+      "input": "",
+      "expectedOutput": "\"finished\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "said yes"
+        }
+      ]
+    },
+    {
+      "nodeName": "underPropagate",
+      "description": "Under `with propagate`",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "personRejects",
+      "description": "A rejection gives a failure, and the call does not run",
+      "input": "",
+      "expectedOutput": "{\"rejected\":true,\"log\":[]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "reject",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "handlerApproves",
+      "description": "A handler answers",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

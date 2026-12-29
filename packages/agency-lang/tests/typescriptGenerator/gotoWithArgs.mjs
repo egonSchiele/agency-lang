@@ -458,16 +458,17 @@ if (isAborted(__stack.locals.__hoist_0)) {
           }
         });
         await runner.step(2, __run, async (runner, __run) => {
-__run.stack.release(__stack)
-__functionCompleted = true;
-runner.halt(goToNode("greet", {
+const __next = goToNode("greet", {
             messages: __run.threads,
             ctx: __run.ctx,
             data: {
               name: __stack.locals.__hoist_0
             },
             run: __state.run
-          }))
+          });
+__run.stack.release(__stack)
+__functionCompleted = true;
+runner.halt(__next)
 return;
         });
       })

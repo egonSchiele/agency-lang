@@ -1,3 +1,4 @@
+import { expressionToString } from "../utils/node.js";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { parseAgency } from "../parser.js";
@@ -18,6 +19,7 @@ const stmts = (body: AgencyNode[]) =>
   body.filter((n: any) => n.type !== "comment" && n.type !== "newLine");
 const temps = (body: AgencyNode[]) =>
   stmts(body).filter((n: any) => n.variableName?.startsWith("__hoist"));
+const lowered = (src: string) => stmts(hoistCallsInScope(bodyOf(src))) as any[];
 
 describe("hoistCallsInScope: statements", () => {
   it("hoists a call in argument position into a const temp", () => {
@@ -316,23 +318,12 @@ def f(url: string): any {
     expect(body[1].value.left.argumentTemps).toMatchObject([{ value: "__hoist_0" }]);
   });
 
-  it("does not lift from a try on the right of a short-circuit", () => {
-    const body = hoistCallsInScope(
-      bodyOf(`
-def f(url: string, ready: boolean): any {
-  const t = ready && try parse(fetchBody(url))
-  return t
-}`),
-    );
-    expect(temps(body)).toHaveLength(0);
-  });
-
-  it("leaves a try operand whole when it holds another try, and uses no temp number", () => {
+  it("leaves a try operand whole when it holds a checked cast, and uses no temp number", () => {
     const body = stmts(
       hoistCallsInScope(
         bodyOf(`
 def f(url: string): any {
-  const t = try parse(try fetchBody(clean(url)))
+  const t = try parse(url as string!)
   const u = wrap(clean(url))
   return t
 }`),
@@ -375,24 +366,17 @@ def f(url: string): any {
     expect(hoistCallsInScope(original)).toEqual(original);
   });
 
-  it("hoists the left of a short-circuit but not the right", () => {
-    const body = hoistCallsInScope(
-      bodyOf(`
-def f(): boolean {
-  return probe(1) > 0 && probe(2) > 1
-}`),
-    );
-    expect(temps(body)).toHaveLength(1);
-  });
-
-  it("treats the whole catch expression as opaque", () => {
-    const body = hoistCallsInScope(
-      bodyOf(`
+  it("keeps the call on the left of catch as the statement tail, and lifts its arguments", () => {
+    const body = stmts(
+      hoistCallsInScope(
+        bodyOf(`
 def f(x: any): any {
-  return risky(deep(x)) catch fallback(x)
+  return risky(deep(x)) catch 0
 }`),
-    );
-    expect(temps(body)).toHaveLength(0);
+      ),
+    ) as any[];
+    expect(body[0]).toMatchObject({ variableName: "__hoist_0", value: { functionName: "deep" } });
+    expect(body[1].value).toMatchObject({ operator: "catch", left: { functionName: "risky" } });
   });
 
   it("hoists a pipe input but not pipe stages", () => {
@@ -715,7 +699,6 @@ describe("checked casts", () => {
 });
 
 describe("hoistCallsInScope: the ? operator", () => {
-  const lowered = (src: string) => stmts(hoistCallsInScope(bodyOf(src))) as any[];
   const ref = (value: string) => ({ type: "variableName", value });
   const valueOf = (temp: string) => ({
     type: "valueAccess",
@@ -908,17 +891,21 @@ def f(): Result {
     expect(body[7].declKind).toBeUndefined();
   });
 
-  it("leaves a compound assignment alone: it is a bare expression statement the pass never extracts from", () => {
-    // `n += count()?` parses as a binOpExpression statement. The pass does
-    // not extract from those, so the type checker refuses the `?` there
-    // (AG1021, tested in unwrapChecks.test.ts) and nothing reaches here.
+  it("lowers a compound assignment: n += count()?", () => {
     const body = lowered(`
 def f(): Result {
   let n = 0
   n += count()?
   return success(n)
 }`);
-    expect(body.map((n) => n.type)).toEqual(["assignment", "binOpExpression", "returnStatement"]);
+    expect(body.map((n) => n.type)).toEqual([
+      "assignment",
+      "assignment",
+      "assignment",
+      "ifElse",
+      "binOpExpression",
+      "returnStatement",
+    ]);
   });
 
   it("lowers a destructuring declaration: const { a, b } = pair()?", () => {
@@ -1018,8 +1005,6 @@ def f(): Result {
 });
 
 describe("hoistCallsInScope: a call in an argument under with", () => {
-  const lowered = (src: string) => stmts(hoistCallsInScope(bodyOf(src))) as any[];
-
   it.each([
     ["an assignment", "const r = use(target())", "assignment"],
     ["a return", "return use(target())", "returnStatement"],
@@ -1043,11 +1028,18 @@ describe("hoistCallsInScope: a call in an argument under with", () => {
     expect(body[0].handler).toEqual({ kind: "functionRef", functionName: handlerName });
   });
 
-  it("leaves a call on the right of && inline", () => {
-    const original = bodyOf(
-      `def f(a: any): any {\n  const r = a && use(target()) with approve\n  return r\n}`,
-    );
-    expect(hoistCallsInScope(original)).toEqual(original);
+  it("keeps the statements of an operator inside the handle block", () => {
+    const body = lowered(`
+def f(a: any): any {
+  const r = a && use(target()) with approve
+  return r
+}`);
+    expect(body[0].type).toBe("handleBlock");
+    expect((stmts(body[0].body) as any[]).map((n) => n.type)).toEqual([
+      "assignment",
+      "ifElse",
+      "assignment",
+    ]);
   });
 
   it("lowers a block body and keeps the with statement", () => {
@@ -1068,8 +1060,6 @@ def f(xs: any): any {
 });
 
 describe("hoistCallsInScope: the ? operator under with", () => {
-  const lowered = (src: string) => stmts(hoistCallsInScope(bodyOf(src))) as any[];
-
   it("expands const x = foo()? with approve into a handle block", () => {
     const body = lowered(`
 def f(): Result {
@@ -1118,5 +1108,198 @@ def f(): Result {
       type: "handleBlock",
       handler: { kind: "functionRef", functionName: handlerName },
     });
+  });
+});
+
+/** The body as text, one line per statement, so that a test can state the
+ *  whole result. */
+function shown(source: string): string[] {
+  const show = (nodes: any[], indent: string): string[] =>
+    (stmts(nodes) as any[]).flatMap((node) => {
+      if (node.type === "ifElse") {
+        return [
+          `${indent}if (${expressionToString(node.condition)}) {`,
+          ...show(node.thenBody, `${indent}  `),
+          ...(node.elseBody ? [`${indent}} else {`, ...show(node.elseBody, `${indent}  `)] : []),
+          `${indent}}`,
+        ];
+      }
+      if (node.type === "whileLoop") {
+        return [
+          `${indent}while (${expressionToString(node.condition)}) {`,
+          ...show(node.body, `${indent}  `),
+          `${indent}}`,
+        ];
+      }
+      if (node.type === "assignment") {
+        const keyword = node.declKind ? `${node.declKind} ` : "";
+        return [`${indent}${keyword}${node.variableName} = ${showValue(node.value)}`];
+      }
+      if (node.type === "returnStatement") {
+        return [`${indent}return ${showValue(node.value)}`];
+      }
+      if (node.type === "keyword") {
+        return [`${indent}${node.value}`];
+      }
+      return [`${indent}${showValue(node)}`];
+    });
+  return show(lowered(source), "");
+}
+
+/** A tried value, with the temps that must not have thrown before it runs. */
+function showValue(value: any): string {
+  if (value.type !== "tryExpression") {
+    return expressionToString(value);
+  }
+  const kind = value.isArgument ? "try-argument" : "try";
+  const earlier = (value.argumentTemps ?? []).map(expressionToString).join(", ");
+  return `${kind}[${earlier}] ${showValue(value.call)}`;
+}
+
+describe("an operator with a call on its right becomes statements", () => {
+  it("&&: a chain works in one temp", () => {
+    expect(
+      shown(`def f(ready: any): any {\n  const r = ready && load() && confirm(id())\n}`),
+    ).toEqual([
+      "let __hoist_0 = ready",
+      "if (__hoist_0) {",
+      "  __hoist_0 = load()",
+      "}",
+      "if (__hoist_0) {",
+      "  const __hoist_1 = id()",
+      "  __hoist_0 = confirm(__hoist_1)",
+      "}",
+      "const r = __hoist_0",
+    ]);
+  });
+
+  it("||: the right side goes in the else", () => {
+    expect(shown(`def f(a: any): any {\n  return a || load()\n}`)).toEqual([
+      "let __hoist_0 = a",
+      "if (__hoist_0) {",
+      "} else {",
+      "  __hoist_0 = load()",
+      "}",
+      "return __hoist_0",
+    ]);
+  });
+
+  it("??: the right side runs on null", () => {
+    expect(shown(`def f(a: any): any {\n  return a ?? load()\n}`)).toEqual([
+      "let __hoist_0 = a",
+      "if (__hoist_0 == null) {",
+      "  __hoist_0 = load()",
+      "}",
+      "return __hoist_0",
+    ]);
+  });
+
+  it("catch: the fallback runs on a failure, and a success gives its value", () => {
+    expect(shown(`def f(): any {\n  return load() catch ask()\n}`)).toEqual([
+      "let __hoist_0 = load()",
+      "const __hoist_1 = isFailure(__hoist_0)",
+      "if (__hoist_1) {",
+      "  __hoist_0 = ask()",
+      "} else {",
+      "  __hoist_0 = __hoist_0 catch null",
+      "}",
+      "return __hoist_0",
+    ]);
+  });
+
+  it("one operator inside another", () => {
+    expect(shown(`def f(a: any): any {\n  return a && (isAdmin() || ask())\n}`)).toEqual([
+      "let __hoist_0 = a",
+      "if (__hoist_0) {",
+      "  __hoist_0 = isAdmin()",
+      "  if (__hoist_0) {",
+      "  } else {",
+      "    __hoist_0 = ask()",
+      "  }",
+      "}",
+      "return __hoist_0",
+    ]);
+  });
+
+  it("a while condition is worked out on every round", () => {
+    expect(shown(`def f(a: any): any {\n  while (a && more()) {\n    step()\n  }\n}`)).toEqual([
+      "while (true) {",
+      "  let __hoist_0 = a",
+      "  if (__hoist_0) {",
+      "    __hoist_0 = more()",
+      "  }",
+      "  if (__hoist_0) {",
+      "    step()",
+      "  } else {",
+      "    break",
+      "  }",
+      "}",
+    ]);
+  });
+
+  it("as a statement of its own, the value is dropped", () => {
+    expect(shown(`def f(a: any): any {\n  a && send()\n}`)).toEqual([
+      "let __hoist_0 = a",
+      "if (__hoist_0) {",
+      "  __hoist_0 = send()",
+      "}",
+    ]);
+  });
+
+  it.each([
+    "return a && b",
+    "return a ?? b.name",
+    "return load() catch 0",
+    "a ??= load(id())",
+    "total += load()",
+  ])("leaves `%s` as it is", (line) => {
+    const original = bodyOf(`def f(a: any, b: any): any {\n  ${line}\n}`);
+    expect(hoistCallsInScope(original)).toEqual(original);
+  });
+
+  it("running the pass again changes nothing", () => {
+    const once = lowered(
+      `def f(a: any): any {\n  const r = use(a && load(), load() catch ask())\n  a && send()\n}`,
+    );
+    expect(hoistCallsInScope(once)).toEqual(once);
+  });
+
+  it("every statement it makes has a position", () => {
+    const missing = lowered(`def f(a: any): any {\n  return a && load() catch ask()\n}`).filter(
+      (node) => node.loc === undefined,
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it("in a tried call, every part stays inside the try", () => {
+    expect(shown(`def f(a: any): any {\n  const r = try send(load(), a && load(id()))\n}`)).toEqual(
+      [
+        "const __hoist_0 = try-argument[] load()",
+        "let __hoist_1 = try-argument[__hoist_0] a",
+        "if (__hoist_1.value) {",
+        "  const __hoist_2 = try-argument[__hoist_0, __hoist_1] id()",
+        "  __hoist_1 = try-argument[__hoist_0, __hoist_1, __hoist_2] load(__hoist_2.value)",
+        "}",
+        "const r = try[__hoist_0, __hoist_1] send(__hoist_0.value, __hoist_1.value)",
+      ],
+    );
+  });
+
+  it("a try in an argument of a try is wrapped once by each", () => {
+    expect(shown(`def f(url: any): any {\n  const r = try parse(try load(clean(url)))\n}`)).toEqual(
+      [
+        "const __hoist_0 = try-argument[] try-argument[] clean(url)",
+        "const __hoist_1 = try-argument[__hoist_0] try[__hoist_0.value] load(__hoist_0.value.value)",
+        "const r = try[__hoist_0, __hoist_1] parse(__hoist_1.value)",
+      ],
+    );
+  });
+});
+
+describe("a call through a value is lifted like any call", () => {
+  it.each(["asks[0]()", "pick()()", "ask.partial(n: 1)()"])("%s in an argument", (call) => {
+    const body = lowered(`def f(asks: any): any {\n  return use(${call}, 1)\n}`);
+    const last = body[body.length - 1];
+    expect(last.value.arguments[0]).toMatchObject({ type: "variableName" });
   });
 });

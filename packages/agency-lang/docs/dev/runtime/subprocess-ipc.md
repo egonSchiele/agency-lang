@@ -316,7 +316,7 @@ but can be invisible to `getCost()` if the owning fork branch already
 joined. Budgets never undercount. `getCost()` may, and only on abnormal
 termination.
 
-**A root time budget** (`--max-time`, `budget.maxTime`) stops a child when it runs out. `runBatch` gives the branch that `run()` runs on a copy of each time guard and arms it. `rootBudgetWatches` in `lib/runtime/rootBudget.ts` lists the copies that are root budgets, and `stopOnAbort` in `lib/runtime/ipc.ts` listens to their signals beside the run's own signal. When one fires, the session stops the child and rejects with the budget's overrun, which carries the trip. So the run ends as an overrun of the budget, with exit code 3 from the command line. A root budget is never granted more, so a stopped child never has to be continued.
+**A root time budget** (`--max-time`, `budget.maxTime`) stops a child when it runs out. `runBatch` gives the branch that `run()` runs on a copy of each time guard and arms it. `rootBudgetWatches` in `lib/runtime/rootBudget.ts` lists the copies that are root budgets, and `stopOnAbort` in `lib/runtime/ipc.ts` listens to their signals beside the signal that cancels the child (see "Stopping a child"). When one fires, the session stops the child and rejects with the budget's overrun, which carries the trip. So the run ends as an overrun of the budget, with exit code 3 from the command line. A root budget is never granted more, so a stopped child never has to be continued.
 
 A copy is given the time that was left when `run()` started, so its own trip names that figure. The overrun names the limit the run was given and the run's whole time: `--max-time 2s` prints `Exceeded time limit of 2000ms`, as it does for the program's own work outside a `fork`. A `fork` arm with no child reports its copy's own figure.
 
@@ -324,12 +324,13 @@ The copy of an ordinary `guard(time:)` is not listened to. Its trip can be appro
 
 ## Stopping a child
 
-A parent stops a child for a limit, an abort of the run's signal (a cancel, a lost `race`), a root time budget that runs out, a cost guard that trips on the child's spend, or a parent callback that aborts. A limit includes one the child reports itself: a child that refuses its own oversized interrupt sends a `limit_exceeded` error and goes on running, so `handleErrorMessage` stops it. All of them call `stopChild` in `lib/runtime/stopChild.ts`, and then settle the call in the same step. `run()` returns at that moment, with the same failure whatever the child does next.
+A parent stops a child for a limit, a cancel of the run, a lost `race`, a root time budget that runs out, a cost guard that trips on the child's spend, or a parent callback that aborts. A limit includes one the child reports itself: a child that refuses its own oversized interrupt sends a `limit_exceeded` error and goes on running, so `handleErrorMessage` stops it. All of them call `stopChild` in `lib/runtime/stopChild.ts`, and then settle the call in the same step. `run()` returns at that moment, with the same failure whatever the child does next.
 
 1. The parent sends `{ type: "shutdown" }`.
 2. The child's listener in `subprocess-bootstrap.ts` calls `exitProcessNow(1)`. The exit event kills the process group of every shell command the child is running (`killTrackedChildren`, "Stopping a command" in `host.md`). Pending log uploads are not sent, so a child never outlives its limit to upload.
 3. A child still alive after `TERM_GRACE_MS` (2 seconds) is killed with `SIGKILL`. A child with no channel, or one the message cannot be sent to, is killed at once.
 
+- **A cancel and a lost `race` arrive on two different signals.** A cancel aborts the run's own signal, `ctx.getAbortSignal()`. A lost `race` aborts the signal of the branch, which `runBatch` hands to `invoke`. `_runFor` joins the two and passes the result to `stopOnAbort`. A resume builds a new run with a signal of its own, so the caller cancels a resumed run by passing `abortSignal` to `respondToInterrupts`.
 - **The parent signals only the child it forked.** `stopChild` calls `kill` on the child object and never on a pid. The child kills its own commands' groups.
 - **A child that cannot answer keeps today's gap.** The child reads the message when its event loop turns. One held in synchronous code for the whole wait is killed, and a command it started earlier lives on.
 - **A child may live up to 2 seconds past its limit**, and only when it cannot answer.
@@ -339,7 +340,7 @@ A parent stops a child for a limit, an abort of the run's signal (a cancel, a lo
 - **A decision sent after `shutdown` is never acted on.** The channel delivers in order, and the child exits on `shutdown` before it reads anything behind it.
 - **The eval runner's file-target child** is forked from the same bootstrap, and its cost cap stops it with `stopChild` (`lib/eval/run/subprocess.ts`).
 
-Tests: `lib/runtime/stopChild.test.ts`, and `limit-stops-child-command` below.
+Tests: `lib/runtime/stopChild.test.ts`, and `limit-stops-child-command` and `subprocess-cancel` below.
 
 ## Callback forwarding
 
@@ -534,6 +535,7 @@ Execution tests live in `tests/agency/subprocess/`, and in `tests/agency/subproc
 | `subprocess-config/inherits` `grandchildUsesParentModel` | a grandchild gets the root's model through a child compiled in the sandbox |
 | `subprocess-no-handler` (js) | std::run gate surfaces without a handler |
 | `subprocess-pause-basic` (js) | end-to-end pause → respond → resume |
+| `subprocess-cancel` (js) | a cancel stops the child on a first run, after a resume, and inside a guard whose time is spent; a lost `race` stops it too |
 | `subprocess-durable-resume` (js) | JSON round-trip + fresh-process resume + artifact wipe |
 | `subprocess-statelog-runid` (js) | one trace_id across segments == inherited runId |
 | `parent-in-memory` (js) | a run given a parent and a `ChildSession`, joined in one process: the handler, vote, callback, cost and pause cases above |

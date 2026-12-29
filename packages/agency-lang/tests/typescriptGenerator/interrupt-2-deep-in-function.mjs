@@ -413,12 +413,23 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
-await __call(__run, print, {
+__stack.locals.__hoist_0 = await __call(__run, print, {
           type: "positional",
           args: [`In foo2, name is ${__stack.args.name} and age is ${__stack.args.age}, this message should only print once...`]
-        }) + greet
+        });
+if (hasInterrupts(__stack.locals.__hoist_0)) {
+          runner.halt(__stack.locals.__hoist_0)
+          return;
+        }
+if (isAborted(__stack.locals.__hoist_0)) {
+          runner.halt(__stack.locals.__hoist_0.carryThrough(__run.log, __stack, "foo2"))
+          return;
+        }
       });
       await runner.step(2, __run, async (runner, __run) => {
+__stack.locals.__hoist_0 + greet
+      });
+      await runner.step(3, __run, async (runner, __run) => {
 __activation.__removedTools = __activation.__removedTools || [];
 __stack.locals.response = await runPrompt(__run, {
           prompt: `Greet the user with their name: ${__stack.args.name} and age ${__stack.args.age} using the greet function.`,
@@ -435,7 +446,7 @@ if (hasInterrupts(__stack.locals.response)) {
           return;
         }
       });
-      await runner.step(3, __run, async (runner, __run) => {
+      await runner.step(4, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
           type: "positional",
           args: [`Greeted, age is still ${__stack.args.age}...`]
@@ -449,7 +460,7 @@ if (isAborted(__funcResult)) {
           return;
         }
       });
-      await runner.step(4, __run, async (runner, __run) => {
+      await runner.step(5, __run, async (runner, __run) => {
 __functionCompleted = true;
 runner.halt(__stack.locals.response)
 return;
@@ -754,4 +765,4 @@ Agent crashed: ${__error.message}`)
   }
 }
 export default graph
-export const __sourceMap = {"interrupt-2-deep-in-function.agency:greet":{"1":{"line":1,"col":2},"2":{"line":2,"col":2}},"interrupt-2-deep-in-function.agency:foo2":{"1":{"line":6,"col":2},"2":{"line":8,"col":2},"3":{"line":9,"col":2},"4":{"line":10,"col":2}},"interrupt-2-deep-in-function.agency:sayHi":{"1":{"line":14,"col":2},"2":{"line":15,"col":2},"3":{"line":16,"col":2},"4":{"line":17,"col":2},"5":{"line":18,"col":2},"6":{"line":19,"col":2}}};
+export const __sourceMap = {"interrupt-2-deep-in-function.agency:greet":{"1":{"line":1,"col":2},"2":{"line":2,"col":2}},"interrupt-2-deep-in-function.agency:foo2":{"1":{"line":6,"col":2},"2":{"line":6,"col":2},"3":{"line":8,"col":2},"4":{"line":9,"col":2},"5":{"line":10,"col":2}},"interrupt-2-deep-in-function.agency:sayHi":{"1":{"line":14,"col":2},"2":{"line":15,"col":2},"3":{"line":16,"col":2},"4":{"line":17,"col":2},"5":{"line":18,"col":2},"6":{"line":19,"col":2}}};

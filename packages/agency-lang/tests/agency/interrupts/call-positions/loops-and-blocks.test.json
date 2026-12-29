@@ -1,0 +1,450 @@
+{
+  "tests": [
+    {
+      "nodeName": "listAndBodyPause",
+      "description": "The list and the body of a `for` both pause",
+      "input": "",
+      "expectedOutput": "[\"a yes\",\"b yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "list?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "listFromATry",
+      "description": "The same with a tried call and a fallback",
+      "input": "",
+      "expectedOutput": "[\"a yes\",\"b yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "list?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "listFromAMethod",
+      "description": "The same with a method call",
+      "input": "",
+      "expectedOutput": "[\"a yes\",\"b yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "list?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "listFromAFunctionInAList",
+      "description": "The same with a function in a list",
+      "input": "",
+      "expectedOutput": "[\"a yes\",\"b yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "list?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "rangeFromAMethod",
+      "description": "The number of rounds comes from a call that pauses",
+      "input": "",
+      "expectedOutput": "[\"round 0\",\"round 1\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "list?"
+        }
+      ]
+    },
+    {
+      "nodeName": "whileCondition",
+      "description": "A `while` condition asks once a round, and the call before it runs once a round",
+      "input": "",
+      "expectedOutput": "[\"check\",\"round 1\",\"check\",\"round 2\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "again?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "again?"
+        }
+      ]
+    },
+    {
+      "nodeName": "whileMethod",
+      "description": "A method call as a `while` condition",
+      "input": "",
+      "expectedOutput": "[\"round 1\",\"round 2\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "again?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "again?"
+        }
+      ]
+    },
+    {
+      "nodeName": "mapBlock",
+      "description": "In a `map` block",
+      "input": "",
+      "expectedOutput": "[\"1 yes\",\"2 yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "comprehension",
+      "description": "In a comprehension",
+      "input": "",
+      "expectedOutput": "[\"yes\",\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "forkBlock",
+      "description": "In two branches of a fork, twice each",
+      "input": "",
+      "expectedOutput": "[\"1 yes yes\",\"2 yes yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "raceBlock",
+      "description": "In a `race` block",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "parallelBlock",
+      "description": "In a `parallel` block",
+      "input": "",
+      "expectedOutput": "[\"yes\",1]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "lockBlock",
+      "description": "In a block that holds a lock",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "threadOptions",
+      "description": "The label of a thread pauses, and so does its body",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "guardBlock",
+      "description": "In a guard",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"in guard\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "finalizeBlock",
+      "description": "In a function with a `finalize` block",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "handleBlock",
+      "description": "In a `handle` block whose handler passes the question on",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"handler heard go?\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "gotoArgument",
+      "description": "The argument of a goto pauses, and the node does not run again",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"payment\",\"last\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "gotoMethodArgument",
+      "description": "The same with a method call",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"log\":[\"payment\",\"last\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "gotoTwoArguments",
+      "description": "Two arguments pause after an earlier pause",
+      "input": "",
+      "expectedOutput": "{\"words\":[\"yes\",\"yes\"],\"log\":[\"payment\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "gotoTriedArgument",
+      "description": "A tried call as the argument of a goto",
+      "input": "",
+      "expectedOutput": "{\"words\":[\"yes\",\"second\"],\"log\":[\"payment\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "defaultValue",
+      "description": "A call in a parameter's default value",
+      "input": "",
+      "expectedOutput": "[\"yes\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    }
+  ]
+}

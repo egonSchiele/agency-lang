@@ -110,8 +110,8 @@ node main(args: { cwd: string }): any {
     worktreeAlone: ask("git worktree add .worktrees/x x", cwd, "", false),
     // Refused too when another command has no rule, or the line can't be
     // read, or git is pointed at a folder.
-    worktreeThenNoRule: ask("git worktree add .worktrees/x x; cp -R a b", cwd, "", false),
-    worktreeUnreadable: ask("git worktree add .worktrees/x x; ls {a,b}", cwd, "", false),
+    worktreeThenNoRule: ask("git worktree add .worktrees/x x; ln -s a b", cwd, "", false),
+    worktreeUnreadable: ask("git worktree add .worktrees/x x; ls {1..3}", cwd, "", false),
     worktreeInFolder: ask("git -C . worktree add .worktrees/x x && pnpm install", cwd, "", false),
     // `sub/x` would be read from the wrong folder, so no call is quoted.
     worktreeAfterGroup: ask("(cd sub && ls) && git worktree add x x && pnpm install", cwd, "", false),
@@ -139,7 +139,7 @@ node main(args: { cwd: string }): any {
     worktreeExistsThenAdd: ask("git worktree add sub x; git worktree add -b n .worktrees/n; ls", cwd, "", false),
     worktreeEmptyFolder: ask("git worktree add -b x empty", cwd, "", false),
     // Only mentions the words.
-    worktreeMentioned: ask("echo git worktree add x; ls {a,b}", cwd, "", false),
+    worktreeMentioned: ask("echo git worktree add x; ls {1..3}", cwd, "", false),
     // A job runs in the sandbox as a foreground line does: its question
     // says so, a reason takes it out behind the leave question, and a gh
     // job leaves by itself.

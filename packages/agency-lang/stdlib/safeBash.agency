@@ -30,6 +30,9 @@ import {
   ExecPayload,
   removeEffect,
   mkdirEffect,
+  CopyPayload,
+  copyEffect,
+  moveEffect,
   envEffect,
   gitStatusEffect,
   gitLogEffect,
@@ -120,6 +123,7 @@ import { _prepareSpillFiles, _grepSaved, _grepPipedText, _readSpill, _spillPathP
 import { keepOutput } from "std::spill"
 import { _bashParser, _astToBash } from "agency-lang/stdlib-lib/safeBash.js"
 import { _removeRefusal, _realFolder, _realPathIn, _unparsedRemoveRefusal } from "agency-lang/stdlib-lib/safeBashRemove.js"
+import { _copyPaths } from "agency-lang/stdlib-lib/safeBashCopy.js"
 import { _gitHardeningFlags, _gitSubcommandFlags } from "agency-lang/stdlib-lib/git.js"
 import { _plainBranchNameProblem, _plainRemoteNameProblem, _cloneUrlProblem, _cloneDefaultFolder, _cloneHost } from "agency-lang/stdlib-lib/gitNames.js"
 import { _worktreeTarget, _cloneTarget, _gitFolderFacts, _startsWithWorktreeAdd, WORKTREE_EXISTS } from "agency-lang/stdlib-lib/safeBashGit.js"
@@ -170,6 +174,10 @@ cover every way to perform a destructive action; approval rules still apply.
 `remove` function does. They are refused for the filesystem root, the home
 folder, a top-level folder, and the working directory or a folder that
 holds it.
+
+`cp` and `mv` ask for `std::copy` and `std::move` approval for each source,
+as the `copy` and `move` functions do. A copy whose files can't be named
+beforehand, such as one through a link, asks for `std::bash`.
 
 Use `planFor` to inspect the planned effects and execution without running
 the command. See `docs/dev/stdlib/safe-bash.md` for classification rules.
@@ -551,11 +559,12 @@ def withAssignments(command: Command, assignments: Assignment[]): Command {
   return command
 }
 
-/* A listing or read command with a glob path, with `--` before its first
+/* A listing, read, copy or move with a glob path, with `--` before its first
  path, so a name bash expands the glob to is never read as a flag: in a
- folder holding `-o`, `sort *` would run as `sort -o a.txt b.txt`. Any
- other command is returned as it is. Every row of both tables sets
- `optionsFirst`, so the paths are the last words. */
+ folder holding `-o`, `sort *` would run as `sort -o a.txt b.txt`, and in
+ one holding `-f`, `cp -n * out` would replace files. Any other command is
+ returned as it is. Every row of the tables sets `optionsFirst`, so the
+ paths are the last words. */
 def endFlagsBeforeGlob(verb: string, command: SimpleCommand): Result<SimpleCommand> {
   const globs = [word for word in command.args if word.tag == "glob"]
   if (globs.length == 0) {
@@ -568,6 +577,10 @@ def endFlagsBeforeGlob(verb: string, command: SimpleCommand): Result<SimpleComma
   const reading = READ_VERBS[verb]
   if (reading != null) {
     return pathsAfterEndOfFlags(verb, command, reading.flags)
+  }
+  const copying = COPY_VERBS[verb]
+  if (copying != null) {
+    return pathsAfterEndOfFlags(verb, command, copying)
   }
   return success(command)
 }
@@ -726,6 +739,10 @@ def otherVerbEffects(verb: string, command: SimpleCommand, line: LineState, read
   const removal = REMOVE_VERBS[verb]
   if (removal != null) {
     return removeEffects(verb, command, cwd, removal, redirects)
+  }
+  const copying = COPY_VERBS[verb]
+  if (copying != null) {
+    return copyEffects(verb, command, line, copying, redirects)
   }
   const making = MAKE_VERBS[verb]
   if (making != null) {
@@ -966,14 +983,14 @@ static const NO_EXEC_PROGRAMS: string[] = [
   // lookup into a question a saved rule answers.
   "which", "whereis",
   // Programs that do one narrow thing to files. The widest std::exec rule
-  // pins only the first argument, so "always approve when" for `mv -f a b`
-  // could cover every forced move, and one for `ln -sf` would let a later
-  // command in a line read a file swapped for a link under an approval
-  // that names neither.
+  // pins only the first argument, so "always approve when" for `ln -sf`
+  // would let a later command in a line read a file swapped for a link
+  // under an approval that names neither. `cp` and `mv` have their own
+  // rule (see `copyEffects`).
   // A new program that can replace a file goes here before it gets any
   // rule. `sed -n 'w f'` writes a file and GNU `sed -n '1e cmd'` runs one,
   // so a sed that is not a plain range read (see `sedEffects`) has no rule.
-  "cp", "mv", "ln", "sed"
+  "ln", "sed"
 ]
 
 // A program no arm or table owns asks std::exec, the question the exec
@@ -2390,7 +2407,10 @@ def globTargetIn(text: string, cwd: string): Result<PathTarget | null> {
  command: the working directory after each `cd`; the `std::write`
  payloads the line has asked for so far; and the folders it has asked to
  make, with `std::mkdir`, `git worktree add` or `git clone`, by real path
- (`folderMadeBy`). `strict` is false for a lookup that may
+ (`folderMadeBy`). `removed` are the paths it deletes or moves away, and
+ `landed` the paths it copies or moves to: a `cp` or `mv` needs both to
+ know whether its destination is a folder by then (`copyEffects`).
+ `strict` is false for a lookup that may
  name a path that does not exist yet. What an earlier command did to the
  disk is not predicted: each step is planned again just before it runs
  (see `runBashStep`). `byBash` is true where bash is known to run the
@@ -2407,6 +2427,8 @@ type LineState = {
   cwd: string;
   written: WritePayload[];
   made: string[];
+  removed: string[];
+  landed: string[];
   strict: boolean;
   byBash: boolean;
   changed: boolean;
@@ -2420,6 +2442,8 @@ def freshLine(cwd: string): LineState {
     cwd: cwd,
     written: [],
     made: [],
+    removed: [],
+    landed: [],
     strict: false,
     byBash: false,
     changed: false,
@@ -2468,10 +2492,14 @@ def afterCommand(line: LineState, effects: Effect[]): LineState {
   const madeOrNull = [folderMadeBy(effect) for effect in effects]
   const folders: string[] = [folder for folder in madeOrNull if folder != null]
   const changes = [effect for effect in effects if !NO_CHANGE_EFFECTS.includes(effect.name)]
+  const gone = [access.path for access in accessesOf(effects) if access.mode == "remove"]
+  const landed: string[] = [effect.payload.dest for effect in effects if effect.name == "std::copy" || effect.name == "std::move"]
   return {
     ...line,
     written: [...line.written, ...writes],
     made: [...line.made, ...folders],
+    removed: [...line.removed, ...gone],
+    landed: [...line.landed, ...landed],
     changed: line.changed || changes.length > 0
   }
 }
@@ -7400,6 +7428,80 @@ def removeEffects(verb: string, command: SimpleCommand, cwd: string, spec: FlagS
   return success([...effects, ...redirects])
 }
 
+/** Commands that copy or move, each with the flags its rule knows. Any
+ other flag sends the line to std::bash: `-i` asks on a terminal nobody is
+ at, `-L` follows links, and `-t` names the destination first. */
+static const COPY_VERBS: Record<string, FlagSpec> = {
+  cp: {
+    plain: ["n", "f", "p", "v", "r", "R", "a"],
+    valued: [],
+    optionsFirst: true
+  },
+  mv: {
+    plain: ["n", "f", "v"],
+    valued: [],
+    optionsFirst: true
+  }
+}
+
+/** One source of a cp or mv, as `_copyPaths` takes it
+ (lib/stdlib/safeBashCopy.ts, whose type of the same name must keep these
+ fields). A glob comes with the real folder bash expands it in. */
+type CopySource =
+  | { kind: "path"; text: string; tildeMode: string }
+  | { kind: "glob"; text: string; dir: string; pattern: string }
+
+@capabilities(fileRead)
+def copySource(verb: string, word: Word, cwd: string): Result<CopySource> {
+  const glob = globTargetOf(word, cwd)?
+  if (glob != null) {
+    return success({ kind: "glob", text: glob.argument, dir: glob.dir, pattern: glob.file ?? "" })
+  }
+  const text = literalWordText(word)
+  if (text is failure(why)) {
+    return failure("a ${verb} path is not literal")
+  }
+  return success({ kind: "path", text: text.value, tildeMode: tildeModeFor(word) })
+}
+
+// One std::copy or std::move for each source, with the real path it has
+// now and the real path it will have. Bash then runs the command as
+// written. `_copyPaths` works out where things land, and fails for a
+// command whose files no payload could name, which sends the line to
+// std::bash.
+@capabilities(fileRead)
+def copyEffects(verb: string, command: SimpleCommand, line: LineState, spec: FlagSpec, redirects: Effect[]): Result<Effect[]> {
+  """
+  Ask std::copy or std::move for each file or folder a cp or mv names.
+  """
+  const split = splitFlags(verb, command, spec)?
+  const words = split.positionals
+  if (words.length < 2) {
+    return failure("`${verb}` needs a source and a destination")
+  }
+  const last = words[words.length - 1]
+  const dest = literalWordText(last)
+  if (dest is failure(why)) {
+    return failure("the ${verb} destination is not literal")
+  }
+  let sources: CopySource[] = []
+  for (word in words.slice(0, words.length - 1)) {
+    sources.push(copySource(verb, word, line.cwd)?)
+  }
+  const questions: CopyPayload[] = (try _copyPaths({
+    verb: verb,
+    flags: split.plain,
+    sources: sources,
+    dest: { text: dest.value, tildeMode: tildeModeFor(last) },
+    cwd: line.cwd,
+    earlier: { made: line.made, removed: line.removed, landed: line.landed }
+  }))?
+  if (verb == "mv") {
+    return success([...[moveEffect(paths) for paths in questions], ...redirects])
+  }
+  return success([...[copyEffect(paths) for paths in questions], ...redirects])
+}
+
 def baseName(text: string): string {
   """
   Return the last component of a slash-separated path.
@@ -7605,7 +7707,7 @@ def waitsOnLookup(effects: Effect[], prefix: string): boolean {
 
 /** Every effect `safeBash` can raise. `startJob` raises the same ones,
   since both ask through `approvedPlan`, so both signatures name this set. */
-export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::git::clone, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::github::issueComment, std::github::prReview, std::github::prApprove, std::github::issueCreate, std::github::runGet, std::github::runLog, std::github::runJobs, std::github::runList, std::github::checkRunAnnotations, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
+export effectSet SafeBashEffects = <std::bash, std::bash::readonly, std::bash::outsideSandbox, std::write, std::remove, std::mkdir, std::copy, std::move,std::grep, std::git::status, std::git::diff, std::git::log, std::git::show, std::git::blame, std::git::branchList, std::git::remoteList, std::git::stashList, std::git::add, std::git::commit, std::git::checkout, std::git::switch, std::git::branchCreate, std::git::branchDelete, std::git::stashPush, std::git::stashPop, std::git::restore, std::git::worktreeAdd, std::git::push, std::git::fetch, std::git::clone, std::github::prGet, std::github::prDiff, std::github::issueGet, std::github::prFiles, std::github::prReviewList, std::github::prReviewCommentList, std::github::prChecks, std::github::issueCommentList, std::github::prList, std::github::issueList, std::github::issueSearch, std::github::prCreate, std::github::issueComment, std::github::prReview, std::github::prApprove, std::github::issueCreate, std::github::runGet, std::github::runLog, std::github::runJobs, std::github::runList, std::github::checkRunAnnotations, std::read, std::ls, std::glob, std::exec, std::env, std::run, std::guard>
 
 export def safeBash(
   command: string,
@@ -8861,6 +8963,24 @@ def raiseOne(effect: Effect, fullCommand: string, cwd: string, timeoutMs: number
       })
       return success(null)
     }
+    "std::copy" => {
+      raise std::copy("Are you sure you want to copy this file or directory?", {
+        src: effect.payload.src,
+        dest: effect.payload.dest,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
+    "std::move" => {
+      raise std::move("Are you sure you want to move this file or directory?", {
+        src: effect.payload.src,
+        dest: effect.payload.dest,
+        command: fullCommand,
+        sandboxed: inSandbox
+      })
+      return success(null)
+    }
     // The payload is the `env` tool's, which has no field for the command,
     // so the command goes in the message.
     "std::env" => {
@@ -9980,6 +10100,12 @@ def differenceOf(approved: Effect, fresh: Effect): string {
 
 /* An effect in words: what it does to which path, or its name and folder. */
 def describeEffect(effect: Effect): string {
+  if (effect is { name: "std::copy" }) {
+    return "copy ${effect.payload.src} to ${effect.payload.dest}"
+  }
+  if (effect is { name: "std::move" }) {
+    return "move ${effect.payload.src} to ${effect.payload.dest}"
+  }
   const accesses = accessesOf([effect])
   if (accesses.length > 0) {
     return "${accesses[0].mode} ${accesses[0].path}"

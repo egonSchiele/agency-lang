@@ -12,7 +12,6 @@ import { EXTRACTING_STATEMENT_KINDS } from "./hoistCalls.js";
 export type HoistStatus = "liftable" | "stuck" | "outsideBodies" | "handlerBody";
 export type HoistPosition = { node: AgencyNode; status: HoistStatus };
 
-const SKIPPED_MODES: readonly string[] = ["opaque", "conditional"];
 const ENTERED_TOP_LEVEL_KINDS: readonly string[] = ["function", "graphNode"];
 
 /**
@@ -92,8 +91,7 @@ function ownExpressions(node: AgencyNode, status: HoistStatus): HoistPosition[] 
   return expressionSlots(node)
     .filter((slot) => !bodyStatements.includes(slot.expr))
     .flatMap((slot) => {
-      const skipped = SKIPPED_MODES.includes(slot.mode);
-      const slotStatus = status === "liftable" && skipped ? "stuck" : status;
+      const slotStatus = status === "liftable" && slot.mode === "opaque" ? "stuck" : status;
       return expressionPositions(slot.expr, slotStatus);
     });
 }

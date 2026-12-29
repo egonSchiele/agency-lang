@@ -1,24 +1,31 @@
+import { RunControlSignal } from "./errors.js";
+
 /**
- * `HaltSignal` — internal sentinel thrown by TS helpers (currently only
- * `agency.interrupt()`) to unwind a step body after the runner has been
- * halted. Mirrors the codegen `runner.halt(...); return;` pattern: in
- * generated code the explicit `return` stops execution of the rest of
- * the step body; from inside a TS helper we have no way to make the
- * caller `return`, so we throw this signal and let the surrounding
- * `Runner.step` (or `withResumableScope`) catch it once `runner.halted`
- * is true.
+ * `HaltSignal` ends the statement that is running, after its runner has been
+ * halted on interrupts. Two places throw it:
  *
- * Kept in its own module to avoid an import cycle between `runner.ts`
- * (which catches it) and `agencyInterrupt.ts` (which throws it).
+ * - `__call` and `__callMethod`, when the function they called paused.
+ * - `agency.interrupt()`, when nobody has answered its question yet.
  *
- * Not exported from the public `agency.*` namespace: users should never
- * see this class. If a `HaltSignal` ever surfaces to a user `.catch(...)`
- * handler it is a bug — the catch in `Runner.step` should always absorb
- * it before user code runs.
+ * Here `confirmDelete` pauses, so the throw leaves the condition before the
+ * `if` can look at its value:
+ *
+ *   if (ready && confirmDelete()) { ... }
+ *
+ * The runner catches it (`Runner.stoppable`) at the statement's edge. The
+ * function then returns the interrupts to its own caller, as it does for any
+ * halt, so the signal never leaves the function that threw it.
+ *
+ * It is a `RunControlSignal`, so every `catch` that lets a pause or a restore
+ * through lets this through as well: `try`, the catch around a generated
+ * function body, and the retry helper in docs/site/guide/ts-helpers.md.
+ *
+ * It has a module of its own so that `runner.ts`, which catches it, and the
+ * modules that throw it do not import each other.
  */
-export class HaltSignal extends Error {
+export class HaltSignal extends RunControlSignal {
   constructor() {
-    super("Runner halted by agency.interrupt()");
+    super("The statement stopped because a call in it paused on an interrupt");
     this.name = "HaltSignal";
   }
 }

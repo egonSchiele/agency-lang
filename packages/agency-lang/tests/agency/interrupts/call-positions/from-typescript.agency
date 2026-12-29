@@ -1,0 +1,100 @@
+// Interrupts that TypeScript code raises, and TypeScript helpers that call a
+// function that pauses.
+
+import { note, noted, clearNotes, confirm, questions, withRetry, ignoreErrors } from "./helpers.mjs"
+
+let log: string[] = []
+
+def ask(): string {
+  note("ask started")
+  interrupt("go?")
+  return "yes"
+}
+
+def act(): string {
+  note("act")
+  return "acted"
+}
+
+// Two conditions in one body. The answer to the first must not answer the
+// second, and the handler must hear both.
+def readThenDelete(): string[] {
+  const ready = true
+  if (ready && confirm("read?")) {
+    log.push("read")
+  }
+  if (ready && confirm("delete?")) {
+    log.push("deleted")
+  }
+  return log
+}
+
+node personAnswersBoth() {
+  return readThenDelete()
+}
+
+node handlerHearsBoth() {
+  let heard: string[] = []
+  handle {
+    readThenDelete()
+  } with (request) {
+    heard.push(request.message)
+    if (request.message == "delete?") {
+      return reject()
+    }
+    return approve()
+  }
+  return { heard: heard, log: log }
+}
+
+node askedEveryRound() {
+  let round = 0
+  while (round < 2 && confirm("round?")) {
+    round = round + 1
+  }
+  return round
+}
+
+node methodAskedEveryRound() {
+  let round = 0
+  while (questions.confirm("round?")) {
+    round = round + 1
+    if (round == 2) {
+      break
+    }
+  }
+  return round
+}
+
+// A plain TypeScript call before the one that pauses runs once.
+node plainCallFirst() {
+  clearNotes()
+  const ready = true
+  if (ready && note("payment") > 0 && ask() == "yes") {
+    log.push("paid")
+  }
+  return { log: log, did: noted() }
+}
+
+node retries() {
+  clearNotes()
+  const word = withRetry(ask)
+  return { word: word, did: noted() }
+}
+
+// The value the helper returns after it swallowed the stop decides nothing.
+node conditionIgnoresTheStop() {
+  clearNotes()
+  if (ignoreErrors(ask, act) == "acted") {
+    log.push("body")
+  } else {
+    log.push("other body")
+  }
+  return { log: log, did: noted() }
+}
+
+node helperIgnoresTheStop() {
+  clearNotes()
+  const did = ignoreErrors(ask, act)
+  return { returned: did, did: noted() }
+}

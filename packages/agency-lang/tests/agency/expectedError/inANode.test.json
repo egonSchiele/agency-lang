@@ -39,7 +39,7 @@
       "description": "process.exit, matched on stderr"
     },
     {
-      "nodeName": "pausesInsideAnd",
+      "nodeName": "pausesAfterACall",
       "expectedError": "interrupt rejected: `confirmed` paused, and this step called `ready` before it",
       "description": "The refusal of a pause that could not be resumed"
     }

@@ -1,4 +1,5 @@
 import { BaseReviver } from "./baseReviver.js";
+import { builtHere } from "./objectIds.js";
 
 /** Keeps a program's own record plain when it has a `__nativeType` key, such
  *  as one a model wrote to look like a function reference:
@@ -22,7 +23,10 @@ export class PlainRecordReviver implements BaseReviver<object> {
   }
 
   serialize(value: object): Record<string, unknown> {
-    return { __nativeType: this.nativeTypeName(), entries: Object.entries(value) };
+    return {
+      __nativeType: this.nativeTypeName(),
+      entries: builtHere(Object.entries(value).map((pair) => builtHere(pair))),
+    };
   }
 
   validate(value: Record<string, unknown>): boolean {

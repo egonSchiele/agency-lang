@@ -8,6 +8,13 @@
       "evaluationCriteria": [{ "type": "exact" }]
     },
     {
+      "nodeName": "hookCopy",
+      "description": "a copy or move into .git/hooks is refused before any question, also through a link, and so is a copy out of .git; one elsewhere is asked",
+      "input": "",
+      "expectedOutput": "[\"prep\",\"prep\",\"prep\",\"prep\",\"handler\"]",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
       "nodeName": "configRead",
       "description": "cat .git/config is refused before any question",
       "input": "",

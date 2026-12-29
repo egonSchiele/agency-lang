@@ -1018,6 +1018,11 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       }
 
       if (hasInterrupts(toolResult)) {
+        // A subagent's own call set the id first, and is the closer one. Some
+        // providers send every call with an empty id, which names none.
+        for (const question of toolCall.id === "" ? [] : toolResult) {
+          question.toolCallId ??= toolCall.id;
+        }
         stack.setInterruptOnBranch(
           branchKey,
           toolResult[0].interruptId,

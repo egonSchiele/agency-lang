@@ -8,6 +8,7 @@ import { DeterministicClient } from "./deterministicClient.js";
 import { AgencyCancelledError, makeAbortCause } from "./errors.js";
 import type { CallbackMap } from "./hooks.js";
 import { reject } from "./interruptResponse.js";
+import { interrupt, type Interrupt } from "./interrupts.js";
 import { runPrompt } from "./prompt.js";
 import { failure, success } from "./result.js";
 import { RuntimeContext } from "./state/context.js";
@@ -68,10 +69,29 @@ function setup(fn: AgencyFunctionBody, handoff = false, requiredArgument = false
         clientConfig: { tools: [tool] as unknown as SmolConfig["tools"] },
       }),
     );
-  return { execute, ends, order, messages };
+  return { ctx, execute, ends, order, messages };
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("the questions of one tool call", () => {
+  it("carry the call's id, and keep one a subagent's call gave them", async () => {
+    const question = () =>
+      interrupt({ effect: "std::copy", message: "", data: {}, origin: "", runId: "run" });
+    const { ctx, execute } = setup(() => [
+      question(),
+      question(),
+      { ...question(), toolCallId: "sub" },
+    ]);
+    // A run that pauses saves the node it is in.
+    ctx.stateStack.nodesTraversed.push("main");
+    const asked: Interrupt[] = await execute();
+    const [first, second, third] = asked.map(({ toolCallId }) => toolCallId);
+    expect(first).toBeTruthy();
+    expect(second).toBe(first);
+    expect(third).toBe("sub");
+  });
+});
 
 describe("tool completion callbacks", () => {
   it.each([

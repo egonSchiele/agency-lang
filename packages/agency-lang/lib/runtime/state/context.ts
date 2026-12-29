@@ -13,6 +13,7 @@ import {
   type KeptLogWriters,
 } from "../../statelog/threadMessages/writers.js";
 import { reviveNative } from "../revivers/index.js";
+import { newObjectIds, newRestoreTable, type ObjectIds } from "../revivers/objectIds.js";
 import type { CoverageCollector } from "../coverageCollector.js";
 import { newCoverageCollector } from "#platform";
 import { AgencyCancelledError, makeAbortCause } from "../errors.js";
@@ -42,7 +43,7 @@ import { LLMClient, SmoltalkClient } from "../llmClient.js";
 import { DeterministicClient } from "../deterministicClient.js";
 import { mergeLlmConfig, type CallConfig } from "../llmConfig.js";
 import { GlobalStore } from "../state/globalStore.js";
-import { StateStack } from "../state/stateStack.js";
+import { reviveStackNewestFirst, StateStack } from "../state/stateStack.js";
 import { TraceWriter } from "../trace/traceWriter.js";
 import { mergeHeldJobs, type HeldJob } from "../jobs/heldJobs.js";
 import { mergeHeldConnections, type HeldConnection } from "../connections/heldConnections.js";
@@ -188,6 +189,11 @@ export class RuntimeContext<T> {
    *  debugger's rolling checkpoint inside a tool) carries the replies of
    *  the tools that have already finished. */
   beforeCheckpoint: Array<() => void>;
+  /** The ID of each object this run's checkpoints have written. Every
+   *  checkpoint of the run uses it, from whichever stack, so a branch
+   *  written when it pauses and its parent written later agree on which
+   *  values are one object. */
+  objectIds: ObjectIds;
   /** Set by an external pause signal. The runner honours it at the next
    *  step boundary by stamping a checkpoint and throwing PauseSignal. */
   pauseRequested: boolean;
@@ -488,6 +494,7 @@ export class RuntimeContext<T> {
     // rewindFrom sets this flag so the first debugStep trace-write is skipped.
     this._skipNextCheckpoint = false;
     this.beforeCheckpoint = [];
+    this.objectIds = newObjectIds();
     this.pauseRequested = false;
     this.pauseTaken = null;
     this._restoreCount = 0;
@@ -693,6 +700,7 @@ export class RuntimeContext<T> {
     execCtx.startingJobs = 0;
     execCtx._skipNextCheckpoint = false;
     execCtx.beforeCheckpoint = [];
+    execCtx.objectIds = newObjectIds();
     execCtx.pauseRequested = false;
     execCtx.pauseTaken = null;
     execCtx._restoreCount = 0;
@@ -941,8 +949,13 @@ export class RuntimeContext<T> {
   restoreState(checkpoint: Checkpoint): void {
     const currentTokenStats = this.globals.getTokenStats();
 
-    const stack = reviveNative(checkpoint.stack);
-    const globals = reviveNative(checkpoint.globals);
+    // One table for every part, so two parts that stored one object get
+    // one object back. The table keeps the first copy of an object it
+    // reads, so the newest part is read first: the globals and the root
+    // frames are written after a paused branch's frames.
+    const restored = newRestoreTable();
+    const globals = reviveNative(checkpoint.globals, restored);
+    const stack = reviveStackNewestFirst(checkpoint.stack, restored);
 
     this.stateStack = StateStack.fromJSON(stack, this.clock);
     this.stateStack.deserializeMode();

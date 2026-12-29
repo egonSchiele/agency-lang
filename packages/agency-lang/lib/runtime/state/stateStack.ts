@@ -3,11 +3,18 @@ import type { HandlerEntry } from "../types.js";
 import type { QueuedReplyAttachment } from "../replyAttachments.js";
 import { guardFromJSON, TimeGuard } from "../guard.js";
 import { Checkpoint } from "../index.js";
-import { toTaggedJSON } from "../revivers/index.js";
+import { reviveNative, toTaggedJSON, toTaggedRecord } from "../revivers/index.js";
+import {
+  earlierPartOf,
+  newRestoreTable,
+  type ObjectIds,
+  type RestoreTable,
+} from "../revivers/objectIds.js";
+import { isPromptFrame, RUNTIME_LOCALS } from "./runtimeRecords.js";
 import { deepClone } from "../utils.js";
 import { type Clock, realClock } from "../clock.js";
 import type { StatelogClient } from "../../statelogClient.js";
-import type { GlobalStoreJSON } from "./globalStore.js";
+import { GlobalStore, type GlobalStoreJSON } from "./globalStore.js";
 import { ThreadStoreJSON } from "./threadStore.js";
 import {
   failResume,
@@ -50,18 +57,24 @@ export type BranchState = {
   // re-entries in the same run.
   guardsRehydrated?: boolean;
 
-  /** Per-branch GlobalStore snapshot, captured by `runInBranchAlsFrame`
-   *  when the branch body settles as an `Interrupt[]`. Persisted on
-   *  serialization so that on resume the branch sees the same globals
-   *  it had pre-interrupt instead of a fresh clone of the parent's
-   *  (now-possibly-stale) values. Populated for `shareGlobals: false`
-   *  branches that interrupt; absent for `shareGlobals: true` callers
-   *  (runPrompt's tool dispatch and user `shared: true`), which
-   *  pointer-share the parent's globals at every re-entry. */
+  /** The branch's own globals as a restore read them, with live values.
+   *  A resumed branch starts from these instead of a fresh clone of the
+   *  parent's (now-possibly-stale) values. Present after a restore for a
+   *  `shareGlobals: false` branch that was running or paused; absent for
+   *  `shareGlobals: true` callers (runPrompt's tool dispatch and user
+   *  `shared: true`), which pointer-share the parent's globals at every
+   *  re-entry. */
   globalsJSON?: GlobalStoreJSON;
 
-  /** Per-branch `activeStack` snapshot, captured alongside
-   *  `globalsJSON`. The threads registry itself is shared across
+  /** The branch's own globals, once the branch has started in this process.
+   *  A checkpoint writes them from here, with the run's object IDs, so an
+   *  object the branch's globals and its frames both hold is stored as one
+   *  object. Not serialized: after a restore `globalsJSON` holds the values
+   *  until the branch starts again. */
+  globals?: GlobalStore;
+
+  /** Per-branch `activeStack` snapshot, captured when the branch's body
+   *  settles as an interrupt. The threads registry itself is shared across
    *  branches and serialized once on the top-level frame; only the
    *  active-thread pointer is per-branch. Restored into a fresh
    *  `ThreadView` on resume so unguarded `llm()` / `userMessage()`
@@ -319,11 +332,16 @@ export class State {
   }
 
   /** The frame as a checkpoint stores it, with every value in its tagged
-   *  form. `fromJSON` takes live values, so `reviveNative` runs between. */
-  toJSON(): StateJSON {
+   *  form. `fromJSON` takes live values, so `reviveNative` runs between.
+   *
+   *  With `ids`, the program's values are stored with their object IDs:
+   *  arguments, locals, a finished branch's result and a branch's own
+   *  globals. The runtime's records get none (`runtimeRecords.ts`). */
+  toJSON(ids?: ObjectIds): StateJSON {
+    const ownIds = isPromptFrame(this.scopeName, this.moduleId) ? undefined : ids;
     const json: StateJSON = {
-      args: toTaggedJSON(this.args),
-      locals: toTaggedJSON(this.locals),
+      args: toTaggedRecord(this.args, ownIds),
+      locals: toTaggedRecord(this.locals, ownIds, RUNTIME_LOCALS),
       threads: this.threads ? toTaggedJSON(this.threads) : null,
       step: this.step,
       scopeName: this.scopeName,
@@ -343,21 +361,26 @@ export class State {
         if (branch.checkpoint) {
           branchJson.stack = branch.checkpoint.stack;
         } else {
-          branchJson.stack = branch.stack.toJSON();
+          branchJson.stack = branch.stack.toJSON(ids);
         }
 
         if (branch.interruptId) branchJson.interruptId = branch.interruptId;
         if (branch.interruptData) branchJson.interruptData = toTaggedJSON(branch.interruptData);
-        if (branch.result !== undefined) branchJson.result = toTaggedJSON(branch.result);
-        // Per-branch globals + activeStack snapshots captured by
-        // `runInBranchAlsFrame` so a resumed branch sees its own
-        // pre-interrupt state instead of a freshly-cloned parent.
-        // Absent for pointer-shared dials: `shareGlobals: true`
-        // (runPrompt tool dispatch + user `shared: true`) skips the
-        // globals snapshot; `shareThreads: true` (runPrompt only)
-        // skips the activeStack snapshot.
-        if (branch.globalsJSON !== undefined) {
-          branchJson.globalsJSON = toTaggedJSON(branch.globalsJSON);
+        if (branch.result !== undefined) {
+          branchJson.result = { result: toTaggedJSON(branch.result.result, ids) };
+        }
+        // A branch's own globals and its activeStack snapshot, so a resumed
+        // branch sees its own state instead of a freshly-cloned parent's.
+        // The globals come from the branch's live store when it has one in
+        // this process, and otherwise from what a restore gave it. Absent
+        // for pointer-shared dials: `shareGlobals: true` (runPrompt tool
+        // dispatch + user `shared: true`) has no globals of its own, and
+        // `shareThreads: true` (runPrompt only) has no activeStack
+        // snapshot.
+        if (branch.globals !== undefined) {
+          branchJson.globalsJSON = branch.globals.toTaggedJSON(ids);
+        } else if (branch.globalsJSON !== undefined) {
+          branchJson.globalsJSON = GlobalStore.tagged(branch.globalsJSON, ids);
         }
         if (branch.activeStack !== undefined) branchJson.activeStack = branch.activeStack;
         json.branches[key] = branchJson as BranchStateJSON;
@@ -481,6 +504,69 @@ export type TurnScope = "llm" | "turn";
 export type TurnMarks = { endTurn: boolean; scope: TurnScope; message: string | null };
 
 export const EMPTY_TURN_MARKS: TurnMarks = { endTurn: false, scope: "llm", message: null };
+
+/** `json` with live values, read with `table`, newest part first.
+ *
+ *  A paused branch's frames were written when it raised its interrupt. The
+ *  frame that holds the branch was written later, with every finished
+ *  branch's result and the branch's own globals, after its other branches
+ *  settled. A sibling can change an object in that time. So this stack's own
+ *  frames are read first, and each branch after them (`reviveBranch`). */
+export function reviveStackNewestFirst(json: StateStackJSON, table: RestoreTable): StateStackJSON {
+  const heldBack: { frame: number; key: string; branch: BranchStateJSON }[] = [];
+  const frames = (json.stack || []).map((frame, index) => {
+    if (!frame.branches) {
+      return frame;
+    }
+    const branches: Record<string, Partial<BranchStateJSON>> = {};
+    for (const [key, branch] of Object.entries(frame.branches)) {
+      const { stack: _stack, globalsJSON: _globals, ...written } = branch;
+      heldBack.push({ frame: index, key, branch });
+      branches[key] = written;
+    }
+    return { ...frame, branches };
+  });
+  const revived = reviveNative({ ...json, stack: frames }, table) as StateStackJSON;
+  for (const { frame, key, branch } of heldBack) {
+    const siblings = Object.values(json.stack[frame].branches!);
+    const goesOnAlone = siblings.filter(goesOn).length <= 1;
+    reviveBranch(branch, revived.stack[frame].branches![key], goesOnAlone ? table : undefined);
+  }
+  return revived;
+}
+
+/** True for a branch that runs again after a resume: one that paused, or
+ *  one that was still running when the checkpoint was written. */
+function goesOn(branch: BranchStateJSON): boolean {
+  return branch.result === undefined;
+}
+
+/** Reads `branch`'s own globals and its frames into `target`.
+ *
+ *  `parentTable` is the table its parent's frames were read with, given
+ *  when no other branch of that frame goes on after the resume. The branch
+ *  then shares its parent's objects: its globals are read with that table,
+ *  and its frames with a table for an earlier part (`earlierPartOf`), so an
+ *  object in them joins the parent's copy when the two are equal and stays
+ *  the branch's own when a sibling changed it before the checkpoint.
+ *
+ *  With no `parentTable`, a sibling goes on too. Either of them could
+ *  change an object after the resume, under a question the other already
+ *  had answered: a person approves "Ship order 1 to Alice St?", and a
+ *  sibling that was also paused then changes the address. So the branch
+ *  shares nothing with its parent or its siblings. Its frames and its own
+ *  globals, which no sibling can reach, still share with each other. */
+function reviveBranch(
+  branch: BranchStateJSON,
+  target: Partial<BranchStateJSON>,
+  parentTable: RestoreTable | undefined,
+): void {
+  const table = parentTable ?? newRestoreTable();
+  if (branch.globalsJSON !== undefined) {
+    target.globalsJSON = reviveNative(branch.globalsJSON, table);
+  }
+  target.stack = reviveStackNewestFirst(branch.stack, earlierPartOf(table));
+}
 
 export type StateStackJSON = {
   stack: StateJSON[];
@@ -1429,10 +1515,10 @@ export class StateStack {
     return { frame: position === -1 ? null : position, stepPath, number };
   }
 
-  toJSON(): StateStackJSON {
+  toJSON(ids?: ObjectIds): StateStackJSON {
     const json: StateStackJSON = {
       stack: this.stack.map((frame) => ({
-        ...frame.toJSON(),
+        ...frame.toJSON(ids),
         calledFrom: this.calledFromJSON(frame.calledFrom),
       })),
       other: toTaggedJSON(this.other),

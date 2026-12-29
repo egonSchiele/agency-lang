@@ -1,0 +1,203 @@
+{
+  "tests": [
+    {
+      "nodeName": "twoLocals",
+      "input": "",
+      "description": "two locals that held one list hold one list after the resume",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "[\"milk\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "localAndGlobal",
+      "input": "",
+      "description": "a local and a global that held one list hold one list after the resume",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "[\"milk\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "partOfAnObject",
+      "input": "",
+      "description": "a local that held a list inside an object still holds that list",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "[\"bread\",\"milk\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "argumentWithSecondName",
+      "input": "",
+      "description": "an argument and a second name for it stay one object when the caller builds the argument again",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "[\"bread\",\"milk\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "argumentTheCallerHolds",
+      "input": "",
+      "description": "a function still changes the caller's own object",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "[\"bread\",\"eggs\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "loopItemWithSecondName",
+      "input": "",
+      "description": "a loop item and a second name for it stay one object when the list is built again",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "2",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "boundIntoTwoFunctions",
+      "input": "",
+      "description": "a list bound into two functions and held by a variable stays one list",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "{\"size\":1,\"items\":[\"milk\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "twoListsThatLookAlike",
+      "input": "",
+      "description": "two lists with equal contents stay two lists",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "[]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "forwardedBlock",
+      "input": "",
+      "description": "a block passed through two functions still changes its own frame",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "{\"result\":\"ran\",\"count\":1}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "containsItself",
+      "input": "",
+      "description": "a pause refuses an object that contains itself, and names the variable",
+      "expectedError": "Cannot save \"order\" in a checkpoint: it contains itself."
+    },
+    {
+      "nodeName": "nestedTooDeeply",
+      "input": "",
+      "description": "a pause refuses a value nested deeper than a restore can read, and names the variable",
+      "expectedError": "Cannot save \"chain\" in a checkpoint: it is nested too deeply."
+    },
+    {
+      "nodeName": "functionNamedRunPrompt",
+      "input": "",
+      "description": "a program's own function named runPrompt keeps an argument and its second name as one object",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "[\"bread\",\"milk\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "staticArgumentWithSecondName",
+      "input": "",
+      "description": "a static passed as an argument stays the static, so a write to it still fails",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedError": "object is not extensible"
+    },
+    {
+      "nodeName": "boxBuiltAcrossAPause",
+      "input": "",
+      "description": "a block's argument and the value its function returns stay one object",
+      "interruptHandlers": [
+        {
+          "action": "approve"
+        }
+      ],
+      "expectedOutput": "\"╭─────╮\\n│     │\\n│ one │\\n│ two │\\n│     │\\n╰─────╯\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

@@ -31,6 +31,7 @@ import {
   type OpenCall,
   type ParentHeaders,
 } from "./agentClient.js";
+import { REMOTE_PAUSE_KEY } from "../state/runtimeRecords.js";
 import { sourceOfConnection, type HeldConnection } from "./heldConnections.js";
 import type {
   DecisionRequest,
@@ -54,7 +55,6 @@ type WaitingInterrupt = Pick<WireSerializedInterrupt, "interruptId" | "effect">;
 // `run()` keeps its own. A constant is safe because `_callAgentTool` calls
 // `_sendAgentCall` once: every call has a frame of its own. A second call
 // site in one frame would need a key for each.
-const REMOTE_PAUSE_KEY = "__remote_call_state_0";
 const REMOTE_BRANCH_KEY = "remote_0";
 
 function loadPause(frame: State): RemotePause | undefined {

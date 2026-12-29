@@ -21,8 +21,11 @@ import {
   where,
   type CommandDeps,
 } from "./commands.js";
+import { moduleGlobals, stackOf } from "./readers.js";
 import { resolveTarget, sessionWords } from "./target.js";
 import type { Next, Shown, Visit } from "./visit.js";
+
+const shared = (id: number, value: unknown) => ({ __nativeType: "Shared", id, value });
 
 /** The smallest checkpoint a reader can print: one frame, one local. */
 function smallCheckpoint(id: number, locals: Record<string, unknown> = { x: 1 }): Checkpoint {
@@ -586,5 +589,26 @@ describe("edit on an agent-shaped stop", () => {
         edits: [{ op: "setGuard", guard: { index: 0 }, branchPath: [], limit: 120000 }],
       },
     ]);
+  });
+});
+
+describe("a checkpoint written with object IDs", () => {
+  const withIds = (): Checkpoint => {
+    const list = shared(1, ["milk"]);
+    const stored = smallCheckpoint(1, { list, when: { __nativeType: "Date", id: 2, iso: "x" } });
+    stored.stack.stack[0]!.args = { order: shared(3, { items: list }) };
+    stored.stack.stack[0]!.moduleId = "mod.agency";
+    stored.globals.store = { "mod.agency": { shopping: list } };
+    return stored;
+  };
+
+  it("shows a frame's arguments and locals without their IDs", () => {
+    const [frame] = stackOf(withIds(), []);
+    expect(frame!.args).toEqual({ order: { items: ["milk"] } });
+    expect(frame!.locals).toEqual({ list: ["milk"], when: { __nativeType: "Date", iso: "x" } });
+  });
+
+  it("shows a module's globals without their IDs", () => {
+    expect(moduleGlobals(withIds(), [], "mod.agency")).toEqual({ shopping: ["milk"] });
   });
 });

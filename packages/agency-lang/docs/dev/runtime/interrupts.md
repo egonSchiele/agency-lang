@@ -128,7 +128,7 @@ save("secret")
 
 A pause inside `save("draft 2")` saves `round` as 2. If the runner asked `round < 2` again, the loop would be skipped, and `save("secret")` would be the next call to ask for a saved frame. It would take the frame of `save("draft 2")`, skip its own raise, and run on an approval given to something else (issue #1726).
 
-A `for` loop has the same problem with its list, so it also saves the round's item. The saved item is a copy, like every value that comes back from a checkpoint. On a resume the body gets the list's own item when the two are equal in the form a checkpoint stores (`sameInCheckpointForm` in `lib/runtime/utils.ts`), so a change the body makes to the item still reaches the list. It gets the saved item when the list has changed or is now too short. The rounds after the paused one read the list as it is at the resume.
+A `for` loop has the same problem with its list, so it also saves the round's item. On a resume the body gets the list's own item or the saved one by the rule a resumed call uses for an argument (`resumesWithSaved` in `lib/runtime/resumedValue.ts`, described in `docs/misc/stateStack.md`). When the two are equal in the form a checkpoint stores, it gets the list's own item, so a change the body makes to the item still reaches the list. It gets the saved item when the list has changed or is now too short, and when the body gave the saved item a second name. The rounds after the paused one read the list as it is at the resume.
 
 ### How end-of-iteration reset works
 

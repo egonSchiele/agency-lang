@@ -114,6 +114,7 @@ import {
 } from "./lock.js";
 import { bindNodeArgs } from "./nodeArgs.js";
 import { failure, type ResultFailure } from "./result.js";
+import { SUBPROCESS_PAYLOAD_KEY } from "./state/runtimeRecords.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -383,7 +384,6 @@ export type SubprocessResumePayload = {
 // constant is collision-safe: run() is an Agency function, so every
 // concurrent call has its own frame on its own branch stack. Callers go
 // through the accessors so frame internals stay encapsulated.
-const SUBPROCESS_PAYLOAD_KEY = "__subprocess_state_0";
 
 function saveSubprocessPayload(frame: State, payload: SubprocessResumePayload): void {
   frame.locals[SUBPROCESS_PAYLOAD_KEY] = payload;

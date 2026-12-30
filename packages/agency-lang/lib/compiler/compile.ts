@@ -218,7 +218,7 @@ export function compileSource(source: string, config: CompileSourceOptions): Com
     // And a condition that a rejected interrupt would make true.
     const rejectionConditions = rejectionConditionRefusals(
       liftedProgram.nodes,
-      info.returnedRejectionsByFunction ?? {},
+      info.returnedRejectionsByFunction,
     );
     if (rejectionConditions.length > 0) {
       return { success: false, errors: [formatErrors(rejectionConditions)] };

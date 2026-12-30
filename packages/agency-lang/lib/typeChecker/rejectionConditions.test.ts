@@ -5,7 +5,9 @@ import { compileSource } from "../compiler/compile.js";
 import { SymbolTable } from "../symbolTable.js";
 import { makeAgencyTempDir } from "../utils/agencyTempDir.js";
 import { safeDeleteDirectory } from "../utils.js";
+import { parseAgency } from "../parser.js";
 import { errorsWithCode } from "./castTestUtils.js";
+import { typeCheck } from "./index.js";
 
 /** The program from issue #1764, with a few more functions to use in
  *  conditions. `confirmDelete` is the function whose rejection is a failure. */
@@ -431,6 +433,29 @@ describe("the message", () => {
   });
 });
 
+describe("a program with no symbol table", () => {
+  /** The codes `typeCheck` reports when the caller passes a parsed program and
+   *  nothing else, as `agency doc` does when it cannot build a symbol table. */
+  const codes = (source: string) => {
+    const parsed = parseAgency(source, {}, false);
+    if (!parsed.success) {
+      throw new Error(parsed.message);
+    }
+    return typeCheck(parsed.result).errors.map((error) => error.code);
+  };
+
+  it("is still refused for the file's own functions", () => {
+    const body = `  if (confirmDelete()) {\n    deleteFiles()\n  }`;
+    expect(codes(inMain(body))).toContain("AG3032");
+  });
+
+  it("is still refused through a wrapper", () => {
+    expect(codes(askedInIf(`def asked(): boolean {\n  return confirmDelete()\n}`))).toContain(
+      "AG3032",
+    );
+  });
+});
+
 describe("across files", () => {
   let dir: string;
   beforeEach(() => {
@@ -476,6 +501,18 @@ describe("across files", () => {
     const errors = errorsOf(main);
     expect(errors).toContain("'wrapped' can raise an interrupt");
     expect(errors).toContain("'confirmDelete' can raise an interrupt");
+  });
+
+  it("refuses a function that a splice generated, which the symbol table does not hold", () => {
+    write(
+      "generator.agency",
+      `import { Code } from "std::agency"\n\nexport def makeConfirm(): Code {\n  return [|\n    def confirmDelete(): boolean {\n      interrupt("Delete the files?")\n      return true\n    }\n  |]\n}\n`,
+    );
+    const main = write(
+      "main.agency",
+      `import { makeConfirm } from "./generator.agency"\n\n$( makeConfirm() )\n\nnode main() {\n  if (confirmDelete()) {\n    print("deleted")\n  }\n}\n`,
+    );
+    expect(errorsOf(main)).toContain("AG3032: 'confirmDelete' can raise an interrupt.");
   });
 
   it("records the direct raises apart from everything a function can reach", () => {

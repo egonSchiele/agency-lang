@@ -111,7 +111,7 @@ export class TypeChecker {
   private jsImportedNames: Record<string, true> = {};
   private interruptEffectsByFunction: Record<string, InterruptEffect[]> = {};
   private unansweredEffectsByFunction: Record<string, InterruptEffect[]> = {};
-  private returnedRejectionsByFunction: Record<string, InterruptEffect[]> = {};
+  private returnedRejectionsByFunction: Record<string, InterruptEffect[]>;
   private capabilitiesByFunction: Record<string, Capability[]> = {};
   private symbolTable?: SymbolTable;
   private currentFile?: string;
@@ -158,7 +158,7 @@ export class TypeChecker {
     this.jsImportedNames = { ...resolved.jsImportedNames };
     this.interruptEffectsByFunction = resolved.interruptEffectsByFunction ?? {};
     this.unansweredEffectsByFunction = resolved.unansweredEffectsByFunction ?? {};
-    this.returnedRejectionsByFunction = resolved.returnedRejectionsByFunction ?? {};
+    this.returnedRejectionsByFunction = resolved.returnedRejectionsByFunction;
     this.capabilitiesByFunction = resolved.capabilitiesByFunction ?? {};
     this.symbolTable = resolved.symbolTable;
     this.currentFile = resolved.fromFile;

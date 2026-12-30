@@ -287,6 +287,13 @@ The list has its own field on `FunctionSymbol`, which the crawl fills with the
 function's own raises. It cannot start from `interruptEffects`, because the
 first view replaces that list with everything the function can reach.
 
+`buildCompilationUnit` gives the check its table, `returnedRejectionsByFunction`.
+The table is a required field, because the check would refuse nothing without
+one. `returnedRejectionsIn` fills it. It reads the file's own functions from the
+program and takes the imported ones from the symbol table. The symbol table
+never holds a function that a splice generated, and the program does. A caller
+with no symbol table still gets the file's own functions.
+
 The check goes by the name of the call, so it misses a stored result, a method,
 and a function in a variable. `lib/typeChecker/rejectionConditions.test.ts` has
 one test for each program it misses.

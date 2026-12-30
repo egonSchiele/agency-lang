@@ -781,7 +781,7 @@ function checkTreeRefusalsOrThrow(
     ...asyncRefusals(program.nodes),
     ...gotoRefusals(program.nodes),
     ...loopVariableRefusals(program.nodes),
-    ...rejectionConditionRefusals(program.nodes, info.returnedRejectionsByFunction ?? {}),
+    ...rejectionConditionRefusals(program.nodes, info.returnedRejectionsByFunction),
     ...docStringRefusals(program.nodes),
     ...codeFromStringRefusals(program.nodes, namesOwnedBy(program.nodes, info)),
     ...publicNodeRefusals(program.nodes),

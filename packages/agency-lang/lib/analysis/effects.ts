@@ -257,6 +257,51 @@ function summariesForFile(
     });
 }
 
+/**
+ * `returnedRejections` of every function `program` can call, by local name.
+ * `imported` holds the ones that come from the symbol table.
+ *
+ * The program's own functions are read from the tree here, and not from the
+ * symbol table, because a compile-time splice can add functions the table
+ * never sees. It also means a program with no symbol table still gets an
+ * answer for its own functions.
+ */
+export function returnedRejectionsIn(
+  program: AgencyProgram,
+  imported: Record<string, InterruptEffect[]>,
+): Record<string, InterruptEffect[]> {
+  const decorators = decoratorNamesByDef(program);
+  const fromImports = Object.entries(imported).map(([name, effects]): [string, PropagationNode] => [
+    name,
+    { effects: effectNames(effects), calleeKeys: [] },
+  ]);
+  const own = program.nodes
+    .filter((node): node is FunctionDefinition => node.type === "function")
+    .map((declaration): [string, PropagationNode] => {
+      const parameterNames = declaration.parameters.map((parameter) => parameter.name);
+      const { effects, callees } = collectReturnedRejections(declaration.body, parameterNames);
+      return [
+        declaredName(declaration.functionName),
+        { effects, calleeKeys: [...callees, ...decorators(declaration)] },
+      ];
+    });
+  // Null prototype: keys are names the user wrote. The program's own functions
+  // come last, so they win over an import of the same name.
+  const nodes: Record<string, PropagationNode> = Object.assign(
+    Object.create(null),
+    Object.fromEntries([...fromImports, ...own]),
+  );
+  return Object.assign(
+    Object.create(null),
+    Object.fromEntries(
+      Object.entries(propagateToFixpoint(nodes)).map(([name, node]) => [
+        name,
+        asEffects([...node.effects].sort()),
+      ]),
+    ),
+  );
+}
+
 /** The decorators written above each def, as callee names. A decorator tag
  *  lowers to a call of the decorator in the TypeChecker constructor, and the
  *  symbol table walks the tree before that, so the body holds no such call

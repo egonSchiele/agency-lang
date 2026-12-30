@@ -2,6 +2,8 @@
 // #1763). The person is asked, and every call runs once. `log` is saved in the
 // checkpoint, so a call that ran twice would be in it twice.
 
+import { note, noted, clearNotes } from "./helpers.mjs"
+
 let log: string[] = []
 
 def confirmDelete(): boolean {
@@ -152,4 +154,58 @@ node handlerApproves() {
     return approve()
   }
   return log
+}
+
+def confirm(question: string): boolean {
+  interrupt(question)
+  return true
+}
+
+// Two conditions in one body. The answer to the first must not answer the
+// second, and the handler must hear both. `catch false` turns a rejection into
+// a no.
+def readThenDelete(): string[] {
+  const ready = true
+  if (ready && (confirm("read?") catch false)) {
+    log.push("read")
+  }
+  if (ready && (confirm("delete?") catch false)) {
+    log.push("deleted")
+  }
+  return log
+}
+
+node personAnswersBoth() {
+  return readThenDelete()
+}
+
+node handlerHearsBoth() {
+  let heard: string[] = []
+  handle {
+    readThenDelete()
+  } with (request) {
+    heard.push(request.message)
+    if (request.message == "delete?") {
+      return reject()
+    }
+    return approve()
+  }
+  return { heard: heard, log: log }
+}
+
+def ask(): string {
+  note("ask started")
+  interrupt("go?")
+  return "yes"
+}
+
+// A plain TypeScript call before the one that pauses runs once. TypeScript
+// keeps its own notes, because a resume restores `log`.
+node plainCallFirst() {
+  clearNotes()
+  const ready = true
+  if (ready && note("payment") > 0 && ask() == "yes") {
+    log.push("paid")
+  }
+  return { log: log, did: noted() }
 }

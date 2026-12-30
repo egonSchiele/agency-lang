@@ -1,4 +1,4 @@
-import { agency } from "agency-lang/runtime";
+import { __call, agency, currentRun } from "agency-lang/runtime";
 
 // The driver puts the current case's signals here, and reads `recorded`
 // back afterwards.
@@ -28,6 +28,11 @@ export function overrunAndRequestPause() {
   overrun();
 }
 
+// The three helpers marked "with __call" call an Agency function the way
+// compiled code does. `agency.*` has no method for it, but `__call` is
+// exported, so TypeScript can catch what a pause throws.
+const callWithRun = (run, fn) => __call(run, fn, { type: "positional", args: [] });
+
 export async function twice(fn) {
   const run = agency.current();
   const first = await run.call(fn, "first");
@@ -35,10 +40,11 @@ export async function twice(fn) {
   return [first, second];
 }
 
+// With __call.
 export async function withFallback(fn) {
-  const run = agency.current();
+  const run = currentRun();
   try {
-    return await run.call(fn);
+    return await callWithRun(run, fn);
   } catch {
     return "fallback";
   }
@@ -65,10 +71,11 @@ export async function retries(fn) {
   throw new Error("gave up after 5 attempts");
 }
 
+// With __call.
 export async function cancelsInCatch(fn) {
-  const run = agency.current();
+  const run = currentRun();
   try {
-    return await run.call(fn);
+    return await callWithRun(run, fn);
   } catch {
     signals.cancel.abort();
     return "fallback";
@@ -85,10 +92,11 @@ export async function raisesInCatch(fn) {
   }
 }
 
+// With __call.
 export async function listOrEmpty(fn) {
-  const run = agency.current();
+  const run = currentRun();
   try {
-    return [await run.call(fn)];
+    return [await callWithRun(run, fn)];
   } catch {
     return [];
   }

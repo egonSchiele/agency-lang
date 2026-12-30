@@ -233,6 +233,55 @@
           "type": "exact"
         }
       ]
+    },
+    {
+      "nodeName": "personAnswersBoth",
+      "description": "The person is asked for each of two conditions",
+      "input": "",
+      "expectedOutput": "[\"read\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "read?"
+        },
+        {
+          "action": "reject",
+          "expectedMessage": "delete?"
+        }
+      ]
+    },
+    {
+      "nodeName": "handlerHearsBoth",
+      "description": "A handler is asked for each of two conditions, and its rejection holds",
+      "input": "",
+      "expectedOutput": "{\"heard\":[\"read?\",\"delete?\"],\"log\":[\"read\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "plainCallFirst",
+      "description": "A TypeScript call before the one that pauses runs once",
+      "input": "",
+      "expectedOutput": "{\"log\":[\"paid\"],\"did\":[\"payment\",\"ask started\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
     }
   ]
 }

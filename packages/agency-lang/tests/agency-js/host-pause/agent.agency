@@ -168,6 +168,26 @@ node extendedAfterAnswer(): string {
   }
 }
 
+// The handler calls a function before it gives the guard more time. The raise
+// inside `ask` is still waiting for its answer then, and must still get it.
+node handlerCallsOnResume(): string {
+  handle {
+    const result = guard(time: 60s, label: "report") {
+      return ask("inside the guard")
+    }
+    if (isFailure(result)) {
+      return "ran out of time"
+    }
+    return result.value
+  } with (e) {
+    if (e.effect == "std::guard") {
+      record(note("more time"))
+      return approve({ maxTime: 600000 })
+    }
+    return pass()
+  }
+}
+
 // 5. A pause is requested before a finalize block runs.
 
 def finalizing(): string {
@@ -356,6 +376,36 @@ node pauseInHelperSteps(): string {
   handle {
     saveEachInSteps(saveThenPause, ["secret", "draft"], "draft")
     record("after the helper")
+  } with rejectSecret
+  return "done"
+}
+
+// "secret" is rejected first, and then the pause lands inside "draft". The
+// resume must go back into "draft" and must not write "secret".
+node pauseAfterRejection(): string {
+  handle {
+    for (what in ["secret", "draft"]) {
+      const saved = try saveThenPause(what, "draft")
+    }
+    record("after the loop")
+  } with rejectSecret
+  return "done"
+}
+
+// Asks about "secret", which is rejected, and says to write "draft".
+def draftAfterSecret(): string {
+  const tried = try saveThenPause("secret", "draft")
+  return "draft"
+}
+
+// The right side of `??=` keeps both calls in one step. A pause inside the
+// second would make the resume call `draftAfterSecret` again, so the pause
+// waits for the statement after the save (`StateStack.whyPauseCannotResume`).
+node pauseInSharedStep(): string {
+  let saved: string | null = null
+  handle {
+    saved ??= saveThenPause(draftAfterSecret(), "draft")
+    record("after the save")
   } with rejectSecret
   return "done"
 }

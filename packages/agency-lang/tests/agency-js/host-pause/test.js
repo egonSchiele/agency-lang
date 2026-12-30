@@ -162,6 +162,7 @@ const results = {
     resumeWith: pauseOnFirstResume(),
     change: spendTheBudget,
   }),
+  handlerCallsOnResume: await runCase("handlerCallsOnResume", { change: spendTheBudget }),
   inFinalize: await runCase("inFinalize", pauseInside()),
   inFinalizeCall: await runCase("inFinalizeCall", pauseInside()),
   debuggerInFinalize: await letRun("debuggerInFinalize"),
@@ -179,10 +180,14 @@ const results = {
   pauseInLastRound: await runCase("pauseInLastRound", pauseInsideRecorded()),
   pauseInHelperLoop: await runCase("pauseInHelperLoop", pauseInsideRecorded()),
   pauseInHelperSteps: await runCase("pauseInHelperSteps", pauseInsideRecorded()),
-  // The same three nodes with no pause, to compare with.
+  pauseAfterRejection: await runCase("pauseAfterRejection", pauseInsideRecorded()),
+  pauseInSharedStep: await runCase("pauseInSharedStep", pauseInsideRecorded()),
+  // The same nodes with no pause, to compare with.
   lastRoundNoPause: await runCase("pauseInLastRound"),
   helperLoopNoPause: await runCase("pauseInHelperLoop"),
   helperStepsNoPause: await runCase("pauseInHelperSteps"),
+  afterRejectionNoPause: await runCase("pauseAfterRejection"),
+  sharedStepNoPause: await runCase("pauseInSharedStep"),
 };
 
 writeFileSync("__result.json", JSON.stringify(results, null, 2));

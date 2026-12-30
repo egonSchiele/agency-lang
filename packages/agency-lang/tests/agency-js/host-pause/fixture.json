@@ -76,6 +76,15 @@
     "recorded": [],
     "value": "answered"
   },
+  "handlerCallsOnResume": {
+    "stops": [
+      "asked inside the guard"
+    ],
+    "recorded": [
+      "note more time"
+    ],
+    "value": "asked inside the guard"
+  },
   "inFinalize": {
     "stops": [
       "paused with 0 guards"
@@ -206,6 +215,32 @@
     ],
     "value": "done"
   },
+  "pauseAfterRejection": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [
+      "asked secret",
+      "asked draft",
+      "resumed",
+      "wrote draft",
+      "after the loop"
+    ],
+    "value": "done"
+  },
+  "pauseInSharedStep": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [
+      "asked secret",
+      "asked draft",
+      "wrote draft",
+      "resumed",
+      "after the save"
+    ],
+    "value": "done"
+  },
   "lastRoundNoPause": {
     "stops": [],
     "recorded": [
@@ -234,6 +269,26 @@
       "asked draft",
       "wrote draft",
       "after the helper"
+    ],
+    "value": "done"
+  },
+  "afterRejectionNoPause": {
+    "stops": [],
+    "recorded": [
+      "asked secret",
+      "asked draft",
+      "wrote draft",
+      "after the loop"
+    ],
+    "value": "done"
+  },
+  "sharedStepNoPause": {
+    "stops": [],
+    "recorded": [
+      "asked secret",
+      "asked draft",
+      "wrote draft",
+      "after the save"
     ],
     "value": "done"
   }

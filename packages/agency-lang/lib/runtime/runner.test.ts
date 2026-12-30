@@ -1869,6 +1869,55 @@ describe("a resumed step that stops again", () => {
   });
 });
 
+describe("a resume that does not make the paused call again", () => {
+  const question = (message: string) => [interrupt({ message, effect: "demo::ask" } as any)];
+
+  /** Runs step 0 of `main`, whose body is `body`. */
+  async function runMain(stack: StateStack, body: (run: Run) => Promise<unknown>) {
+    const frame = stack.getNewState();
+    const threads = new ThreadStore();
+    const runner = new Runner(makeMockCtx(), frame, { stack, threads });
+    const step = runner.step(0, testRun(), async (_runner, run) => void (await body(run)));
+    const error = await step.then(
+      () => undefined,
+      (thrown: Error) => thrown,
+    );
+    return { runner, error };
+  }
+
+  /** A stack restored from a pause inside `ask`, which `main` called. */
+  async function pausedInAsk(): Promise<StateStack> {
+    const stack = new StateStack();
+    stack.nodesTraversed = ["main"];
+    const ask = (run: Run) => {
+      stack.getNewState(nextCall(run.calls));
+      return question("from ask");
+    };
+    const { runner } = await runMain(stack, (run) =>
+      __call(run, () => ask(run), { type: "positional", args: [] }),
+    );
+    expect(runner.stoppedOnInterrupts).toBe(true);
+    const saved = StateStack.fromJSON(JSON.parse(JSON.stringify(stack.toJSON())));
+    saved.deserializeMode();
+    return saved;
+  }
+
+  it("fails when the step ends without the call", async () => {
+    const { error } = await runMain(await pausedInAsk(), async () => "nothing to ask");
+    expect(error?.message).toMatch(/did not call it again/);
+  });
+
+  // The step stops on a question of its own here, so its body never ends. If
+  // the run paused for that question, the answer to the first one would be
+  // lost, and the two would take turns asking.
+  it("fails when the step pauses on something else", async () => {
+    const { error } = await runMain(await pausedInAsk(), (run) =>
+      __call(run, () => question("something else"), { type: "positional", args: [] }),
+    );
+    expect(error?.message).toMatch(/did not call it again/);
+  });
+});
+
 describe("Runner — a call that pauses in part of a statement", () => {
   const questions = [interrupt({ message: "go on?", effect: "demo::ask" } as any)];
 

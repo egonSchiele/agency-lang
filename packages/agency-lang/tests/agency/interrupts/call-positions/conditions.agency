@@ -1,6 +1,9 @@
 // A call in a condition can pause, wherever it sits in the condition (issue
 // #1763). The person is asked, and every call runs once. `log` is saved in the
 // checkpoint, so a call that ran twice would be in it twice.
+//
+// The conditions compare with `== true` because the compiler refuses a bare
+// `confirmDelete()` there (AG3032). A rejection would count as true.
 
 import { note, noted, clearNotes } from "./helpers.mjs"
 
@@ -29,7 +32,7 @@ def askWord(): string {
 
 node rightOfAnd() {
   const ready = true
-  if (ready && confirmDelete()) {
+  if (ready && confirmDelete() == true) {
     log.push("deleted")
   }
   return log
@@ -37,7 +40,7 @@ node rightOfAnd() {
 
 node secondCallPauses() {
   const ready = true
-  if (ready && load() && confirmDelete()) {
+  if (ready && load() && confirmDelete() == true) {
     log.push("deleted")
   }
   return log
@@ -45,7 +48,7 @@ node secondCallPauses() {
 
 node insideAnOr() {
   const ready = true
-  if (ready && (isAdmin() || confirmDelete())) {
+  if (ready && (isAdmin() || confirmDelete() == true)) {
     log.push("deleted")
   }
   return log
@@ -53,7 +56,7 @@ node insideAnOr() {
 
 node bothPause() {
   const ready = true
-  if (ready && confirmDelete() && confirmDelete()) {
+  if (ready && confirmDelete() == true && confirmDelete() == true) {
     log.push("deleted")
   }
   return log
@@ -61,7 +64,7 @@ node bothPause() {
 
 node leftDecides() {
   const ready = false
-  if (ready && load() && confirmDelete()) {
+  if (ready && load() && confirmDelete() == true) {
     log.push("deleted")
   }
   return log
@@ -69,7 +72,7 @@ node leftDecides() {
 
 node negated() {
   const ready = true
-  if (!(ready && confirmDelete())) {
+  if (!(ready && confirmDelete() == true)) {
     log.push("kept")
   } else {
     log.push("deleted")
@@ -81,7 +84,7 @@ node elseIf() {
   const ready = true
   if (!ready) {
     log.push("not ready")
-  } else if (load() && confirmDelete()) {
+  } else if (load() && confirmDelete() == true) {
     log.push("deleted")
   }
   return log
@@ -97,7 +100,7 @@ node methodCall() {
 
 node ifExpression() {
   const ready = true
-  const word = if ready && confirmDelete() then askWord() else "no"
+  const word = if ready && confirmDelete() == true then askWord() else "no"
   return { word: word, log: log }
 }
 
@@ -126,14 +129,14 @@ node matchedMethodCall() {
 node matchGuard() {
   const ready = true
   const arm = match(1) {
-    n if (ready && load() && confirmDelete()) => "guarded"
+    n if (ready && load() && confirmDelete() == true) => "guarded"
     _ => "other"
   }
   return { arm: arm, log: log }
 }
 
 def deleteIfReady(ready: boolean): string {
-  if (ready && load() && confirmDelete()) {
+  if (ready && load() && confirmDelete() == true) {
     return "deleted"
   }
   return "kept"
@@ -146,7 +149,7 @@ node inFunction() {
 node handlerApproves() {
   const ready = true
   handle {
-    if (ready && load() && confirmDelete()) {
+    if (ready && load() && confirmDelete() == true) {
       log.push("deleted")
     }
   } with (request) {

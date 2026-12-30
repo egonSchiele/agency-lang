@@ -10,6 +10,7 @@ import {
 } from "../compilationUnit.js";
 import { AgencyConfig } from "../config/config.js";
 import {
+  AgencyNode,
   AgencyProgram,
   FunctionDefinition,
   GraphNodeDefinition,
@@ -31,6 +32,7 @@ import { asyncRefusals } from "./asyncChecks.js";
 import { docStringRefusals, nodeDocStringErrors } from "./docStringConstants.js";
 import { gotoRefusals } from "./gotoChecks.js";
 import { loopVariableRefusals } from "./loopVariableChecks.js";
+import { rejectionConditionRefusals } from "./rejectionConditions.js";
 import { buildFlowGraphs } from "./flowBuilder.js";
 import { checkScopes } from "./checker.js";
 import { isAssignable as _isAssignable } from "./assignability.js";
@@ -109,6 +111,7 @@ export class TypeChecker {
   private jsImportedNames: Record<string, true> = {};
   private interruptEffectsByFunction: Record<string, InterruptEffect[]> = {};
   private unansweredEffectsByFunction: Record<string, InterruptEffect[]> = {};
+  private returnedRejectionsByFunction: Record<string, InterruptEffect[]>;
   private capabilitiesByFunction: Record<string, Capability[]> = {};
   private symbolTable?: SymbolTable;
   private currentFile?: string;
@@ -155,6 +158,7 @@ export class TypeChecker {
     this.jsImportedNames = { ...resolved.jsImportedNames };
     this.interruptEffectsByFunction = resolved.interruptEffectsByFunction ?? {};
     this.unansweredEffectsByFunction = resolved.unansweredEffectsByFunction ?? {};
+    this.returnedRejectionsByFunction = resolved.returnedRejectionsByFunction;
     this.capabilitiesByFunction = resolved.capabilitiesByFunction ?? {};
     this.symbolTable = resolved.symbolTable;
     this.currentFile = resolved.fromFile;
@@ -199,6 +203,22 @@ export class TypeChecker {
       inferReturnTypeFor: (name, def) => inferReturnTypeFor(name, def, ctx),
     };
     return ctx;
+  }
+
+  /** Refusals that read the tree and no types, like the unwrap refusals. The
+   *  compile path calls them too, when the type checker is off. */
+  private treeRefusals(programNodes: AgencyNode[]): TypeCheckError[] {
+    return [
+      // Where `async f()` cannot go (AG1026 to AG1033).
+      ...asyncRefusals(programNodes),
+      // A `goto` inside a block (AG1036).
+      ...gotoRefusals(programNodes),
+      // A `for` loop's variable is not assigned or declared again in its loop
+      // (AG4015, AG4016).
+      ...loopVariableRefusals(programNodes),
+      // A call whose rejection would count as true is not a condition (AG3032).
+      ...rejectionConditionRefusals(programNodes, this.returnedRejectionsByFunction),
+    ];
   }
 
   check(): TypeCheckResult {
@@ -421,14 +441,7 @@ export class TypeChecker {
     checkPublicNodes(ctx);
     checkCastPositions(ctx);
     checkUnwraps(scopes, ctx);
-    // Where `async f()` cannot go (AG1026 to AG1033). Tree-only, like the
-    // unwrap refusals, and called from the compile path too.
-    ctx.errors.push(...asyncRefusals(ctx.programNodes));
-    // A `goto` inside a block (AG1036). Tree-only too.
-    ctx.errors.push(...gotoRefusals(ctx.programNodes));
-    // A `for` loop's variable is not assigned or declared again in its loop
-    // (AG4015, AG4016). Tree-only too.
-    ctx.errors.push(...loopVariableRefusals(ctx.programNodes));
+    ctx.errors.push(...this.treeRefusals(ctx.programNodes));
 
     // Defaulted parameters must come last (positional binding makes a
     // required-after-defaulted parameter silently unfillable).

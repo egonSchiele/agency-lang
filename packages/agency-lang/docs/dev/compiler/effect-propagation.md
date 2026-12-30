@@ -18,6 +18,9 @@ AG3013 through AG3015 for a `raises` clause that is exceeded, and AG3016 for a
 `finalize` block. Handler parameter typing reads it too, which is how a
 `handle` block knows what its parameter can be.
 
+One more check, AG3032, reads a narrower list built by the same pass. See
+"The fourth view" below.
+
 ## The two steps, and where they used to meet
 
 The list is built in two places.
@@ -125,7 +128,7 @@ re-exports so a barrel's own copy is correct too.
 
 ## One build, many views
 
-This section is about a table's view of one file, from `SymbolTable.viewFrom`. It is a different thing from the three effect views described in the sections around it.
+This section is about a table's view of one file, from `SymbolTable.viewFrom`. It is a different thing from the four effect views described in the sections around it.
 
 A compile of the stdlib, and `agency doc` over a folder, each build one symbol table for the whole run, with `SymbolTable.buildForRun`. A user compile uses the table its compile closure already builds (`closure.symbolTable`), so every file in a user directory reads that one table too. Each file then works from `table.viewFrom(file)`. A view is a smaller table. It holds the files a crawl starting at that file reaches, in the order the crawl reaches them. So a view holds the same files, in the same order, as `SymbolTable.build(file)` would.
 
@@ -156,7 +159,7 @@ Every file in a run shares the same symbol objects and effect declarations, and 
 
 ## The second view: unanswered effects
 
-The pass runs twice, once per entry in `EFFECT_VIEWS` (`lib/analysis/effects.ts`).
+The pass runs once per entry in `EFFECT_VIEWS` (`lib/analysis/effects.ts`).
 The first run fills `sym.interruptEffects` as described above. The second fills
 `sym.unansweredEffects`, and differs in one way: it reads each body with
 `collectUnansweredFacts`, which drops any raise or call that sits inside a
@@ -225,6 +228,75 @@ imports and from the tags for the file's own functions, and the invariant
 below holds for it: the checker may find more than the pass, and may not
 find fewer.
 `lib/analysis/effectsOracle.test.ts` checks that too.
+
+## The fourth view: rejections a function hands back
+
+The pass runs a fourth time to answer this question: when an interrupt is
+rejected, can the caller of this function get the failure as the result?
+
+```
+def confirmDelete(): boolean {
+  return interrupt my::delete("Delete the files?", { path: "/data" })
+  return true
+}
+
+def sentinelExists(dir: string): boolean {
+  const found = read(join(dir, "sentinel.txt")) with approve
+  return isSuccess(found)
+}
+```
+
+`confirmDelete` can, so its `returnedRejections` is `[my::delete]`.
+`sentinelExists` cannot, because it always returns a boolean. Its
+`returnedRejections` is empty, although its `interruptEffects` is `[std::read]`.
+
+AG3032 reads this list. A failure is an object, so it counts as true, and
+`if (confirmDelete())` would run its body after the person says no
+(issue #1764). `rejectionConditionRefusals` in
+`lib/typeChecker/rejectionConditions.ts` refuses such a condition. The compile
+path runs it whether or not the type checker is on.
+
+`collectReturnedRejections` in `lib/analysis/bodyFacts.ts` reads one body. A
+function hands a rejection back in three cases:
+
+1. The body has an `interrupt` or a `raise`.
+2. The body has `return f()`, and `f` hands one back. The value is read through
+   casts, pipes, `try`, both sides of `&&`, `||` and `??`, and the right side of
+   `catch`.
+3. The body has `f()?`, and `f` hands one back.
+
+Five details of the reading:
+
+- A body with its own `return` does not count, such as a `map` block or a
+  `guard`. A rejection there ends the block, and the function carries on.
+  `isInBodyWithOwnReturn` in `lib/utils/bodiesWithOwnReturn.ts` decides this,
+  and the `goto` check uses it too.
+- A `handle` block in the function does count, unlike in the second view. A
+  handler further out can still reject what this one approves.
+- A decorator does not change the answer. The body of a decorated function
+  counts as its own body, although it later becomes a block passed to the
+  decorator. Many decorators return the block's failure unchanged. The cost is
+  that a function is refused even when its decorator turns the failure into
+  `false`.
+- Variables are not followed. `env` in `stdlib/system.agency` stores a result,
+  checks it with `isFailure`, and then returns it. `if (env("HOME"))` is
+  correct, and following the variable would refuse it.
+- Nodes have no list. A call to a node never returns to its caller.
+
+The list has its own field on `FunctionSymbol`, which the crawl fills with the
+function's own raises. It cannot start from `interruptEffects`, because the
+first view replaces that list with everything the function can reach.
+
+`buildCompilationUnit` gives the check its table, `returnedRejectionsByFunction`.
+The table is a required field, because the check would refuse nothing without
+one. `returnedRejectionsIn` fills it. It reads the file's own functions from the
+program and takes the imported ones from the symbol table. The symbol table
+never holds a function that a splice generated, and the program does. A caller
+with no symbol table still gets the file's own functions.
+
+The check goes by the name of the call, so it misses a stored result, a method,
+and a function in a variable. `lib/typeChecker/rejectionConditions.test.ts` has
+one test for each program it misses.
 
 ## Which tree each side sees
 

@@ -71,7 +71,7 @@ node rangeFromAMethod() {
 
 node whileCondition() {
   let round = 0
-  while (round < 2 && load("check") && askTrue()) {
+  while (round < 2 && load("check") && askTrue() == true) {
     round = round + 1
     log.push("round ${round}")
   }

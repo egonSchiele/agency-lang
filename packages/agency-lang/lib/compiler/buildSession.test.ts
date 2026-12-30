@@ -42,6 +42,9 @@ function errorOf(compiled: CompiledToRun<string | null>): string {
   return compiled.errors.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
 }
 
+const CONFIRM_IN_IF =
+  'def sure(): boolean {\n  interrupt("sure?")\n  return true\n}\n\nnode main() {\n  if (sure()) {\n    return "deleted"\n  }\n  return "kept"\n}\n';
+
 // Back-date a file so any re-emit measurably moves its mtime, independent
 // of filesystem timestamp granularity vs compile duration.
 const BACKDATE = new Date("2020-01-01T00:00:00Z");
@@ -59,6 +62,16 @@ function emitCount(spy: ReturnType<typeof vi.spyOn>, sourceName: string): number
 
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+test("a comment that turns the type checker off does not turn AG3032 off (#1764)", () => {
+  const source = `// @tc-nocheck\n${CONFIRM_IN_IF.replace("  if (sure", "  // @tc-ignore\n  if (sure")}`;
+  const file = path.join(writeTempDir({ "main.agency": source }), "main.agency");
+  const compiled = createBuildSession().compile(
+    { typechecker: { enabled: true, strict: true } },
+    { entries: [file], quiet: true },
+  );
+  expect(errorOf(compiled)).toContain("AG3032");
 });
 
 describe("tree refusals run with the type checker off", () => {
@@ -99,6 +112,12 @@ describe("tree refusals run with the type checker off", () => {
     );
     expect(error).toContain("AG4016");
     expect(error).toContain(`${file}:3:`);
+  });
+
+  test("a call whose rejection would count as true fails with AG3032 (#1764)", () => {
+    const { file, error } = refusal(CONFIRM_IN_IF);
+    expect(error).toContain("AG3032");
+    expect(error).toContain(`${file}:7:`);
   });
 
   test("declaring a for loop's variable again fails with AG4015 (#1754)", () => {

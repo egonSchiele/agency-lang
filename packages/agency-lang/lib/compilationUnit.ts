@@ -22,6 +22,7 @@ import type {
   SymbolTable,
 } from "./symbolTable.js";
 import { collectTypeAliasTags } from "./symbolTable.js";
+import { returnedRejectionsIn } from "./analysis/effects.js";
 import type { Capability } from "./host/host.js";
 import type { RequiredHostFunction } from "./runtime/hostFunctions.js";
 import { moduleIdFor } from "./config/moduleId.js";
@@ -168,6 +169,11 @@ export type CompilationUnit = {
   interruptEffectsByFunction?: Record<string, InterruptEffect[]>;
   /** Same keys, but only the effects nothing inside the callable answers. */
   unansweredEffectsByFunction?: Record<string, InterruptEffect[]>;
+  /** For each function, not node, that the file can call: the effects it can
+   *  hand back to its caller as a failure when they are rejected. Always
+   *  filled, because AG3032 would refuse nothing without it. Built without a
+   *  symbol table, it holds the file's own functions and no imported ones. */
+  returnedRejectionsByFunction: Record<string, InterruptEffect[]>;
   /** Same keys: what each callable needs from the host, its own
    *  `@capabilities` tag unioned over everything it calls. */
   capabilitiesByFunction?: Record<string, Capability[]>;
@@ -282,10 +288,14 @@ export function buildCompilationUnit(
     requiredHostFunctions: [],
     destructiveFunctions: {},
     idempotentFunctions: {},
+    returnedRejectionsByFunction: {},
     sourceText,
   };
 
   unit.requiredHostFunctions = requiredHostFunctionsOf(program, symbolTable, fromFile);
+  // Without a symbol table there are no imported functions to add. The branch
+  // below replaces this when there is one.
+  unit.returnedRejectionsByFunction = returnedRejectionsIn(program, {});
 
   // Top-level pass: collect functions, graph nodes, imports.
   for (const node of program.nodes) {
@@ -413,6 +423,10 @@ export function buildCompilationUnit(
     unit.interruptEffectsByFunction = fieldTable(callables, "interruptEffects");
     unit.unansweredEffectsByFunction = fieldTable(callables, "unansweredEffects");
     unit.capabilitiesByFunction = fieldTable(callables, "capabilities");
+    unit.returnedRejectionsByFunction = returnedRejectionsIn(
+      program,
+      fieldTable(callables.filter(isVisibleFunction), "returnedRejections"),
+    );
     unit.symbolTable = symbolTable;
   }
 
@@ -525,7 +539,11 @@ export function collectAliasNames(t: VariableType, out: string[]): void {
   });
 }
 
-type VisibleCallable = { localName: string; symbol: FunctionSymbol | NodeSymbol };
+type Visible<S extends FunctionSymbol | NodeSymbol> = { localName: string; symbol: S };
+type VisibleCallable = Visible<FunctionSymbol | NodeSymbol>;
+
+const isVisibleFunction = (entry: VisibleCallable): entry is Visible<FunctionSymbol> =>
+  entry.symbol.kind === "function";
 
 const isCallableSymbol = (symbol: SymbolInfo): symbol is FunctionSymbol | NodeSymbol =>
   symbol.kind === "function" || symbol.kind === "node";
@@ -555,13 +573,13 @@ function callablesVisibleFrom(
 
 /** One field of every visible callable's symbol, keyed by the name the
  *  file calls it. A callable whose symbol lacks the field is left out. */
-function fieldTable<K extends "interruptEffects" | "unansweredEffects" | "capabilities">(
-  callables: VisibleCallable[],
+function fieldTable<S extends FunctionSymbol | NodeSymbol, K extends keyof S>(
+  callables: Visible<S>[],
   field: K,
-): Record<string, NonNullable<(FunctionSymbol | NodeSymbol)[K]>> {
+): Record<string, NonNullable<S[K]>> {
   // Null prototype: keys are names the user wrote, and readers index the
   // table with a called name such as `hasOwnProperty`.
-  const table: Record<string, NonNullable<(FunctionSymbol | NodeSymbol)[K]>> = Object.create(null);
+  const table: Record<string, NonNullable<S[K]>> = Object.create(null);
   for (const { localName, symbol } of callables) {
     const value = symbol[field];
     if (value) {

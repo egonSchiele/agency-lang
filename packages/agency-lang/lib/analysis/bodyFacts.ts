@@ -6,12 +6,15 @@
  * two separate answers is how effects came to mean different things on either
  * side of an import (GitHub issue 680).
  *
- * Leaf module: it may import the walker and type declarations, nothing else.
+ * Leaf module: it may import the walker, the body helpers next to it in
+ * lib/utils, and type declarations, nothing else.
  */
+import { isInBodyWithOwnReturn } from "../utils/bodiesWithOwnReturn.js";
 import { walkNodes, type WalkAncestor } from "../utils/node.js";
 import type { AgencyNode, Expression } from "../types.js";
 import type { FunctionCall } from "../types/function.js";
-import type { ValueAccess } from "../types/access.js";
+import { isUnwrapElement, type ValueAccess } from "../types/access.js";
+import type { BinOpExpression } from "../types/binop.js";
 import type { InterruptStatement } from "../types/interruptStatement.js";
 import type { GotoStatement } from "../types/gotoStatement.js";
 import type { HandleBlock } from "../types/handleBlock.js";
@@ -64,6 +67,97 @@ export function collectUnansweredFacts(body: AgencyNode[]): BodyFacts {
     .map((visit) => passedName(visit.node, visit.ancestors))
     .filter((name): name is string => name !== null);
   return { ...facts, callees: unique([...facts.callees, ...passed]) };
+}
+
+/** What `collectReturnedRejections` reads from a body. */
+export type ReturnedRejections = {
+  /** Effects this body raises itself. Rejecting one ends the function. */
+  effects: string[];
+  /** Local names of the functions whose failure this body returns. */
+  callees: string[];
+};
+
+/**
+ * What a function can hand back to its caller when an interrupt is rejected.
+ * A rejection ends the function that raised the interrupt, and that function
+ * returns a failure. The failure reaches the caller of this body when the body
+ * raises the interrupt itself, or passes on the failure of a function it calls:
+ *
+ *     interrupt my::delete("?", {})    // raises it itself
+ *     return confirmDelete()           // passes it on
+ *     confirmDelete()?                 // passes it on
+ *
+ * A body with its own `return` keeps the failure to itself, so nothing inside
+ * a `map` block counts (`isInBodyWithOwnReturn`).
+ *
+ * A `handle` block changes nothing here, which is the difference from
+ * `collectUnansweredFacts`: a handler further out can still reject what this
+ * one approves. The reading does not follow variables, because a function that
+ * stores a result usually looks at it before returning it.
+ *
+ * `parameterNames` are the parameters of the function. A call to one of them
+ * does not call the top-level function of the same name.
+ */
+export function collectReturnedRejections(
+  body: AgencyNode[],
+  parameterNames: string[],
+): ReturnedRejections {
+  const visits: Visit[] = [...walkNodes(body)].filter(
+    (visit) => !isInBodyWithOwnReturn(visit.ancestors, visit.node),
+  );
+  const callees = visits.flatMap((visit) => calleesHandedBack(visit.node));
+  return {
+    effects: unique(visits.filter(isInterrupt).map((visit) => visit.node.effect)),
+    callees: unique(callees).filter((name) => !parameterNames.includes(name)),
+  };
+}
+
+/** The functions whose failure ends the function at `node`: the ones in
+ *  `return f()` and the one in `f()?`. */
+function calleesHandedBack(node: AgencyNode): string[] {
+  if (node.type === "returnStatement") {
+    return calleesOfValue(node.value);
+  }
+  if (node.type === "valueAccess" && node.chain.length > 0 && isUnwrapElement(node.chain[0])) {
+    return calleesOfValue(node.base);
+  }
+  return [];
+}
+
+/** The functions whose result can be the value of `value` as it is. */
+function calleesOfValue(value: AgencyNode | undefined): string[] {
+  switch (value?.type) {
+    case "functionCall":
+      return [value.functionName];
+    case "castExpression":
+      return calleesOfValue(value.expression);
+    case "tryExpression":
+      return calleesOfValue(value.call);
+    case "binOpExpression":
+      return calleesOfOperands(value);
+    default:
+      return [];
+  }
+}
+
+function calleesOfOperands({ operator, left, right }: BinOpExpression): string[] {
+  switch (operator) {
+    case "&&":
+    case "||":
+    case "??":
+      return [...calleesOfValue(left), ...calleesOfValue(right)];
+    case "catch":
+      return calleesOfValue(right);
+    case "|>":
+      // A pipe stops at a failure and returns it, so both sides count. The
+      // right side can be a bare name: `path |> confirmPath`.
+      return [
+        ...calleesOfValue(left),
+        ...(right.type === "variableName" ? [right.value] : calleesOfValue(right)),
+      ];
+    default:
+      return [];
+  }
 }
 
 /**

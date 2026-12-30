@@ -1,0 +1,134 @@
+{
+  "tests": [
+    {
+      "nodeName": "catchFalse",
+      "description": "`catch false`: a person rejects, and the body does not run",
+      "input": "",
+      "expectedOutput": "\"kept\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "reject",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "catchFalse",
+      "description": "`catch false`: a person approves, and the body runs",
+      "input": "",
+      "expectedOutput": "\"deleted\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "equalsTrue",
+      "description": "`== true`: a person rejects, and the body does not run",
+      "input": "",
+      "expectedOutput": "\"kept\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "reject",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "equalsTrue",
+      "description": "`== true`: a person approves, and the body runs",
+      "input": "",
+      "expectedOutput": "\"deleted\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "handlerRejects",
+      "description": "`catch false`: a handler rejects, and the body does not run",
+      "input": "",
+      "expectedOutput": "[\"kept\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "catchBesideAnd",
+      "description": "`(confirmDelete() catch false) && ready`: approved, but `ready` is false",
+      "input": "",
+      "expectedOutput": "\"kept\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Delete the files?"
+        }
+      ]
+    },
+    {
+      "nodeName": "nameAsCondition",
+      "description": "`catch false` on a function that returns a string: rejected",
+      "input": "",
+      "expectedOutput": "\"no name\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "reject",
+          "expectedMessage": "Read the name?"
+        }
+      ]
+    },
+    {
+      "nodeName": "nameAsCondition",
+      "description": "`catch false` on a function that returns a string: approved",
+      "input": "",
+      "expectedOutput": "\"has a name\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "Read the name?"
+        }
+      ]
+    }
+  ]
+}

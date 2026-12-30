@@ -114,6 +114,7 @@ or suppress a type-checker one on the next line with `// @tc-ignore AG####`.
 | [AG3029](effects.md#ag3029) | &#123;kind&#125; '&#123;name&#125;' needs the &#123;capability&#125; capability, which the &#123;platform&#125; platform does not have. &#123;path&#125; |
 | [AG3030](effects.md#ag3030) | &#123;kind&#125; '&#123;name&#125;' raises effect '&#123;effect&#125;', which exceeds its declared 'raises &#123;declared&#125;'. It is raised by decorator '&#123;decorator&#125;'. Add '&#123;effect&#125;' to the clause. |
 | [AG3031](effects.md#ag3031) | `@alwaysPrefix(&#123;field&#125;)` on effect `&#123;effect&#125;` needs a list field, and `&#123;field&#125;` is not one. |
+| [AG3032](effects.md#ag3032) | '&#123;fn&#125;' can raise an interrupt&#123;effects&#125;. If the interrupt is rejected, the call returns a failure, and a failure counts as true here. Write `(&#123;call&#125; catch false)` instead. |
 
 ## Names, scope, and reserved words
 

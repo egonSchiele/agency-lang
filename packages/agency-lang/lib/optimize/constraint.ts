@@ -21,6 +21,8 @@ export function makeProbeUnit(typeAliases: Record<string, TypeAliasEntry>): Comp
     requiredHostFunctions: [],
     destructiveFunctions: {},
     idempotentFunctions: {},
+    // The probe declares and imports no functions, so none can be called.
+    returnedRejectionsByFunction: {},
     importedFunctions: {},
     jsImportedNames: {},
   };

@@ -208,6 +208,9 @@ export def unaliasModel(name: string): string raises <std::write> {
   Deletes a cached file without removing its aliases. Returns false if
   the target is missing or is a directory. Use `unaliasModel` when you only
   want to remove the short name.
+
+  If the interrupt is rejected, the call returns a failure. To use it as a
+  condition, write `if (removeModel("model.gguf") == true)`.
 */
 @capabilities(fileRead, fileWrite)
 export def removeModel(name: string, cacheDir: string = ""): bool raises <std::remove> {

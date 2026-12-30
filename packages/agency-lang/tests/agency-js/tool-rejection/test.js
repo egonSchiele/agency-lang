@@ -11,6 +11,7 @@ import {
   branchLimitRemoves,
   retryAllowed,
   branchRetryAllowed,
+  toolReturnsReject,
   respondToInterrupts,
   approve,
   reject,
@@ -233,6 +234,20 @@ for (const [name, run] of [
     noRetrySuffixSeen: seen(state, "Do not call this tool with the same arguments again"),
     identicalRetryRefused: seen(state, "was already rejected and will not be executed"),
     retryRan: seen(state, "ran again"),
+  };
+}
+
+// The tool returns `reject("...")`. That counts as a rejection: the model reads
+// the reason, and the scripted identical retry never starts the tool.
+{
+  const { state, callbacks } = makeCapture();
+  const result = await toolReturnsReject({ callbacks });
+  results.toolReturnsReject = {
+    result: result.data,
+    toolStarts: state.toolStarts,
+    reasonSeen: seen(state, "Tool call rejected: the file is protected"),
+    identicalRetryRefused: seen(state, "was already rejected and will not be executed"),
+    rawRejectionSeen: seen(state, '"type":"reject"'),
   };
 }
 

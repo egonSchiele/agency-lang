@@ -1,5 +1,9 @@
 /**
- * `agency.withResumableScope` — Temporal-style resumable TS workflows.
+ * `withResumableScope` — Temporal-style resumable TS workflows.
+ *
+ * It is for the standard library, and is not on `agency.*`. `std::markdown`,
+ * `std::store` and the REPL use it, because they call back into Agency code
+ * from TypeScript that Agency cannot replace.
  *
  * A resumable scope wraps a TS body in the same substep-counter +
  * serialized-frame machinery generated Agency function bodies use, so
@@ -109,8 +113,7 @@ export type ResumableScope = {
    *  without executing the remaining steps. Sets the underlying
    *  Runner's `halted` flag, so every subsequent `s.step(...)`
    *  short-circuits without invoking its callback. Does NOT throw,
-   *  and does NOT raise an interrupt to the caller — for the
-   *  latter, see the planned `agency.interrupt()` helper. */
+   *  and does NOT raise an interrupt to the caller. */
   halt(result: unknown): void;
 
   /** Whether the scope has stopped: `halt` was called, a step paused on

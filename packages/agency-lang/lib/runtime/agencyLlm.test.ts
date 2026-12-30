@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import type { Result, PromptResult, SmolConfig, StreamChunk } from "smoltalk";
 import { agency } from "./agency.js";
+import { llm } from "./agencyLlm.js";
 import { runInTestContext, type Run } from "./asyncContext.js";
 import { DeterministicClient } from "./deterministicClient.js";
 import type { EmbedConfig, EmbedResult, LLMClient, PromptConfig } from "./llmClient.js";
@@ -77,12 +78,12 @@ class RecordingClient implements LLMClient {
   }
 }
 
-describe("agency.llm — basic behavior", () => {
+describe("llm — basic behavior", () => {
   it("returns the assistant string response from a single LLM call", async () => {
     const ctx = makeCtx();
     ctx.setLLMClient(new DeterministicClient([{ return: "hello" }]));
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
-    const r = await inFrame(ctx, threads, () => agency.llm("hi"));
+    const r = await inFrame(ctx, threads, () => llm("hi"));
     expect(r).toBe("hello");
   });
 
@@ -90,7 +91,7 @@ describe("agency.llm — basic behavior", () => {
     const ctx = makeCtx();
     ctx.setLLMClient(new DeterministicClient([{ return: "world" }]));
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
-    await inFrame(ctx, threads, () => agency.llm("hello"));
+    await inFrame(ctx, threads, () => llm("hello"));
     const msgs = threads.active()!.getMessages();
     const roles = msgs.map((m: any) => m.role);
     expect(roles).toEqual(["user", "assistant"]);
@@ -103,7 +104,7 @@ describe("agency.llm — basic behavior", () => {
     ctx.setLLMClient(new DeterministicClient([{ return: "x" }]));
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
     const before = ctx.stateStack.localCost;
-    await inFrame(ctx, threads, () => agency.llm("hi"));
+    await inFrame(ctx, threads, () => llm("hi"));
     expect(ctx.stateStack.localCost).toBeGreaterThan(before);
   });
 
@@ -118,7 +119,7 @@ describe("agency.llm — basic behavior", () => {
     const before = ctx.stateStack.localCost;
     await inFrame(ctx, threads, async () => {
       _setLlmOptions({ provider: "openrouter", model: "z-ai/glm-5.2" });
-      return agency.llm("hi");
+      return llm("hi");
     });
     expect((client.configs[0] as any).provider).toBe("openrouter");
     expect(ctx.stateStack.localCost).toBeCloseTo(before + 0.000002, 9);
@@ -129,7 +130,7 @@ describe("agency.llm — basic behavior", () => {
     const schema = z.object({ name: z.string(), age: z.number() });
     ctx.setLLMClient(new DeterministicClient([{ return: { name: "ada", age: 36 } }]));
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
-    const r = await inFrame(ctx, threads, () => agency.llm("extract", { schema }));
+    const r = await inFrame(ctx, threads, () => llm("extract", { schema }));
     expect(r).toEqual({ name: "ada", age: 36 });
   });
 
@@ -138,7 +139,7 @@ describe("agency.llm — basic behavior", () => {
     const cutOff = { return: "", stopReason: "length" as const };
     ctx.setLLMClient(new DeterministicClient([cutOff, cutOff, cutOff]));
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
-    const r = await inFrame(ctx, threads, () => agency.llm("go"));
+    const r = await inFrame(ctx, threads, () => llm("go"));
     expect(isFailure(r)).toBe(true);
     // @ts-expect-error a failure has no trim(): the caller must check first
     const unchecked = () => r.trim();
@@ -146,7 +147,7 @@ describe("agency.llm — basic behavior", () => {
   });
 });
 
-describe("agency.llm — options mapping", () => {
+describe("llm — options mapping", () => {
   it("overrides one provider URL for one call and preserves the other defaults", async () => {
     const defaults = {
       model: "default-model",
@@ -161,12 +162,12 @@ describe("agency.llm — options mapping", () => {
     ctx.setLLMClient(client);
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
     await inFrame(ctx, threads, async () => {
-      await agency.llm("first", {
+      await llm("first", {
         model: "local-model",
         provider: "openai-compat",
         baseUrl: { openAiCompat: "http://localhost:8000/v1" },
       });
-      await callHelper(agency.llm, "second");
+      await callHelper(llm, "second");
     });
     const [first, second] = client.configs.map(toSmolConfig);
     expect(first.provider).toBe("openai-compat");
@@ -185,7 +186,7 @@ describe("agency.llm — options mapping", () => {
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
     const auxId = threads.create();
     const auxThread = threads.get(auxId)!;
-    await inFrame(ctx, threads, () => agency.llm("aux-prompt", { thread: auxThread }));
+    await inFrame(ctx, threads, () => llm("aux-prompt", { thread: auxThread }));
     expect(auxThread.getMessages().map((m: any) => m.content)).toEqual([
       "aux-prompt",
       "aux-response",
@@ -200,8 +201,8 @@ describe("agency.llm — options mapping", () => {
     ctx.setLLMClient(client);
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
     await inFrame(ctx, threads, async () => {
-      await agency.llm("first", { model: "override-model" });
-      await callHelper(agency.llm, "second");
+      await llm("first", { model: "override-model" });
+      await callHelper(llm, "second");
     });
     // Call 1 carries the override; call 2 falls back to smoltalkDefaults
     // ("default-model"). If `opts.model` accidentally mutates the
@@ -218,7 +219,7 @@ describe("agency.llm — options mapping", () => {
     ctx.setLLMClient(client);
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
     const schema = z.object({ kind: z.string() });
-    await inFrame(ctx, threads, () => agency.llm("p", { schema }));
+    await inFrame(ctx, threads, () => llm("p", { schema }));
     // PromptConfig propagates the responseFormat under `responseFormat`.
     // (Exact field shape on PromptConfig comes from smoltalk; the
     // important contract is "it was passed".)
@@ -231,13 +232,13 @@ describe("agency.llm — options mapping", () => {
   // that to replace `runPrompt` for the other tests here).
 });
 
-describe("agency.llm — return type", () => {
+describe("llm — return type", () => {
   it("returns Promise<string> without a schema (compile-time check)", async () => {
     const ctx = makeCtx();
     ctx.setLLMClient(new DeterministicClient([{ return: "hi" }]));
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
     await inFrame(ctx, threads, async () => {
-      const r = await agency.llm("p");
+      const r = await llm("p");
       if (isFailure(r)) {
         throw new Error(r.error);
       }
@@ -255,7 +256,7 @@ describe("agency.llm — return type", () => {
     ctx.setLLMClient(new DeterministicClient([{ return: { first: "ada", last: "lovelace" } }]));
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
     await inFrame(ctx, threads, async () => {
-      const r = await agency.llm("extract", { schema });
+      const r = await llm("extract", { schema });
       if (isFailure(r)) {
         throw new Error(r.error);
       }
@@ -270,29 +271,29 @@ describe("agency.llm — return type", () => {
   });
 });
 
-describe("agency.llm — v1 surface lock", () => {
+describe("llm — v1 surface lock", () => {
   it("LlmOpts has no tools / removedTools / maxToolCallRounds fields", async () => {
     const ctx = makeCtx();
     ctx.setLLMClient(new DeterministicClient([{ return: "x" }, { return: "y" }, { return: "z" }]));
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
     await inFrame(ctx, threads, async () => {
       // @ts-expect-error — tools are not part of LlmOpts in v1.
-      await agency.llm("p", { tools: [] });
+      await llm("p", { tools: [] });
       // @ts-expect-error — removedTools is codegen-internal.
-      await callHelper(agency.llm, "p", { removedTools: [] });
+      await callHelper(llm, "p", { removedTools: [] });
       // @ts-expect-error — maxToolCallRounds is codegen-internal.
-      await callHelper(agency.llm, "p", { maxToolCallRounds: 1 });
+      await callHelper(llm, "p", { maxToolCallRounds: 1 });
     });
   });
 });
 
-describe("agency.llm — frame requirement", () => {
+describe("llm — frame requirement", () => {
   it("throws when called outside any agency frame", async () => {
     // Without `inFrame(...)`, no run is current,
     // so getRuntimeContext() inside the helper throws. Pin this so a
     // future "auto-wrap in a bootstrap frame" change is a conscious
     // decision, not silent drift.
-    await expect(agency.llm("hi")).rejects.toThrow(/No run is current here/);
+    await expect(llm("hi")).rejects.toThrow(/No run is current here/);
   });
 });
 
@@ -317,7 +318,7 @@ describe("model and provider precedence", () => {
   it("a branch model override leaves no provider when none was baked", async () => {
     const pair = await effectivePair({ model: "baked-model" }, async () => {
       _setLlmOptions({ model: "branch-model" });
-      return agency.llm("hi");
+      return llm("hi");
     });
     expect(pair).toEqual({ model: "branch-model", provider: undefined });
   });
@@ -325,14 +326,14 @@ describe("model and provider precedence", () => {
   it("a baked provider survives a branch model-only override", async () => {
     const pair = await effectivePair({ model: "baked-model", provider: "openrouter" }, async () => {
       _setLlmOptions({ model: "branch-model" });
-      return agency.llm("hi");
+      return llm("hi");
     });
     expect(pair).toEqual({ model: "branch-model", provider: "openrouter" });
   });
 
   it("a baked provider survives a per-call model-only override", async () => {
     const pair = await effectivePair({ model: "baked-model", provider: "openrouter" }, () =>
-      agency.llm("hi", { model: "call-model" }),
+      llm("hi", { model: "call-model" }),
     );
     expect(pair).toEqual({ model: "call-model", provider: "openrouter" });
   });
@@ -346,12 +347,12 @@ describe("model and provider precedence", () => {
     const client = new RecordingClient();
     ctx.setLLMClient(client);
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
-    await inFrame(ctx, threads, () => agency.llm("hi"));
+    await inFrame(ctx, threads, () => llm("hi"));
     expect(client.configs[0].metadata?.rawAttributes.hedge_limit).toBe(123);
   });
 
   it("per-call model and provider replace the baked pair", async () => {
-    // The TypeScript `agency.llm` facade forwards only model and maxTokens,
+    // The TypeScript `llm` facade forwards only model and maxTokens,
     // not provider. Generated Agency code passes its options object through
     // verbatim, so this calls the runPrompt seam directly to exercise the
     // per-call spread the way compiled code does.
@@ -371,7 +372,7 @@ describe("model and provider precedence", () => {
   });
 });
 
-describe("agency.llm — OpenRouter and raw request options", () => {
+describe("llm — OpenRouter and raw request options", () => {
   async function recordedConfig(
     call: (threads: ThreadStore, run: Run) => Promise<unknown>,
     baked: Partial<SmolConfig> = { model: "baked-model", provider: "openrouter" },
@@ -408,7 +409,7 @@ describe("agency.llm — OpenRouter and raw request options", () => {
   it("a setLlmOptions openRouter default reaches the call", async () => {
     const config = await recordedConfig(async () => {
       _setLlmOptions({ openRouter: { provider: { ignore: ["open-inference"] } } });
-      return agency.llm("hi");
+      return llm("hi");
     });
     expect(toSmolConfig(config).openRouter).toEqual({
       provider: { ignore: ["open-inference"] },
@@ -419,7 +420,7 @@ describe("agency.llm — OpenRouter and raw request options", () => {
     const config = await recordedConfig(async () => {
       _setLlmOptions({ openRouter: { provider: { ignore: ["open-inference"] } } });
       _setLlmOptions({ openRouter: null } as any);
-      return agency.llm("hi");
+      return llm("hi");
     });
     expect("openRouter" in toSmolConfig(config)).toBe(false);
   });
@@ -430,7 +431,7 @@ describe("agency.llm — OpenRouter and raw request options", () => {
       async () => {
         _setLlmOptions({ openRouter: { provider: { only: ["fireworks"] } } });
         _setLlmOptions({ openRouter: null } as any);
-        return agency.llm("hi");
+        return llm("hi");
       },
       { model: "baked-model", provider: "openrouter", openRouter: baked },
     );
@@ -441,7 +442,7 @@ describe("agency.llm — OpenRouter and raw request options", () => {
     const config = await recordedConfig(async () => {
       _setLlmOptions({ replyLimits: { hedgeLimit: 2 } });
       _setLlmOptions({ replyLimits: null } as any);
-      return agency.llm("hi");
+      return llm("hi");
     });
     expect("replyLimits" in toSmolConfig(config)).toBe(false);
   });
@@ -456,7 +457,7 @@ describe("agency.llm — OpenRouter and raw request options", () => {
   it("a setLlmOptions base URL reaches the call", async () => {
     const config = await recordedConfig(async () => {
       _setLlmOptions({ baseUrl: { mlx: STUDIO } });
-      return agency.llm("hi");
+      return llm("hi");
     }, bakedMlx);
     expect(toSmolConfig(config).baseUrl?.mlx).toBe(STUDIO);
   });
@@ -464,7 +465,7 @@ describe("agency.llm — OpenRouter and raw request options", () => {
   it("a setLlmOptions base URL keeps the baked URLs of other providers", async () => {
     const config = await recordedConfig(async () => {
       _setLlmOptions({ baseUrl: { mlx: STUDIO } });
-      return agency.llm("hi");
+      return llm("hi");
     }, bakedMlx);
     expect(toSmolConfig(config).baseUrl?.liteLlm).toBe("http://lite");
   });
@@ -474,7 +475,7 @@ describe("agency.llm — OpenRouter and raw request options", () => {
       async () => {
         _setLlmOptions({ baseUrl: { mlx: STUDIO } });
         _setLlmOptions({ baseUrl: null } as any);
-        return agency.llm("hi");
+        return llm("hi");
       },
       { ...bakedMlx, baseUrl: { mlx: "http://baked:8080/v1" } },
     );
@@ -485,7 +486,7 @@ describe("agency.llm — OpenRouter and raw request options", () => {
     const config = await recordedConfig(async () => {
       _setLlmOptions({ baseUrl: { mlx: STUDIO } });
       _setLlmOptions({ baseUrl: { ollama: "http://box:11434" } });
-      return agency.llm("hi");
+      return llm("hi");
     }, bakedMlx);
     expect(toSmolConfig(config).baseUrl?.mlx).toBeUndefined();
     expect(toSmolConfig(config).baseUrl?.ollama).toBe("http://box:11434");

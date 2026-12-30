@@ -384,12 +384,9 @@ message the resume would give, and nobody is asked.
   still does before it stops happens a second time on the resume. This is why the
   guide says to use `Promise.all` only with calls that cannot pause.
 - `ready && save(b)` makes one call, so nothing is refused.
-- A TypeScript helper can finish a call and then raise with `run.interrupt`.
-  A resume runs the helper from its start and would make that call again, so
-  the raise is refused too (`stepRunsAgain`). An `interrupt` statement looks
-  for its answer before it works out its message, and a call in the message has
-  a statement of its own. So `interrupt("save ${stamp()}?")` runs `stamp` once,
-  and nothing is refused.
+- An `interrupt` statement looks for its answer before it works out its
+  message, and a call in the message has a statement of its own. So
+  `interrupt("save ${stamp()}?")` runs `stamp` once, and nothing is refused.
 
 A debugger stop and `pauseSignal` are not raises. They still end in the error
 on the resume.

@@ -355,9 +355,8 @@ export function throwRetryForResumableTrip(
  *  no question. Approve applies and execution continues
  *  into the step; reject throws the trip (identical unwind to the old
  *  shouldSkip throw); unanswered checkpoints at THIS step and halts the
- *  runner (the agency.interrupt dance — the caller returns without
- *  running the step body, and Runner.step's halt handling does the
- *  rest). Returns true iff the runner halted. */
+ *  runner. The caller returns without running the step body, and
+ *  Runner.step's halt handling does the rest. Returns true iff the runner halted. */
 export async function raiseGuardTripsAtStep(args: {
   run: Run;
   ctx: RuntimeContext<any>;

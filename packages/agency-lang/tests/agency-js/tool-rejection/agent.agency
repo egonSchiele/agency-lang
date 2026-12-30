@@ -187,3 +187,13 @@ node branchRetryAllowed() {
   }
   return out
 }
+
+// A tool that returns the rejection itself and raises nothing. The model must
+// read the reason, as it does when a handler rejects.
+def protectedFile(id: string): any {
+  return reject("the file is protected")
+}
+
+node toolReturnsReject() {
+  return llm("Use protectedFile.", { tools: [protectedFile] })
+}

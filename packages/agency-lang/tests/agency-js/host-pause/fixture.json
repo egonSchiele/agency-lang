@@ -76,6 +76,15 @@
     "recorded": [],
     "value": "answered"
   },
+  "handlerCallsOnResume": {
+    "stops": [
+      "asked inside the guard"
+    ],
+    "recorded": [
+      "note more time"
+    ],
+    "value": "asked inside the guard"
+  },
   "inFinalize": {
     "stops": [
       "paused with 0 guards"
@@ -108,16 +117,6 @@
     "recorded": [],
     "value": "note a, note b, note c"
   },
-  "twoCalls": {
-    "stops": [
-      "paused with 0 guards"
-    ],
-    "recorded": [],
-    "value": [
-      "real first",
-      "real second"
-    ]
-  },
   "fallback": {
     "stops": [
       "paused with 0 guards"
@@ -125,37 +124,10 @@
     "recorded": [],
     "value": "real"
   },
-  "throwsItsOwn": {
-    "stops": [
-      "paused with 0 guards"
-    ],
-    "recorded": [],
-    "value": "real"
-  },
-  "retriesFiveTimes": {
-    "stops": [
-      "paused with 0 guards"
-    ],
-    "recorded": [
-      "attempt 1 failed",
-      "attempt 2 failed",
-      "attempt 3 failed",
-      "attempt 4 failed",
-      "attempt 5 failed"
-    ],
-    "value": "real"
-  },
   "cancelledInCatch": {
     "stops": [],
     "recorded": [],
     "threw": "AgencyCancelledError"
-  },
-  "raiseInCatch": {
-    "stops": [
-      "paused with 0 guards"
-    ],
-    "recorded": [],
-    "value": "real"
   },
   "listOfALoop": {
     "stops": [
@@ -180,29 +152,29 @@
     ],
     "value": "done"
   },
-  "pauseInHelperLoop": {
+  "pauseAfterRejection": {
     "stops": [
       "paused with 0 guards"
     ],
     "recorded": [
       "asked secret",
       "asked draft",
-      "wrote draft",
       "resumed",
-      "after the helper"
+      "wrote draft",
+      "after the loop"
     ],
     "value": "done"
   },
-  "pauseInHelperSteps": {
+  "pauseInSharedStep": {
     "stops": [
       "paused with 0 guards"
     ],
     "recorded": [
       "asked secret",
       "asked draft",
-      "resumed",
       "wrote draft",
-      "after the helper"
+      "resumed",
+      "after the save"
     ],
     "value": "done"
   },
@@ -217,23 +189,23 @@
     ],
     "value": "done"
   },
-  "helperLoopNoPause": {
+  "afterRejectionNoPause": {
     "stops": [],
     "recorded": [
       "asked secret",
       "asked draft",
       "wrote draft",
-      "after the helper"
+      "after the loop"
     ],
     "value": "done"
   },
-  "helperStepsNoPause": {
+  "sharedStepNoPause": {
     "stops": [],
     "recorded": [
       "asked secret",
       "asked draft",
       "wrote draft",
-      "after the helper"
+      "after the save"
     ],
     "value": "done"
   }

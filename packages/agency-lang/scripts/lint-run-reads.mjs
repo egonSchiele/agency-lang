@@ -162,8 +162,8 @@ function targetOf(call) {
   for (const declaration of symbol.declarations ?? []) {
     if (!inScope(declaration.getSourceFile())) continue;
     if (isFunctionLike(declaration)) return declaration;
-    // `interrupt,` in an object literal: the property is the variable of the
-    // same name. `agency.interrupt(...)` is a call through one of these.
+    // `ctx,` in an object literal: the property is the variable of the same
+    // name. `agency.ctx()` is a call through one of these.
     if (ts.isShorthandPropertyAssignment(declaration)) {
       const found = functionNamedBy(checker.getShorthandAssignmentValueSymbol(declaration));
       if (found) return found;
@@ -175,7 +175,7 @@ function targetOf(call) {
       ts.isPropertyDeclaration(declaration);
     if (!holdsValue || !declaration.initializer) continue;
     let value = declaration.initializer;
-    // `llm: _llm` in an object literal: follow the name to its function.
+    // `global: global_` in an object literal: follow the name to its function.
     if (ts.isIdentifier(value)) {
       value = functionNamedBy(checker.getSymbolAtLocation(value)) ?? value;
     }

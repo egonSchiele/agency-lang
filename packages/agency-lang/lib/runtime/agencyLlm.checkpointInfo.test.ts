@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 
 /**
- * Pin the contract that `agency.llm` forwards `agency.callsite()` to
+ * Pin the contract that `llm` forwards `agency.callsite()` to
  * `runPrompt` as `checkpointInfo`. A regression that drops that
  * forwarding would silently disable interrupt-checkpoint location
  * attribution for TS-issued LLM calls — `getResultCheckpoint()` would
@@ -22,6 +22,7 @@ vi.mock("./prompt.js", () => ({
 }));
 
 import { agency } from "./agency.js";
+import { llm } from "./agencyLlm.js";
 import { RuntimeContext } from "./state/context.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { runPrompt } from "./prompt.js";
@@ -39,7 +40,7 @@ function makeCtx(): RuntimeContext<any> {
   });
 }
 
-describe("agency.llm — checkpointInfo forwarding", () => {
+describe("llm — checkpointInfo forwarding", () => {
   it("passes agency.callsite() to runPrompt as checkpointInfo", async () => {
     const ctx = makeCtx();
     const threads = ThreadStore.withDefaultActive(ctx.statelogClient);
@@ -47,9 +48,7 @@ describe("agency.llm — checkpointInfo forwarding", () => {
     spy.mockClear();
 
     await agency.withTestContext({ ctx, stack: ctx.stateStack, threads }, () =>
-      agency.withCallsite({ moduleId: "M", scopeName: "S", stepPath: "1.2" }, () =>
-        agency.llm("hi"),
-      ),
+      agency.withCallsite({ moduleId: "M", scopeName: "S", stepPath: "1.2" }, () => llm("hi")),
     );
 
     expect(spy).toHaveBeenCalledTimes(1);
@@ -65,10 +64,10 @@ describe("agency.llm — checkpointInfo forwarding", () => {
     spy.mockClear();
 
     // withTestContext installs a frame with `callsite: undefined`.
-    // `agency.llm` reads `agencyStore.getStore()?.callsite` so the
+    // `llm` reads `agencyStore.getStore()?.callsite` so the
     // forwarded value should also be undefined — not a stale value
     // from a previous test, not a synthesized placeholder.
-    await agency.withTestContext({ ctx, stack: ctx.stateStack, threads }, () => agency.llm("hi"));
+    await agency.withTestContext({ ctx, stack: ctx.stateStack, threads }, () => llm("hi"));
 
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0][1].checkpointInfo).toBeUndefined();

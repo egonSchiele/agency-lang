@@ -140,14 +140,13 @@ At the end of each iteration the runner does three things:
 
 **The reset is critical for correctness.** Without it, tracking locals from a previous iteration would persist into the next one. A `__condbranch_` value cached in iteration 0, where `x == 0`, would stop the condition being re-evaluated in iteration 3, where `x == 3`.
 
-`clearLocalsWithPrefix` is a method on the `State` class in `lib/runtime/state/stateStack.ts`. It walks every key in `frame.locals` and deletes those starting with the given prefix. `loop()` and `whileLoop()` both call `clearIterationLocals`, which clears ten prefixes:
+`clearLocalsWithPrefix` is a method on the `State` class in `lib/runtime/state/stateStack.ts`. It walks every key in `frame.locals` and deletes those starting with the given prefix. `loop()` and `whileLoop()` both call `clearIterationLocals`, which clears nine prefixes:
 
 - `__substep_<path>` — substep counters from nested blocks
 - `__condbranch_<path>` — cached branch decisions from if/else and match blocks
 - `__iteration_<path>` — iteration counters from nested loops
 - `__round_<path>` — this loop's mark that a round has started, and the same mark from nested loops
 - `__interruptId_` — the saved id of each `interrupt` or `raise` statement. If an id is not cleared, the next round finds it and takes the previous round's answer, so one approval covers every later round. This clears every id on the frame, not only the ones under the loop's path, because the two paths can differ. The compiler names the id by the path in the enclosing function, joined with underscores, as in `__interruptId_2_0_0`. A block, such as the body of a `guard` or of a decorated function, has its own runner, whose path starts at the block. Clearing them all is safe. When a round ends, each id on the frame was answered in that round or belongs to a step that has finished. Blocks and fork branches keep their ids on their own frames.
-- `__interrupt_<path>` — the same id for an interrupt raised from TypeScript with `agency.interrupt()` (`lib/runtime/agencyInterrupt.ts`). The runner's own path names this one, so the prefix matches in a block too.
 - `__race_winner_<path>` — which branch of a nested `race` won. If it is not cleared, the next round tries to resume that branch, which no longer exists, and fails.
 - `__thread_<path>.` and `__thread_resumed_<path>.` — the id of each nested `thread` block's conversation, and whether it was reopened. Without these, every round of a loop would reopen the first round's conversation instead of starting an empty one. These two prefixes end in a dot. A thread id names a conversation, so clearing a sibling's by mistake would turn it into a new one, and without the dot loop `1` would also match `__thread_10`, the thread block at step 10. The counter prefixes have no dot; a later sibling holds no counter while an earlier loop runs, so the looser match is harmless for them.
 - `__pipe_result_` — pipe-chain intermediates
@@ -194,9 +193,9 @@ Every call in generated code goes through `__call` or `__callMethod` (`lib/runti
 Rules:
 
 - **Do not add a check at a call site.** A new kind of statement needs `stoppable` around the part that calls user code, and nothing at the calls. The checks codegen still prints after a call (`hasInterrupts(...)`) are not reached for interrupts that came through `__call`.
-- **`stoppable` keeps the statement's id on the path while it runs.** `agency.interrupt` saves its answer under the path. Without the id, two `if` statements in a row would share one answer, and the handler would not hear the second question.
+- **`stoppable` keeps the statement's id on the path while it runs.** Each saved frame records the step path it was called from. Without the id, calls in two `if` statements in a row would have the same path, and a resume could give the second call the first one's frame. See "Which saved frame a call gets" in `docs/misc/stateStack.md`.
 - **`HaltSignal` is a `RunControlSignal`.** So `try`, and the catch around a generated function body, let it through.
-- **After a stop, no more calls.** A TypeScript helper can swallow the signal and go on. Its next `run.call` throws the signal again.
+- **After a stop, no more calls.** TypeScript that uses `__call` can catch the signal and go on. Its next `__call` throws the signal again (`throwIfStopped` in `lib/runtime/call.ts`).
 - **A call with no runner returns the interrupts.** Code at the top level of a file has no statement to stop.
 - **`callForOutcome` stops nothing.** It returns a value or interrupts, for code that does something with the interrupts of a call. The REPL prints that a turn stopped, and the agent saves its session at an approval. `__call` is `callForOutcome` and then the check. The linter refuses an import of `callForOutcome` in any file that is not listed in `CALL_FOR_OUTCOME_IMPORTERS` in `eslint.config.js`.
 
@@ -377,8 +376,7 @@ Which entries have a stack:
   records `this.stack`.
 - `withPushedHandler` takes the stack. `AgencyFunction.preapprove()` passes
   the run's stack from the wrapped call, so a preapproved function running
-  in one branch approves only that branch's raises. `agency.withHandler`
-  passes `currentRun().stack`.
+  in one branch approves only that branch's raises.
 - `null`, meaning every branch, only for the two registrations with no
   runner stack: the `--policy` handler and the global-init wrapper
   (`withHandlerWrapper.mustache`).
@@ -649,15 +647,13 @@ Two limits:
   the person grants more time, `publish()` reaches its `interrupt` with no
   answer and asks again. Nothing runs that was not approved. An answer that
   carried a value has to be given again too.
-- **A TypeScript helper that skips its call leaves a frame nobody claims.**
-  A helper runs again on a resume, and it has to make the same calls it
-  made before the pause (the determinism rules in
-  `docs/site/guide/ts-helpers.md`). If a helper called an Agency function
-  that paused, and does not call it on the resume, that function's saved
-  frame stays unclaimed, and no guard on that stack trips while it does.
-  That does not last: the resume fails with an error when the helper's step
-  ends, because the paused call was not made again
-  (`StateStack.refuseSkippedCall`).
+- **A step that skips its paused call leaves a frame nobody claims.** A step
+  that paused runs again on the resume, and it has to make the same calls.
+  If it does not make the paused call, that call's saved frame stays
+  unclaimed, and no guard on that stack trips while it does. That does not
+  last: the resume fails with an error when the step ends
+  (`StateStack.refuseSkippedCall`). TypeScript that uses `__call` or
+  `withResumableScope` can do this.
 
 ## Time limits and stops
 
@@ -891,8 +887,8 @@ such helper into its own `const __hoist_N = ...` statement, so on
 resume the helper's completed step is skipped and its value read back
 from the frame instead of recomputed.
 
-The pass does not reach every shape, and it does not see TypeScript
-helpers, so a step can still make two calls. When the first has finished
+The pass does not reach every shape, such as the right side of `??=`, so
+a step can still make two calls. When the first has finished
 and the second raises an interrupt no handler settles, the raise is
 rejected and nobody is asked. See "Refusing a pause that could not be
 resumed" in `docs/misc/stateStack.md`.

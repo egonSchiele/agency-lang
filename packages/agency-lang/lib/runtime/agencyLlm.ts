@@ -1,35 +1,24 @@
 /**
- * `agency.llm` — user-facing TS façade over `runPrompt`.
+ * `llm`: a model call made from TypeScript, for the runtime and the standard
+ * library. `std::thread` uses it to summarize a thread that closes.
  *
- * Lets a TS helper issue an LLM call with full participation in the
- * surrounding agent run: cost tracking, the active LLM client, thread
- * accumulation, trace events, checkpoint integration. The codegen
- * emission for Agency-source `llm(...)` is unchanged — it continues to
- * call `runPrompt` directly with its own options shape (tools,
- * removedTools, etc.). Both paths converge inside `runPrompt`.
+ * The call takes part in the run like an `llm(...)` in Agency code: it uses
+ * the run's client, and its cost, its thread messages and its events are
+ * recorded. Both end up in `runPrompt`.
  *
- * Differences from the codegen path (intentional in v1):
- *  - **No tools.** The `__toolRegistry` is per-Agency-module and
- *    codegen-only; exposing it to TS would leak codegen internals
- *    into the public surface. If a TS helper needs LLM-driven tool
- *    dispatch, define the call as an Agency `def` (which gets the
- *    registry automatically) and invoke that `def` from TS.
- *  - **No `removedTools`, no `maxToolCallRounds`.** Those only make
- *    sense when tools are in play.
- *  - **`opts.model` overrides for THIS call only.** It does NOT
- *    mutate the active LLM client config — every subsequent call
- *    without `opts.model` uses the client's default. This is
- *    important: if the override "stuck" it would silently rebind the
- *    rest of the run to the wrong model.
+ * It is not on `agency.*`. A guard can stop the call to ask for more budget,
+ * and then `llm` returns the interrupts as its value. A TypeScript helper that
+ * used that value would lose the question (issue #1759). The caller in
+ * `std::thread` runs in a callback, which cannot pause, so a trip there is
+ * thrown.
  *
- * Cost tracking, thread accumulation, and trace events all flow
- * through `runPrompt` automatically — no extra wiring needed here.
+ * Differences from an `llm(...)` in Agency code:
+ *  - It has no tools. The tool registry belongs to a compiled module.
+ *  - `opts.model` applies to this call only. The next call without it uses the
+ *    client's default.
  *
- * Throws if called outside an Agency frame. `runPrompt` reads
- * `ctx`/`stack`/`threads` from the active `agencyStore` frame; if no
- * frame is installed, `getRuntimeContext()` throws. TS callers must
- * run inside an Agency frame (either reached from generated code, or
- * wrapped explicitly with `agency.withTestContext` in unit tests).
+ * It reads the run with `getRuntimeContext()`, so call it before the calling
+ * function's first `await`.
  */
 import type { z } from "zod";
 import type { UserContentInput } from "smoltalk";
@@ -41,7 +30,7 @@ import { getRuntimeContext } from "./asyncContext.js";
 import type { ResultFailure } from "./result.js";
 
 /**
- * Options for `agency.llm`. Extends `RetryConfig` (single source of truth for
+ * Options for `llm`. Extends `RetryConfig` (single source of truth for
  * `retries` / `timeout` / `backoff`, shared with `LlmDefaults` and the type-
  * checker's `llmOptions` shape) so adding a resilience field in one place
  * doesn't require updating three.
@@ -49,7 +38,7 @@ import type { ResultFailure } from "./result.js";
 export type LlmOpts<S extends z.ZodSchema = z.ZodSchema> = RetryConfig & {
   /** Override the model for this call only. Does NOT mutate the
    *  active LLM client config; the override applies to this single
-   *  prompt. Subsequent `agency.llm` calls without `opts.model` use
+   *  prompt. Later `llm` calls without `opts.model` use
    *  the client's default. */
   model?: string;
   /** Provider for this call, such as "openai-compat" or "typesafe". */
@@ -76,9 +65,7 @@ export type LlmOpts<S extends z.ZodSchema = z.ZodSchema> = RetryConfig & {
   thread?: MessageThread;
 };
 
-/** Module-private. Re-exposed only via `agency.llm`.
- *
- *  `prompt` is a string, or an array of text strings and image()/file()
+/** `prompt` is a string, or an array of text strings and image()/file()
  *  attachments (see `std::thread`), matching smoltalk's user-message content.
  *
  *  Overloads: when `opts.schema` is provided the return type is

@@ -1,9 +1,0 @@
-import { raiseFromJs } from "./helper.js"
-
-node main() {
-  handle {
-    return raiseFromJs()
-  } with (i) {
-    return reject("blocked-by-agency")
-  }
-}

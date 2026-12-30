@@ -2,8 +2,9 @@
   "tests": [
     {
       "nodeName": "main",
+      "description": "A raise inside a fork arm is answered by that arm's own with-reject, and not by its sibling's",
       "input": "",
-      "expectedOutput": "{\"result\":\"user-said-yes\",\"handlerCalls\":1}",
+      "expectedOutput": "[\"a: rejected\",\"b: approved\"]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -12,8 +13,7 @@
       "interruptHandlers": [
         {
           "action": "approve",
-          "value": "user-said-yes",
-          "expectedMessage": "?"
+          "expectedMessage": "raise in arm b"
         }
       ]
     }

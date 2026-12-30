@@ -295,40 +295,6 @@ describe("agency.checkpoint / getCheckpoint / restore", () => {
   });
 });
 
-describe("agency.withHandler", () => {
-  it("pushes/pops handler on normal return", async () => {
-    const env = setup();
-    await agency.withTestContext(env, async () => {
-      const before = env.ctx.handlers.length;
-      let lenDuring = -1;
-      await agency.withHandler(
-        async () => ({ type: "approve" as const, value: undefined }),
-        async () => {
-          lenDuring = env.ctx.handlers.length;
-        },
-      );
-      expect(lenDuring).toBe(before + 1);
-      expect(env.ctx.handlers.length).toBe(before);
-    });
-  });
-
-  it("pops handler on throw", async () => {
-    const env = setup();
-    await agency.withTestContext(env, async () => {
-      const before = env.ctx.handlers.length;
-      await expect(
-        agency.withHandler(
-          async () => ({ type: "approve" as const, value: undefined }),
-          async () => {
-            throw new Error("x");
-          },
-        ),
-      ).rejects.toThrow("x");
-      expect(env.ctx.handlers.length).toBe(before);
-    });
-  });
-});
-
 describe("agency.withCostGuard", () => {
   it("pushes a CostGuard onto the ALS stack for the duration of fn", async () => {
     const env = setup();
@@ -541,5 +507,37 @@ describe("agency.thread.current().queueMessage", () => {
       agency.thread.current().queueMessage("x");
       expect(env.threads.getOrCreateActive().hasQueuedMessages()).toBe(true);
     });
+  });
+});
+
+// Nothing on `agency` may raise an interrupt, call an Agency function, or ask a
+// model. A TypeScript helper that did would lose the interrupts (issue #1759).
+// When you add a method, check that it cannot pause, and then add it here.
+describe("the methods a helper can reach", () => {
+  it("on agency", () => {
+    expect(Object.keys(agency).sort()).toEqual([
+      "addCost",
+      "addTokens",
+      "callsite",
+      "checkpoint",
+      "ctx",
+      "ctxMaybe",
+      "current",
+      "getCheckpoint",
+      "global",
+      "restore",
+      "thread",
+      "threads",
+      "withCallsite",
+      "withCostGuard",
+      "withLock",
+      "withTestContext",
+      "withTimeGuard",
+    ]);
+  });
+
+  it("on the handle from agency.current()", () => {
+    const handle = agency.withTestContext(setup(), () => agency.current());
+    expect(Object.keys(handle).sort()).toEqual(["addCost", "addTokens", "ctx", "stack", "threads"]);
   });
 });

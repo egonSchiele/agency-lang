@@ -23,6 +23,7 @@ vi.mock("./mcpBridge.mjs", () => ({
 
 import * as bridge from "./mcpBridge.mjs";
 import { agency } from "../runtime/agency.js";
+import { withResumableScope } from "../runtime/resumableScope.js";
 import type { AgencyFunction } from "../runtime/agencyFunction.js";
 import { callFromOutside } from "../runtime/toolInvocation.js";
 import { makeMockCtx } from "../runtime/__tests__/testHelpers.js";
@@ -72,7 +73,7 @@ beforeEach(() => vi.clearAllMocks());
 function callWithNoHandler(tool: AgencyFunction): Promise<unknown> {
   const ctx = makeMockCtx();
   return agency.withTestContext({ ctx, stack: ctx.stateStack, threads: new ThreadStore() }, (run) =>
-    agency.withResumableScope({ name: "outer" }, async (scope) =>
+    withResumableScope({ name: "outer" }, async (scope) =>
       scope.step(() => tool.invoke(run, callFromOutside({}))),
     ),
   );

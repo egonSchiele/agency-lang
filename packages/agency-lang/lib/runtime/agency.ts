@@ -1,7 +1,12 @@
 /**
  * Public `agency.*` namespace — the canonical entry point for TS code
  * that wants to participate in an Agency run (read context, push
- * thread messages, install handlers, create checkpoints, etc.).
+ * thread messages, charge costs, create checkpoints, etc.).
+ *
+ * No method here raises an interrupt, calls an Agency function, or asks a
+ * model. A resume runs a TypeScript function again from its first line, so a
+ * function that paused would lose its place. Code that can pause is written
+ * in Agency.
  *
  * Every method is a thin wrapper over an existing runtime function;
  * no new behavior is added here. The namespace exists for
@@ -30,20 +35,12 @@ import {
   currentRunOrNone,
   callPlain,
   currentRun,
-  detachedRun,
   runInTestContext,
-  withRun,
   withCallsite as _withCallsite,
-  withPushedHandler,
   type CallsiteLocation,
   type Run,
 } from "./asyncContext.js";
 import { addCost, addCostTo, addTokens, addTokensTo } from "./cost.js";
-import { __call } from "./call.js";
-import type { CallType } from "./agencyFunction.js";
-import { interrupt, interruptFor, type InterruptOpts } from "./agencyInterrupt.js";
-import type { InterruptResponse } from "./interrupts.js";
-import { llm as _llm } from "./agencyLlm.js";
 import {
   checkpoint as _checkpoint,
   getCheckpoint as _getCheckpoint,
@@ -51,11 +48,6 @@ import {
 } from "./checkpoint.js";
 import type { RestoreOptions } from "./errors.js";
 import { CostGuard, TimeGuard } from "./guard.js";
-import {
-  withResumableScope as _withResumableScope,
-  type ResumableScope,
-  type ResumableScopeOpts,
-} from "./resumableScope.js";
 import { withLockOnCtx, type WithLockOptions } from "./lock.js";
 import { isIpcMode } from "./subprocessRunInfo.js";
 import { sendLockAcquireToParent } from "./ipcChild.js";
@@ -64,7 +56,6 @@ import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { MessageThread } from "./state/messageThread.js";
 import { threadSlug, type ThreadStore } from "./state/threadStore.js";
-import type { HandlerFn } from "./types.js";
 // ---- Context reads -----------------------------------------------------
 
 /** Read the active `RuntimeContext`. Throws when called outside any
@@ -276,17 +267,7 @@ const restore = (idOrCp: number | Checkpoint, opts: RestoreOptions = {}): void =
 const withCallsite = <T>(loc: CallsiteLocation, fn: () => T): T =>
   _withCallsite(currentRun(), loc, () => fn());
 
-// ---- Handlers / guards ------------------------------------------------
-
-/** Push `handler` onto `ctx.handlers` for the duration of `fn`; pop in
- *  finally. Thin wrapper over the shared `withPushedHandler` primitive
- *  in `asyncContext.ts` so user code and `AgencyFunction`'s preapprove
- *  factory go through the same encapsulated combinator. */
-const withHandler = <T>(handler: HandlerFn, fn: () => Promise<T>): Promise<T> => {
-  const run = currentRun();
-  const liveGuardIds = run.stack.guards.map((guard) => guard.guardId);
-  return withPushedHandler(run.ctx, handler, fn, liveGuardIds, run.stack);
-};
+// ---- Guards ------------------------------------------------
 
 /** Install a `CostGuard(maxCost)` on the active branch's `StateStack.guards`
  *  for the duration of `fn`; pop in finally.
@@ -391,21 +372,16 @@ const withTestContext = <T>(
  * A handle on the run a helper was called under. A helper takes it on its
  * first line, before any `await`, and uses it for the rest of its work:
  *
- *   export async function fakeRepl(onSubmit) {
+ *   export async function chargeLater(amount) {
  *     const run = agency.current();
- *     for (const line of lines) {
- *       await run.call(onSubmit, line);
- *     }
+ *     await wait(50);
+ *     run.addCost(amount);
  *   }
  *
- * `call` takes positional arguments. `callWith` takes the descriptor the
- * compiler emits, for named arguments and a trailing block.
+ * The handle has no method that calls an Agency function or raises an
+ * interrupt. Code that can pause is written in Agency.
  */
 export type RunHandle = {
-  call: (fn: unknown, ...args: unknown[]) => Promise<unknown>;
-  callWith: (fn: unknown, descriptor: CallType) => Promise<unknown>;
-  /** `agency.interrupt`, raised from this run. It works after an `await`. */
-  interrupt: <T = unknown>(opts: InterruptOpts<T>) => Promise<InterruptResponse>;
   /** `agency.addCost` and `agency.addTokens`, charged to this run. */
   addCost: (amount: number) => void;
   addTokens: (amount: number) => void;
@@ -418,15 +394,6 @@ export type RunHandle = {
 const current = (): RunHandle => {
   const run = currentRun();
   return {
-    // Each call gets its own copy of the run, so two calls made at once
-    // through one handle are not counted against each other.
-    call: (fn, ...args) =>
-      withRun(detachedRun(run, {}), (callRun) => __call(callRun, fn, { type: "positional", args })),
-    callWith: (fn, descriptor) =>
-      withRun(detachedRun(run, {}), (callRun) => __call(callRun, fn, descriptor)),
-    // One raise per step: `interruptFor` refuses a second raise in a step,
-    // through this handle or any other.
-    interrupt: (opts) => interruptFor(run, opts),
     addCost: (amount) => addCostTo(run, amount),
     addTokens: (amount) => addTokensTo(run, amount),
     ctx: run.ctx,
@@ -465,18 +432,11 @@ export const agency = {
   restore,
   withCallsite,
 
-  withHandler,
   withCostGuard,
   withTimeGuard,
   withLock,
   addCost,
   addTokens,
-
-  withResumableScope: _withResumableScope,
-
-  llm: _llm,
-
-  interrupt,
 
   threads: {
     list: threadsList,
@@ -488,5 +448,4 @@ export const agency = {
   withTestContext,
 };
 
-export type { InterruptOpts, ResumableScope, ResumableScopeOpts };
 export type { WithLockOptions };

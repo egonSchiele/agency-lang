@@ -1,15 +1,5 @@
 import { parse, walk } from "std::markdown"
-import {
-  askInsteadOnResume,
-  callThenAsk,
-  askThenFinish,
-  note,
-  bothAtOnce,
-  firstTime,
-  saveEach,
-  saveEachInSteps,
-  saveFirstTimeOnly,
-} from "./helpers.mjs"
+import { note } from "./helpers.mjs"
 
 effect demo::write { what: string }
 
@@ -93,14 +83,6 @@ node inFork() {
   }
 }
 
-node helperLoops() {
-  return saveEach(saveAsked, ["a", "b"])
-}
-
-node helperSteps() {
-  return saveEachInSteps(saveAsked, ["a", "b"])
-}
-
 def saveOrFail(what: string): Result<string> {
   interrupt("sure about ${what}?")
   note("WROTE ${what}")
@@ -125,18 +107,6 @@ node inArgument() {
   let saved: string | null = null
   saved ??= saveAsked("x ${stamp()}")
   return saved
-}
-
-// The helper finishes a call and then asks. The resume would run the helper
-// from its start and make the call again.
-node helperCallsThenAsks() {
-  return callThenAsk(stamp)
-}
-
-node helperAsksHandler() {
-  handle {
-    return callThenAsk(stamp)
-  } with approve
 }
 
 // `stamp` has a step of its own, so it runs once.
@@ -169,20 +139,6 @@ node handlerFirst() {
   }
 }
 
-def slowStamp(what: string): string {
-  sleep(50ms)
-  note("stamped ${what}")
-  return what
-}
-
-// `slowStamp` is still running when `saveAsked` asks, so the question goes
-// to a person. The checkpoint holds both frames, and each call gets its own.
-// The checkpoint is taken while `slowStamp` sleeps. The question stops the run,
-// which ends that sleep, so only the resume reaches the `note`.
-node onePauses() {
-  return bothAtOnce(slowStamp, saveAsked)
-}
-
 // The raise is inside a fork inside the second call of the step.
 def saveInBranches(what: string): string[] {
   return fork([1, 2]) as branch {
@@ -196,54 +152,9 @@ node inBranchesOfSecondCall() {
   return saved
 }
 
-node helperSkips() {
-  return saveFirstTimeOnly(saveAsked)
-}
-
-node helperAsksInstead() {
-  return askInsteadOnResume(saveAsked)
-}
-
 def describe(what: string): string {
   note("described ${what}")
   return "a write of ${what}"
-}
-
-// The handler calls a function. On the resume, the helper asks again
-// before it reaches the call that paused, so the handler runs while the
-// frame of `finish` waits.
-def finish(what: string): string {
-  interrupt("sure about ${what}?")
-  note("WROTE ${what}")
-  return what
-}
-
-node handlerCalls() {
-  handle {
-    askThenFinish(finish)
-  } with (writeRequest) {
-    if (writeRequest.effect != "demo::write") {
-      return propagate()
-    }
-    note(describe(writeRequest.data.what))
-    return approve()
-  }
-  return "done"
-}
-
-// The handler approves the write the first time and leaves it to a person
-// the second time. The resume then raises the write before it reaches the
-// call that had paused. Pausing there would never end: a resume has only the
-// answers to the last pause, so the write and the call would take turns.
-node handlerChangesItsMind() {
-  handle {
-    return askThenFinish(finish)
-  } with (writeRequest) {
-    if (writeRequest.effect == "demo::write" && firstTime()) {
-      return approve()
-    }
-    return propagate()
-  }
 }
 
 // A resume enters the thread block again, so the callback fires again,

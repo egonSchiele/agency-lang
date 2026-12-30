@@ -100,5 +100,12 @@
     "noRetrySuffixSeen": false,
     "identicalRetryRefused": false,
     "retryRan": true
+  },
+  "toolReturnsReject": {
+    "result": "s13 done",
+    "toolStarts": 1,
+    "reasonSeen": true,
+    "identicalRetryRefused": true,
+    "rawRejectionSeen": false
   }
 }

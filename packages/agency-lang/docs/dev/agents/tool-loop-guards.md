@@ -272,9 +272,9 @@ A rejected interrupt means a handler, policy, or user said no to a tool
 call. The tool loop tells rejections apart from failures by the
 `rejected` flag the interrupt codegen stamps on the halt failure — both
 the handler-reject and the resume-reject template branches set it, so an
-interactive `reject("reason")` carries its reason too. A TS tool that
-returns the raw `InterruptResponse` from `agency.interrupt` takes the
-same path. An MCP tool returns the marked failure itself
+interactive `reject("reason")` carries its reason too. A tool that
+does `return reject("reason")` itself hands back the raw rejection, and
+takes the same path. An MCP tool returns the marked failure itself
 (`callToolWithInterrupt` in `lib/stdlib/mcpCallInterrupt.ts`), so Agency
 code that calls it directly sees a failure too.
 

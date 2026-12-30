@@ -26,6 +26,7 @@
 import { z } from "zod";
 import * as smoltalk from "smoltalk";
 import { agency, type ThreadInfoTS } from "../runtime/agency.js";
+import { llm } from "../runtime/agencyLlm.js";
 import { AgencyAbort } from "../runtime/errors.js";
 import { registerGlobalHook } from "../runtime/hooks.js";
 import { isFailure } from "../runtime/result.js";
@@ -221,24 +222,21 @@ export async function _eagerSummarizeIfNeeded(evt: {
     // All-system threads produce an empty transcript — nothing to
     // summarize, so skip the LLM call rather than prompt over "".
     if (transcript === "") return;
-    const result = await agency.llm(
-      `Summarize this conversation in 1-2 sentences:\n${transcript}`,
-      {
-        schema: _summarySchema,
-        // Standalone MessageThread — not in the active ThreadStore,
-        // so listThreads() never sees the summarizer prompt. Same
-        // isolation guarantee as `thread(hidden: true) { ... }` on
-        // the Agency side.
-        thread: new MessageThread(),
-        // A 1-2 sentence summary is small and bounded. Uncapped, a
-        // small local model under the structured-output grammar can
-        // miss its stop token and generate until the context window
-        // fills — and Runner.thread AWAITS this hook at thread close,
-        // so that runaway blocks the whole turn (the agent's reply is
-        // computed but never rendered).
-        maxTokens: 256,
-      },
-    );
+    const result = await llm(`Summarize this conversation in 1-2 sentences:\n${transcript}`, {
+      schema: _summarySchema,
+      // Standalone MessageThread — not in the active ThreadStore,
+      // so listThreads() never sees the summarizer prompt. Same
+      // isolation guarantee as `thread(hidden: true) { ... }` on
+      // the Agency side.
+      thread: new MessageThread(),
+      // A 1-2 sentence summary is small and bounded. Uncapped, a
+      // small local model under the structured-output grammar can
+      // miss its stop token and generate until the context window
+      // fills — and Runner.thread AWAITS this hook at thread close,
+      // so that runaway blocks the whole turn (the agent's reply is
+      // computed but never rendered).
+      maxTokens: 256,
+    });
     // The structured-output contract returns a failure Result when the
     // model's summary did not validate (issue #494). Treat it like the
     // other best-effort failures: record it, keep the thread usable.

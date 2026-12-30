@@ -44,9 +44,9 @@ export type Run = {
 
 `callsite` is `{moduleId, scopeName, stepPath}` for the step that is executing. `Runner.runInScope` sets it, and `checkpoint()` reads it. A root run has none.
 
-`runner` is the `Runner` driving the current step. `agency.interrupt` reads it to call `runner.halt(...)`.
+`runner` is the `Runner` driving the current step. `__call` reads it to stop the statement when the called function pauses.
 
-`calls` counts the calls the current step has made, so that a resume can give each one its own saved frame. `Runner.runInScope` starts a new count for every step. A child run is a copy that points at the same counter, so a call through `run.call` in a helper is counted with the step's direct calls. A handler and a callback get `uncountedCalls()`. See "Which saved frame a call gets" in `docs/misc/stateStack.md`.
+`calls` counts the calls the current step has made, so that a resume can give each one its own saved frame. `Runner.runInScope` starts a new count for every step. A child run is a copy that points at the same counter, so a `__call` made inside a TypeScript function is counted with the step's direct calls. A handler and a callback get `uncountedCalls()`. See "Which saved frame a call gets" in `docs/misc/stateStack.md`.
 
 `log` is the logger for the run's branch. See [Logging](#logging).
 
@@ -103,7 +103,7 @@ Three kinds of function keep their own signature:
 
 - a hand-written helper imported into Agency code,
 - a callback passed from TypeScript,
-- a handler registered with `agency.withHandler`.
+- a handler passed to `withPushedHandler`.
 
 The compiler cannot tell which imported functions want a run, so it does not try. The runtime calls every such function through `callPlain`:
 
@@ -153,7 +153,7 @@ Three rules follow.
 
 1. **Read the run on the first line and keep it.** After the first `await` the variable is empty, so `currentRun()` throws. The variable is also empty in code Agency did not call at all. `currentRun()` cannot tell those two apart, so its error names both.
 2. **Pass the run to every runtime function you call.** They all take one.
-3. **A helper that awaits and then calls a second helper uses `callPlain(run, second, args)`.** A bare call would leave the second helper with no run to read. User code does the same thing with `run.call(second, ...args)` on the handle from `agency.current()`.
+3. **A helper that awaits and then calls a second helper uses `callPlain(run, second, args)`.** A bare call would leave the second helper with no run to read.
 
 The restore in `callPlain` is in a `finally`. If a throw skipped it, the next helper to run would read another request's run, with that request's globals, thread, and handlers. `lib/runtime/asyncContext.test.ts` has a test for it.
 
@@ -163,7 +163,7 @@ The restore in `callPlain` is in a `finally`. If a throw skipped it, the next he
 
 The body of an `AgencyFunction` always takes the run first, whether the compiler wrote it or a person did. The type `AgencyFunctionBody` says so, and a body whose first typed parameter is something else does not compile. The bodies written by hand are in `functionRefReviver.ts`, `lib/stdlib/agency.ts`, and the MCP tool adapter.
 
-A stored handler has one shape too: the run, then the interrupt. `Runner.handle` registers generated handler functions, which already have it. A handler given to `agency.withHandler` keeps the shape `(interrupt) => verdict` for its author, and `RuntimeContext.pushHandler` wraps it once when it is registered.
+A stored handler has one shape too: the run, then the interrupt. `Runner.handle` registers generated handler functions, which already have it. A handler given to `withPushedHandler` keeps the shape `(interrupt) => verdict` for its author, and `RuntimeContext.pushHandler` wraps it once when it is registered.
 
 ### The lenient read
 
@@ -243,10 +243,7 @@ Code inside that must use the run it was given.
 
 The operations that start work for Agency code or a helper call `assertUsable`: `__call`, `__callMethod`, `AgencyFunction.invoke`, the runner methods that take a body, the interrupt site, and callbacks. The runtime's own use of a run does not check. `runBatch` logs and fires hooks with the parent's run while its branches are running.
 
-Two cases are exempt:
-
-- Two calls made at once through one handle. Each `run.call` gets a detached copy.
-- The `async` keyword on a call, which Agency does not support. The code path still compiles and is not checked.
+One case is exempt: the `async` keyword on a call, which Agency does not support. The code path still compiles and is not checked.
 
 Generated code has a second protection. Every body the runtime calls back declares a parameter named `__run`, which hides the outer one. Code inside a fork block cannot name the outer function's run.
 

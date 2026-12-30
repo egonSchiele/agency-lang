@@ -68,5 +68,9 @@
 
   { "toolCall": { "name": "guardedTool", "args": { "id": "again" } } },
   { "toolCall": { "name": "guardedTool", "args": { "id": "again" } } },
-  { "return": "s12 done" }
+  { "return": "s12 done" },
+
+  { "toolCall": { "name": "protectedFile", "args": { "id": "f1" } } },
+  { "toolCall": { "name": "protectedFile", "args": { "id": "f1" } } },
+  { "return": "s13 done" }
 ]

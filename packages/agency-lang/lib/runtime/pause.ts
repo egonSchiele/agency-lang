@@ -70,13 +70,14 @@ export function canStopHere(run: Run, stack: StateStack): boolean {
 /** Throw the pause this run has already taken, if it has taken one. A cancel
  *  wins over it, as it does over a pause that is only requested.
  *
- *  A pause unwinds the program by throwing, and a TypeScript helper with a
- *  `try` around `run.call(fn)` catches what it throws:
+ *  A pause unwinds the program by throwing. `agency.*` has no method that
+ *  calls an Agency function, but `__call` is exported for compiled code, and
+ *  TypeScript that uses it can catch what a pause throws:
  *
- *    try { return await run.call(fn); } catch { return "fallback"; }
+ *    try { return await __call(run, fn, noArgs); } catch { return "fallback"; }
  *
- *  The checkpoint is already stamped by then, so nothing the helper returns
- *  or throws may reach the program. */
+ *  The checkpoint is already stamped by then, so nothing that function
+ *  returns or throws may reach the program. */
 export function throwIfPauseTaken(ctx: RuntimeContext<any>): void {
   if (!ctx.pauseTaken) {
     return;

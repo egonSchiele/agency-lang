@@ -142,8 +142,8 @@ type RunPromptArgs = {
   /** Provider-shaped config (model/temperature/...). Retry fields may also
    *  appear here when the Agency-source `llm()` codegen passes through a
    *  user-written options object verbatim; they are extracted below and
-   *  stripped before the config is forwarded to the LLM client. Direct TS
-   *  callers (e.g. `agency.llm`) should use the dedicated `retryConfig`
+   *  stripped before the config is forwarded to the LLM client. A TypeScript
+   *  caller, such as `llm` in agencyLlm.ts, uses the dedicated `retryConfig`
    *  parameter instead. */
   clientConfig: CallConfig & RetryConfig & { tools?: any[] };
   /** Per-call resilience policy. Takes precedence over any retry fields
@@ -160,7 +160,7 @@ type RunPromptArgs = {
    *  decision 8 sets `destructiveSink.__destructiveRan = true`, and the
    *  caller's exit stamp reads it back. Passed by reference — the same
    *  by-reference trick `removedTools` uses. Absent for direct TS callers
-   *  (e.g. `agency.llm`), so the mark is a no-op there. */
+   *  (e.g. `llm` in agencyLlm.ts), so the mark is a no-op there. */
   destructiveSink?: { __destructiveRan?: boolean };
   /** Zod schema for the saveDraft tool's `value` param, threaded by the
    *  llm() codegen from the enclosing def's declared return type.
@@ -321,7 +321,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
   const callLabel: string | null = ccLabel || null;
 
   // Resolve the resilience policy. Precedence:
-  //   1. `args.retryConfig` (preferred — what `agency.llm` passes directly)
+  //   1. `args.retryConfig` (preferred — what `llm` in agencyLlm.ts passes directly)
   //   2. retry fields piggybacked on `args.clientConfig` (the codegen path —
   //      the Agency `llm()` compiler forwards the user options object
   //      verbatim as `clientConfig`, which may include retry/timeout/backoff)
@@ -784,10 +784,10 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       toolResult: any;
     };
 
-    // A rejection — a handler, policy, or user said no — arrives either
-    // as a Failure the interrupt codegen marked `rejected` (compiled
-    // Agency tools) or as a raw InterruptResponse returned by a TS tool
-    // (agency.interrupt). It is not a tool error: no toolErrorCounts
+    // A rejection arrives in one of two forms. When a handler, a policy or a
+    // person said no, it is a Failure the interrupt codegen marked
+    // `rejected`. When the tool itself did `return reject("...")`, it is that
+    // value. It is not a tool error: no toolErrorCounts
     // increment, no toolError statelog event (the handler chain already
     // emitted interruptResolved).
     const recordRejection = (

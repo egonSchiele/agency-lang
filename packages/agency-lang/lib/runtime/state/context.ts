@@ -198,8 +198,8 @@ export class RuntimeContext<T> {
    *  step boundary by stamping a checkpoint and throwing PauseSignal. */
   pauseRequested: boolean;
   /** The pause this run has taken and is unwinding for. Every step throws
-   *  it again when it starts or ends, so a TypeScript helper that catches
-   *  it cannot make the program go on. See `throwIfPauseTaken`. */
+   *  it again when it starts or ends, so TypeScript that catches it around a
+   *  `__call` cannot make the program go on. See `throwIfPauseTaken`. */
   pauseTaken: PauseSignal | null;
   _pendingArgOverrides?: PendingArgOverrides;
   _restoreCount: number;

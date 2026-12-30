@@ -2,10 +2,8 @@ import { RunControlSignal } from "./errors.js";
 
 /**
  * `HaltSignal` ends the statement that is running, after its runner has been
- * halted on interrupts. Two places throw it:
- *
- * - `__call` and `__callMethod`, when the function they called paused.
- * - `agency.interrupt()`, when nobody has answered its question yet.
+ * halted on interrupts. `__call` and `__callMethod` throw it when the function
+ * they called paused.
  *
  * Here `confirmDelete` pauses, so the throw leaves the condition before the
  * `if` can look at its value:
@@ -17,8 +15,8 @@ import { RunControlSignal } from "./errors.js";
  * halt, so the signal never leaves the function that threw it.
  *
  * It is a `RunControlSignal`, so every `catch` that lets a pause or a restore
- * through lets this through as well: `try`, the catch around a generated
- * function body, and the retry helper in docs/site/guide/ts-helpers.md.
+ * through lets this through as well, such as `try` and the catch around a
+ * generated function body.
  *
  * It has a module of its own so that `runner.ts`, which catches it, and the
  * modules that throw it do not import each other.

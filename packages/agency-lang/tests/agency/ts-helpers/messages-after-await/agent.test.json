@@ -1,0 +1,32 @@
+{
+  "tests": [
+    {
+      "nodeName": "direct",
+      "description": "After an await, a direct agency.* call throws and adds nothing",
+      "input": "",
+      "expectedOutput": "{\"direct\":\"threw\",\"count\":0}",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "threadTakenFirst",
+      "description": "A thread taken before the await still works after it",
+      "input": "",
+      "expectedOutput": "1",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "handleThreads",
+      "description": "The handle's threads still work after an await",
+      "input": "",
+      "expectedOutput": "1",
+      "evaluationCriteria": [{ "type": "exact" }]
+    },
+    {
+      "nodeName": "splitInTwo",
+      "description": "The second of two helpers starts with the run current",
+      "input": "",
+      "expectedOutput": "1",
+      "evaluationCriteria": [{ "type": "exact" }]
+    }
+  ]
+}

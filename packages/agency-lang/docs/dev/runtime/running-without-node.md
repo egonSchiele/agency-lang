@@ -166,6 +166,6 @@ A model call needs the `llm` capability. `runPrompt` checks it with `requireCapa
 
 ## What is left
 
-- The callbacks given to `agency.withHandler`, `withCostGuard`, `withTimeGuard`, `withLock`, and `thread.with` are not handed a handle. Such a callback can call `agency.*` on its first line and not after an `await`.
+- The callbacks given to `withCostGuard`, `withTimeGuard`, `withLock`, and `thread.with` are not handed a handle. Such a callback can call `agency.*` on its first line and not after an `await`.
 
 Nothing else about the browser is open. Two dependencies of smoltalk still need help from the bundler, and `scripts/bundle-browser-smoke.mjs` records both: `@anthropic-ai/sdk` imports `node:fs` and `node:path` dynamically on its credential path, which a bundle marks external and which never runs when a key is passed, and smoltalk's `embed/ollama.js` imports ollama's Node build by name, which an alias sends to the browser build until smoltalk fixes the import. tarsec and typestache reach for `process` when they load, and the same bundle gives them an empty one.

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { agency } from "../runtime/agency.js";
+import { currentRun, withPushedHandler } from "../runtime/asyncContext.js";
 import { approve, reject } from "../runtime/interrupts.js";
+import { withResumableScope } from "../runtime/resumableScope.js";
 import { ThreadStore } from "../runtime/state/threadStore.js";
 import { makeMockCtx } from "../runtime/__tests__/testHelpers.js";
 import { callToolWithInterrupt } from "./mcpCallInterrupt.js";
@@ -16,12 +18,15 @@ async function callMcpTool(handlers: Handler[]) {
   const server = vi.fn(async () => "RESULT");
   const callTool = callToolWithInterrupt(server);
   const call = handlers.reduce<() => Promise<any>>(
-    (inner, handler) => () => agency.withHandler(handler as any, inner),
+    (inner, handler) => () => {
+      const run = currentRun();
+      return withPushedHandler(run.ctx, handler as any, inner, [], run.stack);
+    },
     () => callTool("github", "create_pr", { title: "x" }),
   );
   const result = await agency.withTestContext(
     { ctx, stack: ctx.stateStack, threads: new ThreadStore() },
-    () => agency.withResumableScope({ name: "outer" }, async (scope) => scope.step(call)),
+    () => withResumableScope({ name: "outer" }, async (scope) => scope.step(call)),
   );
   const outcomes = logged.mock.calls.map(([event]: any[]) => event.outcome);
   return { result, server, outcomes };

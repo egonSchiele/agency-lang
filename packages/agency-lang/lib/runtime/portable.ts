@@ -58,8 +58,6 @@ export type { MemoryHost, MemoryHostOptions, MemoryHostState } from "../host/mem
 export { defaultHost } from "#default-host";
 export { RuntimeContext } from "./state/context.js";
 export { agency } from "./agency.js";
-export type { InterruptOpts, ResumableScope, ResumableScopeOpts } from "./agency.js";
-export type { LlmOpts } from "./agencyLlm.js";
 export type { CallsiteLocation } from "./asyncContext.js";
 /**
  * The exports below are the codegen-internal surface that generated

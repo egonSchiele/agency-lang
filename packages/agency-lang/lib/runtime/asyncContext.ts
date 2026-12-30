@@ -21,7 +21,7 @@
  * # Functions that do not take a run
  *
  * A hand-written helper, a callback from TypeScript, and a handler given
- * to `agency.withHandler` keep their own signatures. The runtime calls
+ * to `withPushedHandler` keep their own signatures. The runtime calls
  * them through `callPlain`, which sets one module variable for the
  * synchronous part of the call. `currentRun()` reads that variable, so it
  * is right until the function's first `await` and throws after it.
@@ -84,9 +84,8 @@ export type Run = {
   callsite?: CallsiteLocation;
   /**
    * The `Runner` driving the currently-executing step, if any.
-   * Seeded by `Runner.runInScope` so TS helpers like `agency.interrupt`
-   * can call `runner.halt(...)` without having to receive the runner
-   * as an argument. Absent in bootstrap frames and in the outer
+   * Seeded by `Runner.runInScope` so that `__call` can halt it when the
+   * function it called paused. Absent in bootstrap frames and in the outer
    * `withResumableScope` body frame (only inside `s.step(...)` does
    * a Runner come into scope).
    */
@@ -130,8 +129,8 @@ export type Run = {
   /**
    * Counts the calls the current step makes, so that a resumed call gets
    * its own saved frame. A step's run starts a new count. Every run made
-   * from it shares the count: `run.call` in a helper, `withCallsite`, the
-   * run of a called function until that function's first step. A handler
+   * from it shares the count, such as the run of `withCallsite` and the run
+   * of a called function until that function's first step. A handler
    * and a callback get one that does not count.
    */
   calls: CallCounter;
@@ -435,11 +434,7 @@ export function withCallsite<T>(run: Run, loc: CallsiteLocation, fn: (run: Run) 
 
 /**
  * Run `fn` with `handler` pushed onto `ctx.handlers`; pop in finally.
- * Two call sites consume this: `AgencyFunction.invoke()`'s preapprove
- * branch and (in a future PR) `agency.withHandler`. Co-locating the
- * combinator here means neither call site repeats the push/try/finally
- * dance and there is no circular import between agencyFunction.ts and
- * the agency namespace module.
+ * `AgencyFunction.invoke()` uses it to call a preapproved function.
  */
 export async function withPushedHandler<T>(
   ctx: RuntimeContext<any>,
@@ -449,12 +444,9 @@ export async function withPushedHandler<T>(
   stack: StateStack,
 ): Promise<T> {
   // The caller names the guards that are live where the handler registers.
-  // TS-side registration captures them AT CALL TIME, with no memo: TS
-  // callers sit outside the checkpoint replay machinery and own their own
-  // re-execution semantics (unlike Agency handle blocks, which memoize in
-  // Runner.handle). `agency.withHandler` passes the guards on its run's
-  // stack. preapprove() passes [] because its handler registers
-  // conceptually above any guard (and its body never spends).
+  // preapprove() passes [] because its handler registers conceptually above
+  // any guard, and its body never spends. An Agency `handle` block registers
+  // in `Runner.handle`, which saves the ids for a resume.
   //
   // `stack` is where the handler is registered: the caller's run stack.
   // Without it a preapproved tool running in one fork arm or one tool call

@@ -374,4 +374,6 @@ Without them, `confirmDelete() catch false && ready` means `confirmDelete() catc
 
 A function can return such a failure when it raises an interrupt itself. It also can when it has `return f()` or `f()?`, and `f` can. A function that checks the result with `isSuccess` or `isFailure` can be a condition.
 
+A decorator does not change the answer. The call is refused even when a decorator on the function turns the rejection into `false`, because many decorators return the failure unchanged and the compiler does not check which kind yours is. Write `(confirmDelete() catch false)` there too.
+
 The left side of `&&` and `||` is always a condition, so `confirmDelete() && deleteFiles()` is refused too. This check runs whether or not the type checker is on, and `// @tc-ignore` does not turn it off. It does not see a result stored in a variable, a method call, or `confirmDelete() != false`.

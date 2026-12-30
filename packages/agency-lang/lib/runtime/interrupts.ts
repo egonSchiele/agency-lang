@@ -38,7 +38,6 @@ import {
 import { Checkpoint } from "./state/checkpointStore.js";
 import { RuntimeContext } from "./state/context.js";
 import { GlobalStore, GlobalStoreJSON } from "./state/globalStore.js";
-import { earlierCallThenRaiseMessage } from "./state/calledFrom.js";
 import { StateStack, type State, StateStackJSON } from "./state/stateStack.js";
 import { Approved, GraphState, Rejected, RunNodeCoreResult, RunNodeResult } from "./types.js";
 import type { HandlerEntry, HandlerFn, RunHandlerFn } from "./types.js";
@@ -351,8 +350,6 @@ const MAX_HANDLER_CHAIN_DEPTH = 10;
  *  Every caller passes the stack the raise runs on:
  *    - generated `interrupt` code: `run.stack`, which inside a fork arm or
  *      a tool call is the branch stack `runInBranchAlsFrame` installed;
- *    - the TypeScript `interrupt()` (agencyInterrupt.ts): the stack of the
- *      run it was handed;
  *    - guard trips (guardTripInterrupt.ts): the stack whose gate tripped;
  *    - a subprocess's forwarded interrupt (ipc.ts): the stack `_run` was
  *      called on, which is an ancestor of everything the child does.
@@ -800,7 +797,7 @@ function renderVerdict(
   // propagated or noResponse — surface to the user. The prompt runner, a
   // batch, and the guard gate log checkpointCreated with this interrupt when
   // they take the checkpoint. An `interrupt` statement's own checkpoint
-  // (agencyInterrupt.ts, interruptReturn.mustache) logs nothing yet.
+  // (interruptReturn.mustache) logs nothing yet.
   const intr = interrupt({
     effect,
     message,
@@ -850,17 +847,13 @@ export async function interruptWithHandlers<T = any>(
   // registered. `stack` is the stack the handlers are recorded on while
   // they run, and defaults to the run's own. `frame` is the frame that would
   // pause to ask, and defaults to the one whose step raises. `unanswered` is
-  // `InterruptInfo.unanswered`. `stepRunsAgain` is set by a raise from
-  // TypeScript: a resume runs the helper from its start to get back to the
-  // raise. An `interrupt` statement looks for its answer before anything
-  // else in its step, so a call in its message is not made again.
+  // `InterruptInfo.unanswered`.
   opts?: {
     expectsValue?: boolean;
     unanswered?: string;
     eligible?: (entry: HandlerEntry) => boolean;
     stack?: StateStack;
     frame?: State;
-    stepRunsAgain?: boolean;
   },
 ): Promise<Interrupt<T>[] | Approved | Rejected> {
   assertUsable(run, "raise an interrupt");
@@ -884,16 +877,13 @@ export async function interruptWithHandlers<T = any>(
     interruptId,
     opts?.eligible,
   );
-  const finished = opts?.stepRunsAgain ? run.calls.finished : null;
   return renderVerdict(
     run,
     outcome,
     interruptId,
     interruptObj,
     parentDecided ? "ipc" : "handler",
-    finished !== null
-      ? earlierCallThenRaiseMessage(finished)
-      : stack.whyPauseCannotResume(opts?.frame ?? run.calls.frame),
+    stack.whyPauseCannotResume(opts?.frame ?? run.calls.frame),
   );
 }
 

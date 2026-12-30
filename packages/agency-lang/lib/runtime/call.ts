@@ -12,10 +12,10 @@ import { type AbortedResult, isAborted } from "./abortedResult.js";
 import { HaltSignal } from "./haltSignal.js";
 
 /** Once a statement has stopped on interrupts, it makes no more calls. A
- *  TypeScript helper can swallow the first stop and go on:
+ *  TypeScript function that calls `__call` can swallow the first stop and go on:
  *
- *    try { await run.call(ask); } catch {}
- *    return await run.call(sendMail);
+ *    try { await __call(run, ask, noArgs); } catch {}
+ *    return await __call(run, sendMail, noArgs);
  *
  *  The person has yet to answer `ask`, so `sendMail` must not run. A pause
  *  from outside works the same way (`throwIfPauseTaken`). */

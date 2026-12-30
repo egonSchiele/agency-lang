@@ -191,9 +191,10 @@ export class Runner {
    *  halts this runner and throws `HaltSignal`, which ends here. The caller
    *  has to return when `stopped` is true.
    *
-   *  `id` is on the path while `fn` runs. An interrupt raised from TypeScript
-   *  saves its answer under that path, so with the id left out, two `if`
-   *  statements in a row would share one answer. */
+   *  `id` is on the path while `fn` runs. A saved frame records the path of
+   *  the step it was called from, and a resume gives the frame to the call
+   *  made from that path. With the id left out, the calls in two `if`
+   *  statements in a row would have one path. */
   private async stoppable<T>(
     id: number,
     run: Run,
@@ -202,8 +203,8 @@ export class Runner {
     this.path.push(id);
     try {
       const value = await this.runInScope(run, async (child) => fn(child));
-      // A TypeScript helper can swallow the signal and return a value of its
-      // own, which nobody may act on.
+      // TypeScript that calls `__call` can swallow the signal and return a
+      // value of its own, which nobody may act on.
       return this.stoppedOnInterrupts ? { stopped: true } : { stopped: false, value };
     } catch (error) {
       if (error instanceof HaltSignal && this.halted) {
@@ -238,10 +239,10 @@ export class Runner {
       this.refuseSkippedCalls(run, stepPath);
       return result;
     } catch (error) {
-      // A helper that raises an interrupt of its own ends its step this way.
-      // It must not pause here while another call of the step waits. A resume
-      // has only the answers to the last pause, so the raise and the call
-      // would take turns asking, and neither would find its answer.
+      // `__call` throws this when the function it called paused. The step must
+      // not pause here while another call of it waits. A resume has only the
+      // answers to the last pause, so the two calls would take turns asking,
+      // and neither would find its answer.
       if (error instanceof HaltSignal) {
         this.refuseSkippedCall(run, stepPath);
       }
@@ -271,11 +272,9 @@ export class Runner {
   }
 
   /** Whether this runner is driving a graph-node body (vs. a function or
-   *  resumable-scope body). TS helpers that need to produce the same halt
-   *  payload shape as the codegen `interrupt` templates (`{messages, data}`
-   *  in a node body, raw `data` in a function body) read this. Public to
-   *  let `agency.interrupt` mirror the codegen branch without exposing
-   *  the rest of Runner internals. */
+   *  resumable-scope body). Code that halts a runner reads this to use the
+   *  payload shape the codegen `interrupt` templates use: `{messages, data}`
+   *  in a node body, and raw `data` in a function body. */
   get isNodeContext(): boolean {
     return this.nodeContext;
   }
@@ -1186,8 +1185,6 @@ export class Runner {
     // Each was answered this round or belongs to a finished step, and blocks
     // and branches keep theirs on their own frames.
     this.frame.clearLocalsWithPrefix("__interruptId_");
-    // `agency.interrupt()` in TypeScript names its id by this runner's path.
-    this.frame.clearLocalsWithPrefix(`__interrupt_${pathPrefix}`);
     // A `race` resumes the saved winner's branch, which is gone by now.
     this.frame.clearLocalsWithPrefix(`__race_winner_${pathPrefix}`);
     // A thread id names a conversation, so clearing a sibling's would reopen

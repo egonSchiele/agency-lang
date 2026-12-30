@@ -1581,8 +1581,8 @@ describe("Runner — external pause", () => {
   });
 });
 
-// A TypeScript helper calls an Agency function from inside a step, the pause
-// lands in that function, and the helper's `catch` catches it.
+// TypeScript calls an Agency function with `__call` from inside a step, the
+// pause lands in that function, and the TypeScript `catch` catches it.
 describe("Runner — a pause that has been taken", () => {
   async function takePauseAndCatchIt(ctx: any, run: Run): Promise<void> {
     ctx.pauseRequested = true;
@@ -1992,8 +1992,8 @@ describe("Runner — a call that pauses in part of a statement", () => {
     expect(frame.locals["__condbranch_0"]).toBeUndefined();
   });
 
-  // An interrupt raised from TypeScript keeps its answer under this path.
-  // Two statements with one path would share an answer.
+  // A saved frame records the path of the step it was called from. The calls
+  // of two statements with one path could not be told apart on a resume.
   statements.forEach(([name, statement]) => {
     it(`${name} runs under the id of its statement`, async () => {
       expect((await pausedIn(statement, 0)).askedAt).toBe("0");

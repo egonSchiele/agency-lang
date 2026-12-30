@@ -6,21 +6,13 @@ import {
   withPushedHandler,
   type Run,
 } from "./asyncContext.js";
-import {
-  approve,
-  interruptWithHandlers,
-  isApproved,
-  isRejected,
-  type Approved,
-  type Interrupt,
-  type Rejected,
-} from "./interrupts.js";
+import { approve, interruptWithHandlers, isApproved, isRejected } from "./interrupts.js";
 import { withResumableScope } from "./resumableScope.js";
 import { ThreadStore } from "./state/threadStore.js";
 import type { HandlerFn } from "./types.js";
 import { makeMockCtx } from "./__tests__/testHelpers.js";
 
-type Outcome = Interrupt[] | Approved | Rejected;
+type Outcome = Awaited<ReturnType<typeof interruptWithHandlers>>;
 
 /** More raises than MAX_HANDLER_CHAIN_DEPTH allows one inside another. */
 const RAISES_AT_ONCE = 15;
@@ -83,10 +75,11 @@ describe("raising inside a handler", () => {
       outerOutcome = await raise(run, "outer");
     });
     expect(timesCalled).toBe(1);
-    expect(isRejected(innerOutcome)).toBe(true);
-    expect((innerOutcome as Rejected).value).toContain('Cannot ask the user about "inner"');
-    expect(isApproved(outerOutcome)).toBe(true);
-    expect((outerOutcome as Approved).value).toBe("outer-ok");
+    expect(innerOutcome).toMatchObject({
+      type: "reject",
+      value: expect.stringContaining('Cannot ask the user about "inner"'),
+    });
+    expect(outerOutcome).toMatchObject({ type: "approve", value: "outer-ok" });
   });
 
   // One function registered twice is two entries. Each hears the raise of the
@@ -126,8 +119,7 @@ describe("raising inside a handler", () => {
     await inStep(ctx, [async () => approve("fresh")], async (run) => {
       outcome = await raise(run, "normal");
     });
-    expect(isApproved(outcome)).toBe(true);
-    expect((outcome as Approved).value).toBe("fresh");
+    expect(outcome).toMatchObject({ type: "approve", value: "fresh" });
   });
 
   // A round of tool calls raises many interrupts at once. The depth limit

@@ -30,19 +30,13 @@ import {
   currentRunOrNone,
   callPlain,
   currentRun,
-  detachedRun,
   runInTestContext,
-  withRun,
   withCallsite as _withCallsite,
   withPushedHandler,
   type CallsiteLocation,
   type Run,
 } from "./asyncContext.js";
 import { addCost, addCostTo, addTokens, addTokensTo } from "./cost.js";
-import { __call } from "./call.js";
-import type { CallType } from "./agencyFunction.js";
-import { interrupt, interruptFor, type InterruptOpts } from "./agencyInterrupt.js";
-import type { InterruptResponse } from "./interrupts.js";
 import { llm as _llm } from "./agencyLlm.js";
 import {
   checkpoint as _checkpoint,
@@ -391,21 +385,16 @@ const withTestContext = <T>(
  * A handle on the run a helper was called under. A helper takes it on its
  * first line, before any `await`, and uses it for the rest of its work:
  *
- *   export async function fakeRepl(onSubmit) {
+ *   export async function chargeLater(amount) {
  *     const run = agency.current();
- *     for (const line of lines) {
- *       await run.call(onSubmit, line);
- *     }
+ *     await wait(50);
+ *     run.addCost(amount);
  *   }
  *
- * `call` takes positional arguments. `callWith` takes the descriptor the
- * compiler emits, for named arguments and a trailing block.
+ * The handle has no method that calls an Agency function or raises an
+ * interrupt. Code that can pause is written in Agency.
  */
 export type RunHandle = {
-  call: (fn: unknown, ...args: unknown[]) => Promise<unknown>;
-  callWith: (fn: unknown, descriptor: CallType) => Promise<unknown>;
-  /** `agency.interrupt`, raised from this run. It works after an `await`. */
-  interrupt: <T = unknown>(opts: InterruptOpts<T>) => Promise<InterruptResponse>;
   /** `agency.addCost` and `agency.addTokens`, charged to this run. */
   addCost: (amount: number) => void;
   addTokens: (amount: number) => void;
@@ -418,15 +407,6 @@ export type RunHandle = {
 const current = (): RunHandle => {
   const run = currentRun();
   return {
-    // Each call gets its own copy of the run, so two calls made at once
-    // through one handle are not counted against each other.
-    call: (fn, ...args) =>
-      withRun(detachedRun(run, {}), (callRun) => __call(callRun, fn, { type: "positional", args })),
-    callWith: (fn, descriptor) =>
-      withRun(detachedRun(run, {}), (callRun) => __call(callRun, fn, descriptor)),
-    // One raise per step: `interruptFor` refuses a second raise in a step,
-    // through this handle or any other.
-    interrupt: (opts) => interruptFor(run, opts),
     addCost: (amount) => addCostTo(run, amount),
     addTokens: (amount) => addTokensTo(run, amount),
     ctx: run.ctx,
@@ -476,8 +456,6 @@ export const agency = {
 
   llm: _llm,
 
-  interrupt,
-
   threads: {
     list: threadsList,
     get: threadsGet,
@@ -488,5 +466,5 @@ export const agency = {
   withTestContext,
 };
 
-export type { InterruptOpts, ResumableScope, ResumableScopeOpts };
+export type { ResumableScope, ResumableScopeOpts };
 export type { WithLockOptions };

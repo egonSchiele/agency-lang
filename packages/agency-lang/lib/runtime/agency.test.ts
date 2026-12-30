@@ -543,3 +543,38 @@ describe("agency.thread.current().queueMessage", () => {
     });
   });
 });
+
+// Nothing on `agency` may raise an interrupt, call an Agency function, or ask a
+// model. A TypeScript helper that did would lose the interrupts (issue #1759).
+// When you add a method, check that it cannot pause, and then add it here.
+describe("the methods a helper can reach", () => {
+  it("on agency", () => {
+    expect(Object.keys(agency).sort()).toEqual([
+      "addCost",
+      "addTokens",
+      "callsite",
+      "checkpoint",
+      "ctx",
+      "ctxMaybe",
+      "current",
+      "getCheckpoint",
+      "global",
+      "llm",
+      "restore",
+      "thread",
+      "threads",
+      "withCallsite",
+      "withCostGuard",
+      "withHandler",
+      "withLock",
+      "withResumableScope",
+      "withTestContext",
+      "withTimeGuard",
+    ]);
+  });
+
+  it("on the handle from agency.current()", () => {
+    const handle = agency.withTestContext(setup(), () => agency.current());
+    expect(Object.keys(handle).sort()).toEqual(["addCost", "addTokens", "ctx", "stack", "threads"]);
+  });
+});

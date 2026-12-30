@@ -2,16 +2,10 @@ import {
   requestPause,
   overrunAndRequestPause,
   overrun,
-  twice,
   withFallback,
-  wrapsError,
-  retries,
   cancelsInCatch,
-  raisesInCatch,
   listOrEmpty,
   record,
-  saveEach,
-  saveEachInSteps,
 } from "./helpers.mjs"
 
 effect demo::ask { what: string }
@@ -267,51 +261,16 @@ node debuggerAtGuard(): string {
   }
 }
 
-// 7. A helper calls the function twice in one step, and the pause is
-// requested in the second call.
-
-def slowSecondTime(which: string): string {
-  if (which == "second") {
-    requestPause()
-  }
-  return "real ${which}"
-}
-
-node twoCalls(): string[] {
-  const words = twice(slowSecondTime)
-  return words
-}
-
-// 8. The helper catches what the pause throws.
+// 7. A TypeScript helper catches what the pause throws.
 
 node fallback(): string {
   const word = withFallback(slow)
   return word
 }
 
-node throwsItsOwn(): string {
-  const word = wrapsError(slow)
-  return word
-}
-
-node retriesFiveTimes(): string {
-  const word = retries(slow)
-  return word
-}
-
 node cancelledInCatch(): string {
   const word = cancelsInCatch(slow)
   return word
-}
-
-node raiseInCatch(): string {
-  handle {
-    const word = raisesInCatch(slow)
-    return word
-  } with (e) {
-    record("handler asked about ${e.effect}")
-    return approve()
-  }
 }
 
 // The helper is called where the loop reads its list, and is the last thing
@@ -322,7 +281,7 @@ node listOfALoop() {
   }
 }
 
-// 9. The pause lands near a write that the handler rejects. After the resume,
+// 8. The pause lands near a write that the handler rejects. After the resume,
 // the approval of a draft must not be used for "secret".
 
 // Asks to write `what`. When `what` is `pauseAt`, a pause is requested after
@@ -355,27 +314,6 @@ node pauseInLastRound(): string {
       saveThenPause("draft ${round}", "draft 2")
     }
     saveThenPause("secret", "draft 2")
-  } with rejectSecret
-  return "done"
-}
-
-// The helper makes both calls in one step. A pause inside "draft" would make
-// the resume call "secret" again, so the pause waits for the statement after
-// the helper.
-node pauseInHelperLoop(): string {
-  handle {
-    saveEach(saveThenPause, ["secret", "draft"], "draft")
-    record("after the helper")
-  } with rejectSecret
-  return "done"
-}
-
-// The helper gives each call its own step, so the pause can land inside
-// "draft". The resume skips the finished step of "secret".
-node pauseInHelperSteps(): string {
-  handle {
-    saveEachInSteps(saveThenPause, ["secret", "draft"], "draft")
-    record("after the helper")
   } with rejectSecret
   return "done"
 }

@@ -30,10 +30,8 @@ export type CalledFrom = {
  *  the same stack. */
 export type CalledFromJSON = { frame: number | null; stepPath: string; number: number | null };
 
-/** Counts the calls one step makes, and records whether TypeScript code in
- *  the step has raised an interrupt. The step's run holds it, and every run
- *  made from that one shares it, so `run.call` in a helper and a direct call
- *  are counted together. */
+/** Counts the calls one step makes. The step's run holds it, and every run
+ *  made from that one shares it, so their calls are counted together. */
 export type CallCounter = {
   frame: State | null;
   stepPath: string;
@@ -42,24 +40,21 @@ export type CallCounter = {
   /** The frame of the earliest call that has finished. A call that paused
    *  has not finished. */
   finished: State | null;
-  /** True once TypeScript code in this step has raised an interrupt. A step
-   *  takes one such raise. See lib/runtime/agencyInterrupt.ts. */
-  raised: boolean;
 };
 
 export function countCalls(frame: State, stepPath: string): CallCounter {
-  return { frame, stepPath, count: 0, finished: null, raised: false };
+  return { frame, stepPath, count: 0, finished: null };
 }
 
 /** For a run with no calling frame on its stack: the first run of a
  *  program, and the run of a branch. */
 export function countRootCalls(): CallCounter {
-  return { frame: null, stepPath: "", count: 0, finished: null, raised: false };
+  return { frame: null, stepPath: "", count: 0, finished: null };
 }
 
 /** For a handler or a callback. Its calls start afresh every time. */
 export function uncountedCalls(): CallCounter {
-  return { frame: null, stepPath: "", count: null, finished: null, raised: false };
+  return { frame: null, stepPath: "", count: null, finished: null };
 }
 
 /** Where the next call under `calls` is made from. Counts it. */
@@ -126,18 +121,7 @@ function shownName(scopeName: string | null): string {
 export function earlierCallMessage(paused: string | null, earlier: string | null): string {
   return (
     `${shownName(paused)} paused, and this step called ${shownName(earlier)} before it. ` +
-    "Move the first call to its own line. In a TypeScript helper, give each call its own " +
-    "s.step(...) in agency.withResumableScope."
-  );
-}
-
-/** The message for a step that made a call and then raised an interrupt
- *  itself, from TypeScript. */
-export function earlierCallThenRaiseMessage(earlier: State): string {
-  const name = shownName(earlier.scopeName);
-  return (
-    `This step called ${name} and then raised an interrupt. A resume would call ${name} again. ` +
-    "Give the call and the interrupt each its own s.step(...) in agency.withResumableScope."
+    "Move the first call to its own line."
   );
 }
 
@@ -147,8 +131,7 @@ export function skippedCallMessage(paused: State): string {
   return (
     `Cannot resume: ${name} paused, and on the resume the code that had called it did not call it again. ` +
     "What it was doing when it paused would be lost. Code that runs before a call that can pause must " +
-    "make the same decisions on a resume. In a TypeScript helper, put anything that can change " +
-    "between the two runs in an s.step(...) of agency.withResumableScope."
+    "make the same decisions on a resume."
   );
 }
 

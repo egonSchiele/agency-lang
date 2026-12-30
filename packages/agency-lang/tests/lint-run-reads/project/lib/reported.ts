@@ -6,8 +6,8 @@ function readsOnEntry() {
   return currentRun();
 }
 
-const interrupt = () => currentRun();
-const agency = { interrupt };
+const ctx = () => currentRun();
+const agency = { ctx };
 
 export async function readAfterAwait() {
   await wait();
@@ -35,5 +35,5 @@ export function readInTimer() {
 
 export async function callThroughNamespaceAfterAwait() {
   await wait();
-  return agency.interrupt(); // expect: reported
+  return agency.ctx(); // expect: reported
 }

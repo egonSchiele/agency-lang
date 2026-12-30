@@ -84,9 +84,8 @@ export type Run = {
   callsite?: CallsiteLocation;
   /**
    * The `Runner` driving the currently-executing step, if any.
-   * Seeded by `Runner.runInScope` so TS helpers like `agency.interrupt`
-   * can call `runner.halt(...)` without having to receive the runner
-   * as an argument. Absent in bootstrap frames and in the outer
+   * Seeded by `Runner.runInScope` so that `__call` can halt it when the
+   * function it called paused. Absent in bootstrap frames and in the outer
    * `withResumableScope` body frame (only inside `s.step(...)` does
    * a Runner come into scope).
    */
@@ -130,8 +129,8 @@ export type Run = {
   /**
    * Counts the calls the current step makes, so that a resumed call gets
    * its own saved frame. A step's run starts a new count. Every run made
-   * from it shares the count: `run.call` in a helper, `withCallsite`, the
-   * run of a called function until that function's first step. A handler
+   * from it shares the count, such as the run of `withCallsite` and the run
+   * of a called function until that function's first step. A handler
    * and a callback get one that does not count.
    */
   calls: CallCounter;

@@ -1,15 +1,16 @@
 # Fix the flaky `subprocess-cancel` test
 
 The test added by #1779 fails on a slow machine. The fix it tests is not the
-cause. One of its five cases depends on the child process starting within
-100ms.
+cause. One of its five cases depends on the parent launching the child process
+within 100ms.
 
 ## What fails
 
-`tests/agency-js/subprocess-cancel` failed in two of the three post-merge
-"Real-LLM tests" runs after it landed (runs on `955878ead` and `4d12728f5`).
-Both times the error was the same, and both times it came from the fifth
-case, `underSpentGuard`:
+`tests/agency-js/subprocess-cancel` failed both times it ran after merging, in
+the post-merge "Real-LLM tests" runs on `955878ead` and `4d12728f5`. The third
+run, on `05c610ec6`, never ran it: an earlier step of the same shard failed,
+so the step that holds this test was skipped. Both times the error was the
+same, and both times it came from the fifth case, `underSpentGuard`:
 
 ```
 Error: the child's command never started in /tmp/subprocess-cancel-oNqBMq
@@ -34,11 +35,21 @@ node workUnderSpentGuard(command: string, dir: string): string {
 ```
 
 The case wants the guard's time to run out **while the child's command is
-running**, and then cancels. That needs the child to start in under 100ms.
-`run()` is Agency code that starts a Node process, so on a busy runner the
-100ms is gone before the command starts. The guard then trips inside `run()`,
-the command never runs, and `test.js` waits 30 seconds for a `ready` file that
-will never be written.
+running**, and then cancels. A spent time guard asks its question only when
+the parent takes another Agency step. So what has to fit inside the guard's
+time is the parent's own steps between the start of the guard and the launch
+of the child. Once the parent is waiting inside `run()`, it takes no steps
+until the child finishes, and the time can run out harmlessly.
+
+On a busy runner those steps took more than 100ms. The guard then tripped
+inside `run()` before the launch, the command never ran, and `test.js` waited
+30 seconds for a `ready` file that would never be written.
+
+How long the child takes to start does not matter. The owner's review checked
+this by making the child wait 7 seconds before its first line: the case passed
+with the old 100ms guard and with the new 5s one. The same review measured the
+parent's steps at about 15ms on an idle machine and up to 124ms under load,
+which is enough to trip a 100ms guard.
 
 **Confirmed by running:** I changed `100ms` to `1ms` on my machine and got the
 same error from the same case (`Promise.all (index 4)`). I put the file back.
@@ -50,10 +61,10 @@ early. The test never looks, because it throws first.
 
 Two changes, both in the test. Nothing in `lib/` changes.
 
-**1. Give the child time to start.** The guard's time goes from 100ms to 5
+**1. Give the parent time to launch the child.** The guard's time goes from 100ms to 5
 seconds, and this case's command works for 9 seconds instead of 3. `test.js`
-cancels once 5.5 seconds have passed since the call began, so the guard's time
-is spent, and the child is still working.
+cancels 5.5 seconds after the command starts, so the guard's time is spent,
+and the child is still working.
 
 - `agent.agency`: `guard(time: 5s, label: "around-child")`
 - `test.js`: `observe` takes the case's work time and the earliest moment to
@@ -76,13 +87,14 @@ That message would have named the cause on the first failed run.
 
 ## What this does not do
 
-It does not make the case independent of the clock. A child that takes more
-than 5 seconds to start still fails it, now with a clear message. I do not
-know how long a child takes to start on the post-merge runner. The log shows
-only that 100ms was not enough.
+It does not make the case independent of the clock. If the parent takes more
+than 5 seconds to get from the start of the guard to the launch of the child,
+the case still fails, now with a clear message. The largest time measured for
+those steps is 124ms, so 5 seconds leaves a wide margin. A child that is slow
+to start does not fail the case.
 
 A version with no clock at all would need the guard's time to start counting
-when the command starts, and nothing in the language does that.
+when the child is launched, and nothing in the language does that.
 
 ## Alternative: drop the case
 
@@ -100,7 +112,10 @@ longer shows a real child being stopped.
 - Set the guard back to `1ms` once: the test must fail in under a second with
   the new message, not after 30 seconds.
 - CI on the PR. The post-merge workflow is the real check, and it only runs
-  after merge, so I will read its first three runs and report them.
+  after merge, so I will read its first three runs and report them. "No
+  failure listed for `subprocess-cancel`" is not a pass, because the step can
+  be skipped. A pass is the line `Running JS test: subprocess-cancel` followed
+  by `Fixture match passed`.
 
 ## Not part of this
 

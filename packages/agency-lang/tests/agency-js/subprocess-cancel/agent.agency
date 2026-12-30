@@ -80,11 +80,14 @@ node loseRace(command: string, dir: string) {
 // guard's own question, so one would reach test.js as an interrupt.
 //
 // The program is compiled first, so that the guard's time runs out while the
-// child works. The time has to outlast the child's start on a busy machine:
-// if it runs out before the child's command starts, the guard trips inside
-// `run()` and there is nothing to cancel. 100ms was too short in CI. `with approve` answers the child because it runs no Agency
-// code. A handler written in Agency would trip the spent guard when the child
-// asks to run its command, before there is anything to cancel.
+// child works. The time has to outlast the steps taken here before `run()`
+// launches the child, because a spent guard asks its question at the next
+// step. 100ms was too short for that in CI. After the launch there are no
+// steps until the child is done, so a child that is slow to start is fine.
+//
+// `with approve` answers the child because it runs no Agency code. A handler
+// written in Agency would trip the spent guard when the child asks to run its
+// command, before there is anything to cancel.
 node workUnderSpentGuard(command: string, dir: string): string {
   const compiled = compile(WORKER)
   if (isFailure(compiled)) {

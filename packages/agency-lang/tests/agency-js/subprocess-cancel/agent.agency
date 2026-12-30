@@ -63,14 +63,15 @@ node askThenWork(command: string, dir: string): string {
   }
 }
 
-// The other arm wins as soon as the child's command is running.
+// The other arm wins once the child's command is running and test.js has seen
+// it running. test.js writes `seen` when it has.
 node loseRace(command: string, dir: string) {
   return race(["child", "winner"]) as arm {
     if (arm == "child") {
       const worked = compileAndRun(WORKER, command, dir) with approve
       return worked
     }
-    bash("until [ -s ready ]; do sleep 0.05; done", dir, timeout: 30s) with approve
+    bash("until [ -s seen ]; do sleep 0.05; done", dir, timeout: 30s) with approve
     return "winner"
   }
 }
@@ -79,15 +80,20 @@ node loseRace(command: string, dir: string) {
 // guard's own question, so one would reach test.js as an interrupt.
 //
 // The program is compiled first, so that the guard's time runs out while the
-// child works. `with approve` answers the child because it runs no Agency
-// code. A handler written in Agency would trip the spent guard when the child
-// asks to run its command, before there is anything to cancel.
+// child works. The time has to outlast the steps taken here before `run()`
+// launches the child, because a spent guard asks its question at the next
+// step. 100ms was too short for that in CI. After the launch there are no
+// steps until the child is done, so a child that is slow to start is fine.
+//
+// `with approve` answers the child because it runs no Agency code. A handler
+// written in Agency would trip the spent guard when the child asks to run its
+// command, before there is anything to cancel.
 node workUnderSpentGuard(command: string, dir: string): string {
   const compiled = compile(WORKER)
   if (isFailure(compiled)) {
     return "compile failed: ${compiled.error}"
   }
-  const guarded = guard(time: 100ms, label: "around-child") {
+  const guarded = guard(time: 5s, label: "around-child") {
     const worked = runChild(compiled.value, command, dir) with approve
     return worked
   }

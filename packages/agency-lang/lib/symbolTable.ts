@@ -4,7 +4,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { parseAgencyFileCached } from "./parseCache.js";
 import { propagateEffects } from "./analysis/effects.js";
-import { collectUnansweredFacts, unique } from "./analysis/bodyFacts.js";
+import { collectReturnedRejections, collectUnansweredFacts, unique } from "./analysis/bodyFacts.js";
 import { parseAgency } from "./parser.js";
 import type { AgencyConfig } from "./config/config.js";
 import type {
@@ -54,6 +54,11 @@ export type FunctionSymbol = {
   /** The subset of `interruptEffects` that nothing inside the callable answers
    *  with a handler. See `collectUnansweredFacts`. */
   unansweredEffects?: InterruptEffect[];
+  /** The effects this function can hand back to its caller as a failure when
+   *  the interrupt is rejected. The crawl writes the ones the body raises
+   *  itself, and `propagateEffects` adds the ones it passes on. See
+   *  `collectReturnedRejections`. */
+  returnedRejections?: InterruptEffect[];
   /** What the function needs from the host: its own `@capabilities` tag
    *  when the crawl writes it, and after `propagateEffects` the union over
    *  everything it calls. See docs/dev/language/capabilities.md. */
@@ -575,6 +580,9 @@ export function classifySymbols(program: AgencyProgram): FileSymbols {
             declaredName(node.functionName),
             node.body,
           ),
+          returnedRejections: collectReturnedRejections(node.body, []).effects.map((effect) => ({
+            effect,
+          })),
           capabilities: declaredCapabilities[declaredName(node.functionName)] ?? [],
         };
         break;

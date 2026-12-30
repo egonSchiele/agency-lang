@@ -489,6 +489,12 @@ export const DIAGNOSTICS = {
     message:
       "`@alwaysPrefix({field})` on effect `{effect}` needs a list field, and `{field}` is not one.",
   },
+  rejectionAsCondition: {
+    code: "AG3032",
+    severity: "error",
+    message:
+      "'{fn}' can raise an interrupt{effects}. If the interrupt is rejected, the call returns a failure, and a failure counts as true here. Write `({call} catch false)` instead.",
+  },
   capabilityUnknown: {
     code: "AG3024",
     severity: "error",

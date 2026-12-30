@@ -340,3 +340,38 @@ effect app::run { command: string, args: string[] }
 ```
 
 **How to fix:** name a list field, such as `@alwaysPrefix(args)`, or use `@always` for a field that is not a list.
+
+<a id="ag3032"></a>
+
+## AG3032 — '&#123;fn&#125;' can raise an interrupt&#123;effects&#125;. If the interrupt is rejected, the call returns a failure, and a failure counts as true here. Write `(&#123;call&#125; catch false)` instead.
+
+*Default severity: error.*
+
+When an interrupt is rejected, the function that raised it returns a failure. A failure is an object, so it counts as true. A condition on that function runs its body after the person says no:
+
+```
+if (confirmDelete()) {   // AG3032
+  deleteFiles()          // would run after a rejection
+}
+```
+
+Turn the failure into `false` with `catch`, and keep the parentheses:
+
+```agency
+def confirmDelete(): boolean {
+  return interrupt("Delete the files?")
+  return true
+}
+
+node main() {
+  if ((confirmDelete() catch false)) {
+    print("deleted")
+  }
+}
+```
+
+Without them, `confirmDelete() catch false && ready` means `confirmDelete() catch (false && ready)`. For a function that returns a boolean, `confirmDelete() == true` works too.
+
+A function can return such a failure when it raises an interrupt itself. It also can when it has `return f()` or `f()?`, and `f` can. A function that checks the result with `isSuccess` or `isFailure` can be a condition.
+
+The left side of `&&` and `||` is always a condition, so `confirmDelete() && deleteFiles()` is refused too. This check runs whether or not the type checker is on, and `// @tc-ignore` does not turn it off. It does not see a result stored in a variable, a method call, or `confirmDelete() != false`.

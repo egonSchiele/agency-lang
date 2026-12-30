@@ -178,6 +178,10 @@ def repoDir(cwd: string): string {
 
 // ---- Reads -----------------------------------------------------------------
 
+/**
+  If the interrupt is rejected, the call returns a failure. To use it as a
+  condition, write `if (gitIsRepo() == true)`.
+*/
 @capabilities(fileRead, subprocess, env)
 export idempotent def gitIsRepo(cwd: string = ""): boolean raises <std::git::status> {
   """

@@ -96,6 +96,9 @@ notify(title: string, message: string): boolean raises <std::notify>
 
 Show a native OS notification. Returns true if it was sent.
 
+If the interrupt is rejected, the call returns a failure. To use it as a
+  condition, write `if (notify("Build", "Done") == true)`.
+
 **Parameters:**
 
 | Name | Type | Default |
@@ -109,7 +112,7 @@ Show a native OS notification. Returns true if it was sent.
 
 **Needs:** `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L44))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L48))
 
 ### screenshot
 
@@ -144,7 +147,7 @@ screencapture.
 
 **Needs:** `fileRead`, `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L58))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L62))
 
 ### exit
 
@@ -165,7 +168,7 @@ and cleanup may not finish.
 
 **Throws:** `std::exit`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L88))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L92))
 
 ### args
 
@@ -177,7 +180,7 @@ Return the command-line arguments passed to the Agency program (excluding the no
 
 **Returns:** `string[]`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L100))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L104))
 
 ### cwd
 
@@ -189,7 +192,7 @@ Return the run's current working directory as an absolute path.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L107))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L111))
 
 ### env
 
@@ -214,7 +217,7 @@ The keys Agency signs with, `AGENCY_CHECKPOINT_KEY` and
 
 **Needs:** `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L130))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L134))
 
 ### setEnv
 
@@ -246,7 +249,7 @@ shell command, put it in the command: `HOME=/tmp/work npm test`.
 
 **Needs:** `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L155))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L159))
 
 ### isTTY
 
@@ -262,7 +265,7 @@ Use this to distinguish interactive input from piped or redirected input.
 
 **Needs:** `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L177))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L181))
 
 ### readStdin
 
@@ -276,7 +279,7 @@ Read piped or redirected standard input as text, waiting until the stream closes
 
 **Needs:** `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L185))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L189))
 
 ### openUrl
 
@@ -301,7 +304,7 @@ macOS-only. Ctrl-C, a race loss, or a time-guard abort kills the in-flight
 
 **Needs:** `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L201))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L205))
 
 ### setTitle
 
@@ -322,4 +325,4 @@ monitors and `ps` output.
 
 **Returns:** `void`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L217))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L221))

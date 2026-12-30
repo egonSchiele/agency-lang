@@ -87,7 +87,7 @@ export type SkippedAlias = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L296))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L299))
 
 ### RefreshResult
 
@@ -107,7 +107,7 @@ export type RefreshResult = {
 }
 ```
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L303))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L306))
 
 ## Effects
 
@@ -325,6 +325,9 @@ Deletes a cached file without removing its aliases. Returns false if
   the target is missing or is a directory. Use `unaliasModel` when you only
   want to remove the short name.
 
+  If the interrupt is rejected, the call returns a failure. To use it as a
+  condition, write `if (removeModel("model.gguf") == true)`.
+
 **Parameters:**
 
 | Name | Type | Default | Description |
@@ -338,7 +341,7 @@ Deletes a cached file without removing its aliases. Returns false if
 
 **Needs:** `fileRead`, `fileWrite`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L213))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L216))
 
 ### localModelBackend
 
@@ -356,7 +359,7 @@ Identify a model's backend: llama-cpp, mlx, or diffusers.
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L230))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L233))
 
 ### mlxServedName
 
@@ -377,7 +380,7 @@ For an MLX URI, returns the repository ID. For a model directory, returns
 
 **Returns:** `string`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L243))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L246))
 
 ### registerLocalProvider
 
@@ -387,7 +390,7 @@ registerLocalProvider()
 
 Register the llama-cpp provider so local models can be used for LLM calls.
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L252))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L255))
 
 ### registerLocalModel
 
@@ -418,7 +421,7 @@ For GGUF, registers llama-cpp and downloads the model if needed, then
 
 **Needs:** `fileRead`, `fileWrite`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L266))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L269))
 
 ### printLocalCatalog
 
@@ -432,7 +435,7 @@ Displays the same catalog as `agency local alias list`.
 
 **Needs:** `fileRead`, `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L288))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L291))
 
 ### mlxServerModels
 
@@ -461,7 +464,7 @@ Use this to check the server before selecting a model. A `baseUrl` raises
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L340))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L343))
 
 ### mlxServerRunning
 
@@ -483,7 +486,7 @@ Check whether the configured MLX endpoint answers the model-list probe.
 
 **Needs:** `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L354))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L357))
 
 ### refreshCatalog
 
@@ -513,4 +516,4 @@ Performs the same refresh as `agency local refresh`. It updates aliases
 
 **Needs:** `fileRead`, `fileWrite`, `network`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L371))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/agency/local.agency#L374))

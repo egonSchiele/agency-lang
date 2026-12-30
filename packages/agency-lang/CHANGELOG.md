@@ -1,5 +1,23 @@
 ## Unreleased
 
+### Breaking
+
+- You can't use a call as a condition if its interrupt can be rejected. A rejected call returns a failure, and a failure counts as true. This program deleted the files after you said no:
+
+  ```ts
+  // Before
+  if (confirmDelete()) {
+    deleteFiles()
+  }
+
+  // After
+  if ((confirmDelete() catch false)) {
+    deleteFiles()
+  }
+  ```
+
+  Agency now reports AG3032 for the first form. It covers `if`, `while`, `match` guards, `!`, `&&` and `||`. Functions that handle the rejection themselves still work as conditions. See the [guide](https://agency-lang.com/guide/interrupts.html).
+
 ### Subprocesses
 
 - Cancelling a run now stops a program it started with `run`, `runFile`, `runCode` or `runFunction`. Before, the program carried on to its end. In `agency agent`, Esc now stops such a program too.

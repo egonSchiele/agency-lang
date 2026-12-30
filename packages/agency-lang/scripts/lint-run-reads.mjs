@@ -175,7 +175,7 @@ function targetOf(call) {
       ts.isPropertyDeclaration(declaration);
     if (!holdsValue || !declaration.initializer) continue;
     let value = declaration.initializer;
-    // `llm: _llm` in an object literal: follow the name to its function.
+    // `global: global_` in an object literal: follow the name to its function.
     if (ts.isIdentifier(value)) {
       value = functionNamedBy(checker.getSymbolAtLocation(value)) ?? value;
     }

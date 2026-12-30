@@ -1,7 +1,12 @@
 /**
  * Public `agency.*` namespace — the canonical entry point for TS code
  * that wants to participate in an Agency run (read context, push
- * thread messages, install handlers, create checkpoints, etc.).
+ * thread messages, charge costs, create checkpoints, etc.).
+ *
+ * No method here raises an interrupt, calls an Agency function, or asks a
+ * model. A resume runs a TypeScript function again from its first line, so a
+ * function that paused would lose its place. Code that can pause is written
+ * in Agency.
  *
  * Every method is a thin wrapper over an existing runtime function;
  * no new behavior is added here. The namespace exists for
@@ -32,12 +37,10 @@ import {
   currentRun,
   runInTestContext,
   withCallsite as _withCallsite,
-  withPushedHandler,
   type CallsiteLocation,
   type Run,
 } from "./asyncContext.js";
 import { addCost, addCostTo, addTokens, addTokensTo } from "./cost.js";
-import { llm as _llm } from "./agencyLlm.js";
 import {
   checkpoint as _checkpoint,
   getCheckpoint as _getCheckpoint,
@@ -45,11 +48,6 @@ import {
 } from "./checkpoint.js";
 import type { RestoreOptions } from "./errors.js";
 import { CostGuard, TimeGuard } from "./guard.js";
-import {
-  withResumableScope as _withResumableScope,
-  type ResumableScope,
-  type ResumableScopeOpts,
-} from "./resumableScope.js";
 import { withLockOnCtx, type WithLockOptions } from "./lock.js";
 import { isIpcMode } from "./subprocessRunInfo.js";
 import { sendLockAcquireToParent } from "./ipcChild.js";
@@ -58,7 +56,6 @@ import type { RuntimeContext } from "./state/context.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { MessageThread } from "./state/messageThread.js";
 import { threadSlug, type ThreadStore } from "./state/threadStore.js";
-import type { HandlerFn } from "./types.js";
 // ---- Context reads -----------------------------------------------------
 
 /** Read the active `RuntimeContext`. Throws when called outside any
@@ -270,17 +267,7 @@ const restore = (idOrCp: number | Checkpoint, opts: RestoreOptions = {}): void =
 const withCallsite = <T>(loc: CallsiteLocation, fn: () => T): T =>
   _withCallsite(currentRun(), loc, () => fn());
 
-// ---- Handlers / guards ------------------------------------------------
-
-/** Push `handler` onto `ctx.handlers` for the duration of `fn`; pop in
- *  finally. Thin wrapper over the shared `withPushedHandler` primitive
- *  in `asyncContext.ts` so user code and `AgencyFunction`'s preapprove
- *  factory go through the same encapsulated combinator. */
-const withHandler = <T>(handler: HandlerFn, fn: () => Promise<T>): Promise<T> => {
-  const run = currentRun();
-  const liveGuardIds = run.stack.guards.map((guard) => guard.guardId);
-  return withPushedHandler(run.ctx, handler, fn, liveGuardIds, run.stack);
-};
+// ---- Guards ------------------------------------------------
 
 /** Install a `CostGuard(maxCost)` on the active branch's `StateStack.guards`
  *  for the duration of `fn`; pop in finally.
@@ -445,16 +432,11 @@ export const agency = {
   restore,
   withCallsite,
 
-  withHandler,
   withCostGuard,
   withTimeGuard,
   withLock,
   addCost,
   addTokens,
-
-  withResumableScope: _withResumableScope,
-
-  llm: _llm,
 
   threads: {
     list: threadsList,
@@ -466,5 +448,4 @@ export const agency = {
   withTestContext,
 };
 
-export type { ResumableScope, ResumableScopeOpts };
 export type { WithLockOptions };

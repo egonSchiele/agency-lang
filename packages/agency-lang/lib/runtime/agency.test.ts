@@ -295,40 +295,6 @@ describe("agency.checkpoint / getCheckpoint / restore", () => {
   });
 });
 
-describe("agency.withHandler", () => {
-  it("pushes/pops handler on normal return", async () => {
-    const env = setup();
-    await agency.withTestContext(env, async () => {
-      const before = env.ctx.handlers.length;
-      let lenDuring = -1;
-      await agency.withHandler(
-        async () => ({ type: "approve" as const, value: undefined }),
-        async () => {
-          lenDuring = env.ctx.handlers.length;
-        },
-      );
-      expect(lenDuring).toBe(before + 1);
-      expect(env.ctx.handlers.length).toBe(before);
-    });
-  });
-
-  it("pops handler on throw", async () => {
-    const env = setup();
-    await agency.withTestContext(env, async () => {
-      const before = env.ctx.handlers.length;
-      await expect(
-        agency.withHandler(
-          async () => ({ type: "approve" as const, value: undefined }),
-          async () => {
-            throw new Error("x");
-          },
-        ),
-      ).rejects.toThrow("x");
-      expect(env.ctx.handlers.length).toBe(before);
-    });
-  });
-});
-
 describe("agency.withCostGuard", () => {
   it("pushes a CostGuard onto the ALS stack for the duration of fn", async () => {
     const env = setup();
@@ -559,15 +525,12 @@ describe("the methods a helper can reach", () => {
       "current",
       "getCheckpoint",
       "global",
-      "llm",
       "restore",
       "thread",
       "threads",
       "withCallsite",
       "withCostGuard",
-      "withHandler",
       "withLock",
-      "withResumableScope",
       "withTestContext",
       "withTimeGuard",
     ]);

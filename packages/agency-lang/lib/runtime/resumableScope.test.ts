@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { agency } from "./agency.js";
+import { withResumableScope } from "./resumableScope.js";
 import { interrupt } from "./interrupts.js";
 import { RESULT_ENTRY_LABEL } from "./state/checkpointStore.js";
 import { ThreadStore } from "./state/threadStore.js";
@@ -20,7 +21,7 @@ describe("withResumableScope — basic flow", () => {
   it("starts each step's count of calls again", async () => {
     const calls: unknown[] = [];
     await inFrame(() =>
-      agency.withResumableScope({ name: "counts" }, async (s) => {
+      withResumableScope({ name: "counts" }, async (s) => {
         for (const _ of [0, 1]) {
           await s.step(() => {
             const { stepPath, count } = currentRun().calls;
@@ -37,7 +38,7 @@ describe("withResumableScope — basic flow", () => {
 
   it("runs sequential steps and returns the body's result", async () => {
     const result = await inFrame(() =>
-      agency.withResumableScope({ name: "basic" }, async (s) => {
+      withResumableScope({ name: "basic" }, async (s) => {
         const a = await s.step(() => 10);
         const b = await s.step(() => a * 2);
         return b;
@@ -49,7 +50,7 @@ describe("withResumableScope — basic flow", () => {
   it("propagates non-interrupt errors thrown inside a step", async () => {
     await expect(
       inFrame(() =>
-        agency.withResumableScope({ name: "err" }, async (s) => {
+        withResumableScope({ name: "err" }, async (s) => {
           await s.step(() => {
             throw new Error("oops");
           });
@@ -64,13 +65,13 @@ describe("withResumableScope — basic flow", () => {
 
     // completion
     await agency.withTestContext({ ctx, stack: ctx.stateStack, threads: new ThreadStore() }, () =>
-      agency.withResumableScope({ name: "ok" }, async () => "x"),
+      withResumableScope({ name: "ok" }, async () => "x"),
     );
     expect(ctx.stateStack.stack.length).toBe(startDepth);
 
     // halt
     await agency.withTestContext({ ctx, stack: ctx.stateStack, threads: new ThreadStore() }, () =>
-      agency.withResumableScope({ name: "halt" }, async (s) => {
+      withResumableScope({ name: "halt" }, async (s) => {
         s.halt("h");
       }),
     );
@@ -79,7 +80,7 @@ describe("withResumableScope — basic flow", () => {
     // throw
     await expect(
       agency.withTestContext({ ctx, stack: ctx.stateStack, threads: new ThreadStore() }, () =>
-        agency.withResumableScope({ name: "throw" }, async () => {
+        withResumableScope({ name: "throw" }, async () => {
           throw new Error("x");
         }),
       ),
@@ -91,7 +92,7 @@ describe("withResumableScope — basic flow", () => {
 describe("withResumableScope — halt contract", () => {
   it("scope.halt(x) makes withResumableScope return x", async () => {
     const r = await inFrame(() =>
-      agency.withResumableScope({ name: "h" }, async (s) => {
+      withResumableScope({ name: "h" }, async (s) => {
         await s.step(() => "a");
         await s.step(() => {
           s.halt("halted-value");
@@ -107,7 +108,7 @@ describe("withResumableScope — halt contract", () => {
   it("steps after halt do NOT execute their bodies", async () => {
     const calls: number[] = [];
     await inFrame(() =>
-      agency.withResumableScope({ name: "h2" }, async (s) => {
+      withResumableScope({ name: "h2" }, async (s) => {
         await s.step(() => {
           calls.push(1);
         });
@@ -128,7 +129,7 @@ describe("withResumableScope — halt contract", () => {
   it("steps after halt return undefined (no cached result)", async () => {
     let observed: unknown = "unset";
     await inFrame(() =>
-      agency.withResumableScope({ name: "h3" }, async (s) => {
+      withResumableScope({ name: "h3" }, async (s) => {
         await s.step(() => {
           s.halt("h");
         });
@@ -142,7 +143,7 @@ describe("withResumableScope — halt contract", () => {
 describe("withResumableScope — frame locals", () => {
   it("setLocal updates; getLocal returns current value; getLocal returns undefined for missing keys", async () => {
     const r = await inFrame(() =>
-      agency.withResumableScope({ name: "loc" }, async (s) => {
+      withResumableScope({ name: "loc" }, async (s) => {
         s.setLocal("x", 42);
         return {
           x: s.getLocal<number>("x"),
@@ -155,7 +156,7 @@ describe("withResumableScope — frame locals", () => {
 
   it("setLocal overwrites previous value", async () => {
     const r = await inFrame(() =>
-      agency.withResumableScope({ name: "loc2" }, async (s) => {
+      withResumableScope({ name: "loc2" }, async (s) => {
         s.setLocal("k", 1);
         s.setLocal("k", 2);
         s.setLocal("k", 3);
@@ -179,7 +180,7 @@ describe("withResumableScope — substep idempotence on re-execution", () => {
 
     const run = (haltAfterStep2: boolean) =>
       agency.withTestContext({ ctx, stack: ctx.stateStack, threads: new ThreadStore() }, () =>
-        agency.withResumableScope({ name: "rerun" }, async (s) => {
+        withResumableScope({ name: "rerun" }, async (s) => {
           const a = await s.step(() => {
             calls.s1 += 1;
             return "v1";
@@ -213,7 +214,7 @@ describe("withResumableScope — callsite + options", () => {
   it("default moduleId is '<ts-helper>'; scopeName matches opts.name", async () => {
     const observed: { moduleId?: string; scopeName?: string } = {};
     await inFrame(() =>
-      agency.withResumableScope({ name: "myScope" }, async (s) => {
+      withResumableScope({ name: "myScope" }, async (s) => {
         await s.step(() => {
           const loc = agency.callsite();
           observed.moduleId = loc?.moduleId;
@@ -227,7 +228,7 @@ describe("withResumableScope — callsite + options", () => {
   it("opts.moduleId override is honored", async () => {
     let moduleId: string | undefined;
     await inFrame(() =>
-      agency.withResumableScope({ name: "s", moduleId: "my.module" }, async (s) => {
+      withResumableScope({ name: "s", moduleId: "my.module" }, async (s) => {
         await s.step(() => {
           moduleId = agency.callsite()?.moduleId;
         });
@@ -246,7 +247,7 @@ describe("withResumableScope — callsite + options", () => {
     const ctx = makeMockCtx();
     const spy = vi.spyOn(ctx.checkpoints, "createPinned");
     await agency.withTestContext({ ctx, stack: ctx.stateStack, threads: new ThreadStore() }, () =>
-      agency.withResumableScope({ name: "noPin" }, async () => "x"),
+      withResumableScope({ name: "noPin" }, async () => "x"),
     );
     expect(spy).not.toHaveBeenCalled();
   });
@@ -255,7 +256,7 @@ describe("withResumableScope — callsite + options", () => {
     const ctx = makeMockCtx();
     const spy = vi.spyOn(ctx.checkpoints, "createPinned");
     await agency.withTestContext({ ctx, stack: ctx.stateStack, threads: new ThreadStore() }, () =>
-      agency.withResumableScope({ name: "pin", pinResultCheckpoint: true }, async () => "x"),
+      withResumableScope({ name: "pin", pinResultCheckpoint: true }, async () => "x"),
     );
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy.mock.calls[0][2]).toMatchObject({
@@ -283,10 +284,10 @@ describe("withResumableScope — nested scopes", () => {
   it("inner scope's callsite is independent of outer's", async () => {
     const observed: { outerScope?: string; innerScope?: string } = {};
     await inFrame(() =>
-      agency.withResumableScope({ name: "outer" }, async (outerS) => {
+      withResumableScope({ name: "outer" }, async (outerS) => {
         await outerS.step(async () => {
           observed.outerScope = agency.callsite()?.scopeName;
-          await agency.withResumableScope({ name: "inner" }, async (innerS) => {
+          await withResumableScope({ name: "inner" }, async (innerS) => {
             await innerS.step(() => {
               observed.innerScope = agency.callsite()?.scopeName;
             });
@@ -300,14 +301,14 @@ describe("withResumableScope — nested scopes", () => {
   it("nested scopes do not corrupt each other's substep counters", async () => {
     const calls: string[] = [];
     const r = await inFrame(() =>
-      agency.withResumableScope({ name: "outer" }, async (outerS) => {
+      withResumableScope({ name: "outer" }, async (outerS) => {
         const a = await outerS.step(() => {
           calls.push("o1");
           return "a";
         });
         const b = await outerS.step(async () => {
           calls.push("o2");
-          return agency.withResumableScope({ name: "inner" }, async (innerS) => {
+          return withResumableScope({ name: "inner" }, async (innerS) => {
             const x = await innerS.step(() => {
               calls.push("i1");
               return "x";
@@ -337,7 +338,7 @@ describe("withResumableScope — a step that pauses", () => {
     const asked = question();
     const seen: unknown[] = [];
     const result = await inFrame(() =>
-      agency.withResumableScope({ name: "asks" }, async (s) => {
+      withResumableScope({ name: "asks" }, async (s) => {
         while (!s.halted) {
           seen.push(await s.step(() => asked));
         }
@@ -354,7 +355,7 @@ describe("withResumableScope — a step that pauses", () => {
     const ctx = makeMockCtx();
     const stack = ctx.stateStack;
     await agency.withTestContext({ ctx, stack, threads: new ThreadStore() }, () =>
-      agency.withResumableScope({ name: "lines" }, async (s) => {
+      withResumableScope({ name: "lines" }, async (s) => {
         await s.step(() => undefined);
         await s.step(() => "kept");
         const stored = Object.keys(stack.lastFrame().locals);

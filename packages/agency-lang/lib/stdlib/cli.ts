@@ -3,7 +3,7 @@ import process from "process";
 // The synchronous file operations of nodeHost, not host.files: the terminal UI is Node-only.
 import { wholePath, stat, readText, writeText, mkdir } from "../host/node/nodeFiles.js";
 import type { Host } from "../host/host.js";
-import { __call } from "../runtime/call.js";
+import { callForOutcome } from "../runtime/call.js";
 import { currentRun, type Run } from "../runtime/asyncContext.js";
 import { withResumableScope } from "../runtime/resumableScope.js";
 import { processSlot } from "../runtime/processSlot.js";
@@ -42,12 +42,13 @@ import { readTokenSnapshot, type TokenSnapshot } from "./cliTokens.js";
 // ---------------------------------------------------------------------------
 
 /** Adapt either a plain JS function or an AgencyFunction-like callback
- *  passed across the bridge into an async callable. Uses `__call` so
- *  AgencyFunction values dispatch through the runtime's normal call
- *  path (handlers, ALS context, retries) rather than being invoked as
- *  raw JS. */
+ *  passed across the bridge into an async callable. Uses
+ *  `callForOutcome` so AgencyFunction values dispatch through the
+ *  runtime's normal call path (handlers, ALS context, retries) rather
+ *  than being invoked as raw JS, and so the interrupts of a turn that
+ *  paused come back as a value for the REPL to print. */
 async function callBridgeFn<T>(run: Run, fn: unknown, ...args: unknown[]): Promise<T> {
-  return (await __call(run, fn, { type: "positional", args })) as T;
+  return (await callForOutcome(run, fn, { type: "positional", args })) as T;
 }
 
 /** One-line summary of a multi-line buffer: its first line + a line count.

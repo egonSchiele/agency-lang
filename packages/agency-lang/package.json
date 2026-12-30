@@ -1,6 +1,6 @@
 {
   "name": "agency-lang",
-  "version": "0.62.0",
+  "version": "0.63.0",
   "description": "The Agency language",
   "main": "./dist/lib/index.js",
   "scripts": {
@@ -161,7 +161,7 @@
     "picomatch": "^4.0.4",
     "prompts": "^2.4.2",
     "smoltalk": "0.24.2",
-    "tarsec": "0.6.1",
+    "tarsec": "0.6.3",
     "typestache": "^0.6.0",
     "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-protocol": "^3.17.5",

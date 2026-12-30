@@ -1,5 +1,5 @@
-import { AgencyAbort, describeAbortCause, type AbortCause } from "./errors.js";
-import type { State } from "./state/stateStack.js";
+import { AgencyAbort, describeAbortCause, readCause, type AbortCause } from "./errors.js";
+import type { State, StateStack } from "./state/stateStack.js";
 import { withChildRun, type Run } from "./asyncContext.js";
 import { hasInterrupts } from "./interrupts.js";
 import type { StatelogClient } from "../statelogClient.js";
@@ -140,14 +140,13 @@ export class AbortedResult {
    *  return becomes the scope's partial. A finalize failure never masks
    *  the trip — the abort continues with the partial this instance
    *  already holds (the saved draft, or nothing) and the failure is
-   *  logged. Two extra failure shapes are backstops: a finalize that
-   *  resolves to interrupts (the checker forbids what it can see, but an
-   *  IMPORTED interrupting callee is invisible to it), and one that
-   *  resolves to an aborted result of its own (the tripped guard's
-   *  signal is still firing, so a callee inside the finalize can be
-   *  stopped). */
+   *  logged. A finalize that resolves to interrupts counts as a failure
+   *  too: the checker forbids what it can see, but an IMPORTED
+   *  interrupting callee is invisible to it. A finalize can also be stopped
+   *  by an abort of its own, such as an outer guard's trip. Then the
+   *  outermost of the two goes on (see `orOuter`). */
   async withFinalize(
-    log: AbortLog,
+    run: Run,
     finalize: (draft: unknown) => Promise<unknown>,
     scopeName: string,
   ): Promise<AbortedResult> {
@@ -160,11 +159,15 @@ export class AbortedResult {
       // fallback because the catch returns `this`.
       value = await finalize(this.partialValueOrNull());
     } catch (finalizeError) {
-      this.logFinalizeFailure(log, scopeName, finalizeError);
-      return this;
+      this.logFinalizeFailure(run.log, scopeName, finalizeError);
+      return this.orOuter(run.stack, readCause(finalizeError));
     }
-    if (hasInterrupts(value) || isAborted(value)) {
-      this.logFinalizeFailure(log, scopeName, value);
+    if (isAborted(value)) {
+      this.logFinalizeFailure(run.log, scopeName, value);
+      return this.orOuter(run.stack, value.cause);
+    }
+    if (hasInterrupts(value)) {
+      this.logFinalizeFailure(run.log, scopeName, value);
       return this;
     }
     // A cleanup-only finalize has no value to replace the draft with.
@@ -172,11 +175,24 @@ export class AbortedResult {
       return this;
     }
     return new AbortedResult(this.cause, { value }, this.unwindSpanId).logged(
-      log,
+      run.log,
       "carried",
       undefined,
       scopeName,
     );
+  }
+
+  /** Code that ran while this abort was on its way up was stopped by an
+   *  abort of its own: a `finalize` block, or an `onThreadEnd` callback.
+   *  The outermost of the two goes on, with this frame's partial. */
+  orOuter(stack: StateStack, other: AbortCause | undefined): AbortedResult {
+    if (other === undefined || stack.outermostAbort(this.cause, other) === this.cause) {
+      return this;
+    }
+    if (other.kind === "guardTrip") {
+      other.delivered = true;
+    }
+    return new AbortedResult(other, this.partial, this.unwindSpanId);
   }
 
   /** A failed finalize is a footnote to the trip, never its replacement:

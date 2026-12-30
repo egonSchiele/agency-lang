@@ -402,12 +402,25 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
-await __call(__run, print, {
+__stack.locals.__hoist_0 = await __call(__run, print, {
             type: "positional",
             args: [`In foo2, name is ${__stack.args.name} and age is ${__stack.args.age}, this message should only print once...`]
-          }) + greet
+          });
+if (hasInterrupts(__stack.locals.__hoist_0)) {
+            runner.halt({
+              ...__state,
+              data: __stack.locals.__hoist_0
+            })
+            return;
+          }
+if (isAborted(__stack.locals.__hoist_0)) {
+            throw __stack.locals.__hoist_0.toError()
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
+__stack.locals.__hoist_0 + greet
+        });
+        await runner.step(3, __run, async (runner, __run) => {
 __activation.__removedTools = __activation.__removedTools || [];
 __stack.locals.response = await runPrompt(__run, {
             prompt: `Greet the user with their name: ${__stack.args.name} and age ${__stack.args.age} using the greet function.`,
@@ -427,7 +440,7 @@ if (hasInterrupts(__stack.locals.response)) {
             return;
           }
         });
-        await runner.step(3, __run, async (runner, __run) => {
+        await runner.step(4, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
             args: [`Greeted, age is still ${__stack.args.age}...`]
@@ -443,7 +456,7 @@ if (isAborted(__funcResult)) {
             throw __funcResult.toError()
           }
         });
-        await runner.step(4, __run, async (runner, __run) => {
+        await runner.step(5, __run, async (runner, __run) => {
 runner.halt({
             messages: __run.threads,
             data: __stack.locals.response
@@ -453,7 +466,7 @@ return;
       })
       runner.refuseSkippedCalls(__run);
       if (runner.halted) return runner.haltResult;
-      await runner.hook(5, __run, async (__run) => {
+      await runner.hook(6, __run, async (__run) => {
 await callHook(__run, {
           name: "onNodeEnd",
           data: {
@@ -549,9 +562,7 @@ if (isAborted(__funcResult)) {
 __stack.locals.age = 30;
         });
         await runner.step(3, __run, async (runner, __run) => {
-__run.stack.release(__stack)
-__functionCompleted = true;
-runner.halt(goToNode("foo2", {
+const __next = goToNode("foo2", {
             messages: __run.threads,
             ctx: __run.ctx,
             data: {
@@ -559,7 +570,10 @@ runner.halt(goToNode("foo2", {
               age: __stack.locals.age
             },
             run: __state.run
-          }))
+          });
+__run.stack.release(__stack)
+__functionCompleted = true;
+runner.halt(__next)
 return;
         });
       })
@@ -691,4 +705,4 @@ Agent crashed: ${__error.message}`)
   }
 }
 export default graph
-export const __sourceMap = {"interrupt-in-node.agency:greet":{"1":{"line":1,"col":2},"2":{"line":2,"col":2}},"interrupt-in-node.agency:foo2":{"1":{"line":6,"col":2},"2":{"line":8,"col":2},"3":{"line":9,"col":2},"4":{"line":10,"col":2}},"interrupt-in-node.agency:sayHi":{"1":{"line":14,"col":2},"2":{"line":15,"col":2},"3":{"line":16,"col":2}}};
+export const __sourceMap = {"interrupt-in-node.agency:greet":{"1":{"line":1,"col":2},"2":{"line":2,"col":2}},"interrupt-in-node.agency:foo2":{"1":{"line":6,"col":2},"2":{"line":6,"col":2},"3":{"line":8,"col":2},"4":{"line":9,"col":2},"5":{"line":10,"col":2}},"interrupt-in-node.agency:sayHi":{"1":{"line":14,"col":2},"2":{"line":15,"col":2},"3":{"line":16,"col":2}}};

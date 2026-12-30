@@ -657,10 +657,32 @@
       ]
     },
     {
-      "nodeName": "fileProgramsAskBash",
-      "description": "cp, mv, ln, and sed do one narrow thing to files, and std::exec pins only their first argument, so none of them asks std::exec: a saved rule for `mv -f` would cover every forced move, and one for `sed -n` would cover `sed -n '1e cmd'` and `sed -n 'w file'`. Each asks std::bash.",
+      "nodeName": "copyAndMoveAskLikeTheTools",
+      "description": "cp and mv ask std::copy and std::move for each source, naming the real path it has and the one it will have, alone and in chains, after a cd, with a glob, and in a pipe. A folder the line made or removed counts as it will be when the command runs. A flag outside the table, a variable, one path, and a late flag have no rule. A glob gets `--` in front of it. Under with-writes for the fixture folder, a copy inside it is approved, and one that leaves it or a move from outside is not.",
       "input": "",
-      "expectedOutput": "[[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `cp`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `mv`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `ln`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sed`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sed`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sed`\"}]]",
+      "expectedOutput": "[[\"cp one.txt sub/\",\"narrow\",[[\"std::copy\",\"<fix>/one.txt > <fix>/sub/one.txt\"]]],[\"cp -p one.txt two.txt 2>/dev/null\",\"narrow\",[[\"std::copy\",\"<fix>/one.txt > <fix>/two.txt\"]]],[\"mkdir -p new && cp -R sub new/ && ls new\",\"narrow\",[[\"std::mkdir\",\"<fix>/new\"],[\"std::copy\",\"<fix>/sub > <fix>/new/sub\"],[\"std::ls\",\"<fix>/new\"]]],[\"rm -rf sub && cp -R other sub\",\"narrow\",[[\"std::remove\",\"<fix>/sub\"],[\"std::copy\",\"<fix>/other > <fix>/sub\"]]],[\"mv sub old && mv new sub\",\"narrow\",[[\"std::move\",\"<fix>/sub > <fix>/old\"],[\"std::move\",\"<fix>/new > <fix>/sub\"]]],[\"cd sub && cp ../one.txt \\\"two words.txt\\\" && cat 'two words.txt'\",\"narrow\",[[\"std::copy\",\"<fix>/one.txt > <fix>/sub/two words.txt\"],[\"std::read\",\"<fix>/sub/two words.txt\"]]],[\"cp {one,two}.txt sub\",\"narrow\",[[\"std::copy\",\"<fix>/one.txt > <fix>/sub/one.txt\"],[\"std::copy\",\"<fix>/two.txt > <fix>/sub/two.txt\"]]],[\"cp *.txt sub && git status\",\"narrow\",[[\"std::copy\",\"<fix>/*.txt > <fix>/sub/*.txt\"],[\"std::git::status\",\"<fix>\"]]],[\"cp -v one.txt sub | tail -5\",\"narrow\",[[\"std::copy\",\"<fix>/one.txt > <fix>/sub/one.txt\"]]],[\"cp -i one.txt sub\",\"broad\",[[\"std::bash\",\"\"]]],[\"cp $X sub\",\"broad\",[[\"std::bash\",\"\"]]],[\"cp one.txt $X\",\"broad\",[[\"std::bash\",\"\"]]],[\"cp one.txt\",\"broad\",[[\"std::bash\",\"\"]]],[\"cp -t sub one.txt\",\"broad\",[[\"std::bash\",\"\"]]],[\"cp one.txt sub -f\",\"broad\",[[\"std::bash\",\"\"]]],\"cp -n -- *.txt sub\",\"cp one.txt sub\",\"approve\",\"propagate\",\"propagate\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "copiesRunForReal",
+      "description": "A cp into a folder the same line made runs, and so does an mv onto a folder the line removed. `cp -n *` in a folder with a file named `-f` copies that file and still replaces nothing.",
+      "input": "",
+      "expectedOutput": "[{\"__type\":\"resultType\",\"success\":true,\"value\":\"old\"},{\"__type\":\"resultType\",\"success\":true,\"value\":\"old-f\\none.txt\\n\"},{\"__type\":\"resultType\",\"success\":true,\"value\":\"-f\\none.txt\\n\"}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "fileProgramsAskBash",
+      "description": "ln and sed do one narrow thing to files, and std::exec pins only their first argument, so neither asks std::exec: a saved rule for `ln -sf` would cover every forced link, and one for `sed -n` would cover `sed -n '1e cmd'` and `sed -n 'w file'`. Each asks std::bash.",
+      "input": "",
+      "expectedOutput": "[[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `ln`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sed`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sed`\"}],[[\"std::bash\"],{\"kind\":\"unrecognized\",\"detail\":\"no rule for `sed`\"}]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -757,9 +779,9 @@
     },
     {
       "nodeName": "missingPathAfterAProgram",
-      "description": "A missing path after a program, in a pipeline beside one, or after a command that can put a link where a file was (git checkout, git stash pop) is asked about where it would be. The runner plans the step that reads it again just before it runs, so a program that made it into a link stops the line. ln, cp, and mv still ask std::bash, so a line that swaps the file its own redirect wrote, `ln -sf <file> out.txt > out.txt; cat out.txt`, asks std::bash.",
+      "description": "A missing path after a program, in a pipeline beside one, or after a command that can put a link where a file was (git checkout, git stash pop) is asked about where it would be. The runner plans the step that reads it again just before it runs, so a program that made it into a link stops the line. ln still asks std::bash, so a line that swaps the file its own redirect wrote, `ln -sf <file> out.txt > out.txt; cat out.txt`, asks std::bash.",
       "input": "",
-      "expectedOutput": "[[\"ln -s /etc/hosts x; cat x\",\"broad\",[[\"std::bash\",\"\"]]],[\"cp one.txt y; cat y\",\"broad\",[[\"std::bash\",\"\"]]],[\"ln -sf /etc/hosts out.txt > out.txt; cat out.txt\",\"broad\",[[\"std::bash\",\"\"]]],[\"pnpm test; cat nope.txt\",\"narrow\",[[\"std::exec\",\"<fix>\"],[\"std::read\",\"<fix>/nope.txt\"]]],[\"pnpm test | cat nope.txt\",\"narrow\",[[\"std::exec\",\"<fix>\"],[\"std::read\",\"<fix>/nope.txt\"]]],[\"echo a > out.txt; rm out.txt; git checkout main; cat out.txt\",\"narrow\",[[\"std::write\",\"<fix>/out.txt\"],[\"std::remove\",\"<fix>/out.txt\"],[\"std::git::checkout\",\"main\"],[\"std::read\",\"<fix>/out.txt\"]]],[\"echo a > out.txt; git stash pop; cat out.txt\",\"narrow\",[[\"std::write\",\"<fix>/out.txt\"],[\"std::git::stashPop\",\"<fix>\"],[\"std::read\",\"<fix>/out.txt\"]]],[\"git checkout main > out.txt; cat out.txt\",\"narrow\",[[\"std::git::checkout\",\"main\"],[\"std::write\",\"<fix>/out.txt\"],[\"std::read\",\"<fix>/out.txt\"]]]]",
+      "expectedOutput": "[[\"ln -s /etc/hosts x; cat x\",\"broad\",[[\"std::bash\",\"\"]]],[\"cp one.txt y; cat y\",\"narrow\",[[\"std::copy\",\"<fix>/one.txt > <fix>/y\"],[\"std::read\",\"<fix>/y\"]]],[\"ln -sf /etc/hosts out.txt > out.txt; cat out.txt\",\"broad\",[[\"std::bash\",\"\"]]],[\"pnpm test; cat nope.txt\",\"narrow\",[[\"std::exec\",\"<fix>\"],[\"std::read\",\"<fix>/nope.txt\"]]],[\"pnpm test | cat nope.txt\",\"narrow\",[[\"std::exec\",\"<fix>\"],[\"std::read\",\"<fix>/nope.txt\"]]],[\"echo a > out.txt; rm out.txt; git checkout main; cat out.txt\",\"narrow\",[[\"std::write\",\"<fix>/out.txt\"],[\"std::remove\",\"<fix>/out.txt\"],[\"std::git::checkout\",\"main\"],[\"std::read\",\"<fix>/out.txt\"]]],[\"echo a > out.txt; git stash pop; cat out.txt\",\"narrow\",[[\"std::write\",\"<fix>/out.txt\"],[\"std::git::stashPop\",\"<fix>\"],[\"std::read\",\"<fix>/out.txt\"]]],[\"git checkout main > out.txt; cat out.txt\",\"narrow\",[[\"std::git::checkout\",\"main\"],[\"std::write\",\"<fix>/out.txt\"],[\"std::read\",\"<fix>/out.txt\"]]]]",
       "evaluationCriteria": [
         {
           "type": "exact"
@@ -970,7 +992,7 @@
       "nodeName": "rejectedUnreadableSearchSaysHow",
       "description": "A rejected line that the parser can't read and that runs a search says to write simpler commands, and never to put a script in a file.",
       "input": "",
-      "expectedOutput": "\"interrupt rejected\\nsafeBash could not ask a narrower question because the command could not be parsed: Unexpected input after commands: \\\"{a,b}\\\". Write simpler commands that do the same thing, each in a call of its own. If it is a script to look at some data, search and read the files instead, and do not move the script to a file. Write the search as one plain command: grep -rnE 'pattern' folder --include='*.ts'. Write real paths and patterns in place of variables and $(...). Use 'a|b' for several patterns, and name every folder to search. You may pipe it to grep, head, tail, sort, uniq, wc, tr or cut -d ':' -f 1.\"",
+      "expectedOutput": "\"interrupt rejected\\nsafeBash could not ask a narrower question because the command could not be parsed: Unexpected input after commands: \\\"{1..3}\\\". Write simpler commands that do the same thing, each in a call of its own. If it is a script to look at some data, search and read the files instead, and do not move the script to a file. Write the search as one plain command: grep -rnE 'pattern' folder --include='*.ts'. Write real paths and patterns in place of variables and $(...). Use 'a|b' for several patterns, and name every folder to search. You may pipe it to grep, head, tail, sort, uniq, wc, tr or cut -d ':' -f 1.\"",
       "interruptHandlers": [
         {
           "action": "reject",
@@ -1156,9 +1178,9 @@
     },
     {
       "nodeName": "punctuationInWords",
-      "description": "A comma joined to a flag is read by the read tables, a reflog revision with braces is a git ref, and a date format is a word `date` takes, so a lone `date +%Y` asks the quiet question. A brace expansion is unparseable.",
+      "description": "A comma joined to a flag is read by the read tables, a reflog revision with braces is a git ref, and a date format is a word `date` takes, so a lone `date +%Y` asks the quiet question. A list in braces is read as the words bash makes of it, and a range is unparseable.",
       "input": "",
-      "expectedOutput": "[[\"narrow\",[[\"std::read\",\"one.txt\"]],null],[\"narrow\",[[\"std::read\",\"one.txt\"]],null],[\"narrow\",[[\"std::git::show\",{\"cwd\":\"/repo\",\"ref\":\"HEAD@{1}\"}]],null],[\"narrow\",[[\"std::bash::readonly\",null]],null],[\"broad\",[[\"std::bash\",null]],{\"kind\":\"unparseable\",\"detail\":\"Unexpected input after commands: \\\"a{b,c}\\\"\"}]]",
+      "expectedOutput": "[[\"narrow\",[[\"std::read\",\"one.txt\"]],null],[\"narrow\",[[\"std::read\",\"one.txt\"]],null],[\"narrow\",[[\"std::git::show\",{\"cwd\":\"/repo\",\"ref\":\"HEAD@{1}\"}]],null],[\"narrow\",[[\"std::bash::readonly\",null]],null],[\"shellFree\",[],null],[\"broad\",[[\"std::bash\",null]],{\"kind\":\"unparseable\",\"detail\":\"Unexpected input after commands: \\\"a{1..3}\\\"\"}]]",
       "evaluationCriteria": [
         {
           "type": "exact"

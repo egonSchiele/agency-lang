@@ -467,7 +467,7 @@ Composing with the parent stack's signal means a nested fork inside a race-loser
 Three places use the per-branch signal:
 
 - **`Runner.shouldSkip()`** — every step in the runner first checks `this.stack?.abortSignal?.aborted`. If set, the runner halts. The Runner's `stack` opt is set by the `forkBlockSetup.mustache` template to `__forkBranchStack`, so each branch's runner observes its own abort.
-- **`ctx.isCancelled(stack)`** — used in `runPrompt` and `interruptWithHandlers` for cancellation checks. Returns true if the global ctx is aborted OR the given stack's signal is aborted.
+- **`ctx.isCancelled(stack)`** — used in `runPrompt` and `interruptWithHandlers` for cancellation checks. Returns true if the global ctx is aborted OR the given stack's signal is aborted. Throw `ctx.cancelledError(stack)` there, so the error carries the cause.
 - **`ctx.getAbortSignal(stack)`** — used in `runPrompt` for the smoltalk HTTP call. Returns a composite `AbortSignal.any([ctx.abortController.signal, stack.abortSignal])`, so when a race loser is mid-LLM-call and the abort fires, the underlying OpenAI SDK cancels the HTTP request and the await throws.
 
 ### What this guarantees

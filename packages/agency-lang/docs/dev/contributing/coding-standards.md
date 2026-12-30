@@ -176,3 +176,23 @@ A file that cannot leave Node goes in `eslint.node-exceptions.mjs`. `NODE_ONLY` 
 **Rationale:** The same compiled program runs on Node and in a browser. One `process.env` read in a file the browser bundle contains is a crash at load time there, and the bundle contains most of the runtime and the stdlib.
 
 **Enforcement:** linted. `no-restricted-imports` and `no-restricted-globals` in `eslint.config.js` cover the files in `BROWSER_FILES`, except those on either list. `scripts/lint-browser-reach.mjs`, which `lint:structure` runs, bundles the runtime and the stdlib with esbuild and fails when the bundle reaches a file `BROWSER_FILES` does not cover, or when a reached file imports one on `NODE_ONLY`.
+
+### Call Agency functions through `__call`
+
+A TypeScript file that calls an Agency function uses `__call` from `lib/runtime/call.ts`. When the function pauses, `__call` stops the statement the call is in. `callForOutcome` in the same file makes the call and returns the interrupts as a value, and stops nothing.
+
+```ts
+// Bad: a list of interrupts counts as true, so the files are deleted with nobody asked
+if (await callForOutcome(run, confirmDelete, { type: "positional", args: [] })) {
+  await deleteFiles();
+}
+
+// Good
+if (await __call(run, confirmDelete, { type: "positional", args: [] })) {
+  await deleteFiles();
+}
+```
+
+**Rationale:** This is issue #1763. Only code that does something with the interrupts of a call needs `callForOutcome`: the REPL prints that a turn stopped, and the agent session saves them.
+
+**Enforcement:** linted. `@typescript-eslint/no-restricted-imports` in `eslint.config.js` refuses an import of `callForOutcome` except in the files in `CALL_FOR_OUTCOME_IMPORTERS`, each of which carries a reason.

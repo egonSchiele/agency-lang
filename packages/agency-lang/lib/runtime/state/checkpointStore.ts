@@ -26,8 +26,10 @@ export const RESULT_ENTRY_LABEL = "result-entry";
  *  restores. Raise it when a change to the state on the stack means an older
  *  checkpoint would resume wrongly. A checkpoint with no number is from
  *  before frames recorded which call they belong to, and its values may not
- *  be in tagged form (`toTaggedJSON`). */
-export const CHECKPOINT_FORMAT = 2;
+ *  be in tagged form (`toTaggedJSON`). Format 3 stores each object with its
+ *  ID (`revivers/objectIds.ts`), which an older version would hand to the
+ *  program as a record of its own. */
+export const CHECKPOINT_FORMAT = 3;
 
 let globalCheckpointCounter = 0;
 
@@ -884,13 +886,13 @@ export class Checkpoint implements SourceLocation {
         "Cannot create checkpoint: no current node id in state stack. This error can happen if you call a function that throws an interrupt from the global namespace. Please use `const foo = funcName() with approve` syntax.",
       );
     }
-    // Live state that is only written into the stack on demand: a tool
-    // loop's thread, a branch's own globals. Every checkpoint, from any
-    // stack and for any reason, is taken after these run.
+    // Live state that is only written into the stack on demand, such as a
+    // tool loop's thread. Every checkpoint, from any stack and for any
+    // reason, is taken after these run.
     for (const refresh of ctx.beforeCheckpoint) {
       refresh();
     }
-    const stackJson = stateStack.toJSON();
+    const stackJson = stateStack.toJSON(ctx.objectIds);
     // Optional only for contexts built by hand in tests; a real context always
     // has a meter.
     const usage: RunUsage | undefined = ctx.invocationUsage?.snapshot();
@@ -898,7 +900,7 @@ export class Checkpoint implements SourceLocation {
     const args: CheckpointArgs = {
       format: CHECKPOINT_FORMAT,
       stack: stackJson,
-      globals: ctx.globals.toTaggedJSON(),
+      globals: ctx.globals.toTaggedJSON(ctx.objectIds),
       nodeId,
       usage,
       traceId: ctx.runId ?? undefined,

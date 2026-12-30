@@ -165,5 +165,76 @@
       "real"
     ],
     "value": null
+  },
+  "pauseInLastRound": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [
+      "asked draft 1",
+      "wrote draft 1",
+      "asked draft 2",
+      "resumed",
+      "wrote draft 2",
+      "asked secret"
+    ],
+    "value": "done"
+  },
+  "pauseInHelperLoop": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [
+      "asked secret",
+      "asked draft",
+      "wrote draft",
+      "resumed",
+      "after the helper"
+    ],
+    "value": "done"
+  },
+  "pauseInHelperSteps": {
+    "stops": [
+      "paused with 0 guards"
+    ],
+    "recorded": [
+      "asked secret",
+      "asked draft",
+      "resumed",
+      "wrote draft",
+      "after the helper"
+    ],
+    "value": "done"
+  },
+  "lastRoundNoPause": {
+    "stops": [],
+    "recorded": [
+      "asked draft 1",
+      "wrote draft 1",
+      "asked draft 2",
+      "wrote draft 2",
+      "asked secret"
+    ],
+    "value": "done"
+  },
+  "helperLoopNoPause": {
+    "stops": [],
+    "recorded": [
+      "asked secret",
+      "asked draft",
+      "wrote draft",
+      "after the helper"
+    ],
+    "value": "done"
+  },
+  "helperStepsNoPause": {
+    "stops": [],
+    "recorded": [
+      "asked secret",
+      "asked draft",
+      "wrote draft",
+      "after the helper"
+    ],
+    "value": "done"
   }
 }

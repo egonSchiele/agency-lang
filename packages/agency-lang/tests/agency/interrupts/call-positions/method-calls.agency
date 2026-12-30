@@ -1,0 +1,276 @@
+// A function called through a value, `holder.ask()`, `asks[0]()` or
+// `pick()()`, can pause wherever a plain call can (issue #1761).
+
+let log: string[] = []
+let saved: any = ""
+
+def ask(): string {
+  interrupt("go?")
+  log.push("ask")
+  return "yes"
+}
+
+def askList(): string[] {
+  interrupt("go?")
+  return ["yes", "no"]
+}
+
+def askRecord(): any {
+  interrupt("go?")
+  return { word: "yes", other: "no" }
+}
+
+def askNumber(): number {
+  interrupt("go?")
+  return 1
+}
+
+def askResult(): Result<string> {
+  interrupt("go?")
+  return success("yes")
+}
+
+def askFor(name: string): string {
+  interrupt("go?")
+  return "hello ${name}"
+}
+
+def pickAsk(): any {
+  return ask
+}
+
+def join(first: any, second: any): string {
+  return "${first} ${second}"
+}
+
+def makeHolder(): any {
+  return {
+    ask: ask,
+    list: askList,
+    record: askRecord,
+    number: askNumber,
+    result: askResult
+  }
+}
+
+node variable() {
+  const holder = makeHolder()
+  const word = holder.ask()
+  return [word]
+}
+
+node field() {
+  const holder = makeHolder()
+  let box = { word: "" }
+  box.word = holder.ask()
+  return box
+}
+
+node item() {
+  const holder = makeHolder()
+  let words = ["a", "b"]
+  words[0] = holder.ask()
+  return words
+}
+
+node slice() {
+  const holder = makeHolder()
+  let words = ["a", "b", "c"]
+  words[0:1] = holder.list()
+  return words
+}
+
+node objectPattern() {
+  const holder = makeHolder()
+  const { word, other } = holder.record()
+  return [word, other]
+}
+
+node listPattern() {
+  const holder = makeHolder()
+  const [first, second] = holder.list()
+  return { first: first, second: second }
+}
+
+node global() {
+  const holder = makeHolder()
+  saved = holder.ask()
+  return [saved]
+}
+
+// The check must stop the lines after it.
+node bareStatement() {
+  const holder = makeHolder()
+  holder.ask()
+  log.push("sent")
+  return log
+}
+
+node bareTwice() {
+  const holder = makeHolder()
+  holder.ask()
+  log.push("sent")
+  holder.ask()
+  log.push("sent again")
+  return log
+}
+
+def returnMethod(holder: any): string {
+  return holder.ask()
+}
+
+def returnValidated(holder: any): string! {
+  return holder.ask()
+}
+
+node returned() {
+  const holder = makeHolder()
+  return [returnMethod(holder), returnValidated(holder)]
+}
+
+node validated() {
+  const holder = makeHolder()
+  const word: string! = holder.ask()
+  return word
+}
+
+node checkedCast() {
+  const holder = makeHolder()
+  const word = holder.ask() as string!
+  return word
+}
+
+node uncheckedCast() {
+  const holder = makeHolder()
+  const word = holder.ask() as string
+  return [word]
+}
+
+node propertyOfTheResult() {
+  const holder = makeHolder()
+  const word = holder.record().word
+  return [word]
+}
+
+node functionInAList() {
+  const asks = [ask]
+  const word = asks[0]()
+  return [word]
+}
+
+node functionThatWasReturned() {
+  const word = pickAsk()()
+  return [word]
+}
+
+node partial() {
+  const word = askFor.partial(name: "Ada")()
+  return [word]
+}
+
+node twoInAList() {
+  const asks = [ask, ask]
+  return { words: [asks[0](), asks[1]()], log: log }
+}
+
+node argument() {
+  const holder = makeHolder()
+  return join(holder.ask(), holder.number())
+}
+
+node argumentOfAMethod() {
+  const holder = makeHolder()
+  let words: string[] = []
+  words.push(holder.ask())
+  return words
+}
+
+node insideAString() {
+  const holder = makeHolder()
+  const text = "said ${holder.ask()}"
+  return text
+}
+
+node insideAListAndAnObject() {
+  const holder = makeHolder()
+  return { words: [holder.ask(), "b"], more: [...holder.list()] }
+}
+
+node compared() {
+  const holder = makeHolder()
+  const same = holder.ask() == "yes"
+  return { same: same, sum: holder.number() + 1 }
+}
+
+node addAndAssign() {
+  const holder = makeHolder()
+  let total = 1
+  total += holder.number()
+  return total
+}
+
+node index() {
+  const holder = makeHolder()
+  let words = ["a", "b"]
+  const second = words[holder.number()]
+  words[holder.number()] = "changed"
+  return { second: second, words: words }
+}
+
+def unwrapMethod(holder: any): Result<string> {
+  const word = holder.result()?
+  return success("unwrapped ${word}")
+}
+
+node unwrapped() {
+  const holder = makeHolder()
+  return unwrapMethod(holder) catch "failed"
+}
+
+node tried() {
+  const holder = makeHolder()
+  const word = try holder.ask() catch "failed"
+  const other = holder.result() catch "failed"
+  return [word, other]
+}
+
+node pipeStage() {
+  const holder = makeHolder()
+  const greeting = holder.ask() |> askFor |> askFor
+  return greeting
+}
+
+node promptOfAModelCall() {
+  const holder = makeHolder()
+  const reply = llm(holder.ask())
+  return [reply]
+}
+
+node messageOfAnInterrupt() {
+  const holder = makeHolder()
+  interrupt("said ${holder.ask()}")
+  return "finished"
+}
+
+node underPropagate() {
+  const holder = makeHolder()
+  const word = holder.ask() with propagate
+  return [word]
+}
+
+node personRejects() {
+  const holder = makeHolder()
+  const word = holder.ask()
+  return { rejected: isFailure(word), log: log }
+}
+
+node handlerApproves() {
+  const holder = makeHolder()
+  let word: any = ""
+  handle {
+    word = holder.ask()
+  } with (request) {
+    return approve()
+  }
+  return [word]
+}

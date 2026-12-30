@@ -7,10 +7,14 @@ import { events } from "./helpers.mjs";
 import { writeFileSync } from "fs";
 import { ToolCall } from "smoltalk";
 
+// How many times the current case has called the stub model.
+let modelCalls = 0;
+
 const throughJson = (value) => JSON.parse(JSON.stringify(value));
 
 async function play(node) {
   events.length = 0;
+  modelCalls = 0;
   const asked = [];
   let result = await node();
   while (agent.hasInterrupts(result.data)) {
@@ -36,12 +40,12 @@ const reply = (fields) => ({
     ...fields,
   },
 });
-let modelCalls = 0;
+// Asks for the one tool it was given, then answers.
 agent.__setLLMClient({
-  async text() {
+  async text(config) {
     modelCalls += 1;
     return modelCalls === 1
-      ? reply({ toolCalls: [new ToolCall("c1", "saveDrafts", {})] })
+      ? reply({ toolCalls: [new ToolCall("c1", config.tools[0].name, {})] })
       : reply({ output: "saved" });
   },
   async *textStream(config) {
@@ -68,6 +72,7 @@ async function oldCheckpoint() {
 const results = {
   inNode: await play(agent.inNode),
   inTool: await play(agent.inTool),
+  whileInTool: await play(agent.whileInTool),
   inFork: await play(agent.inFork),
   helperLoops: await play(agent.helperLoops),
   helperSteps: await play(agent.helperSteps),

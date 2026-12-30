@@ -65,17 +65,21 @@ def f(n: number): number {
     expect(expressionSlots(ife).map((s) => s.mode)).toEqual(["once"]);
   });
 
-  it("operator table: short-circuit right is conditional, catch is opaque/conditional, pipe stages opaque", () => {
-    const [a, b, c] = bodyOf(`
+  it("operator table: short-circuit and catch right sides are conditional, pipe stages and write targets opaque", () => {
+    const [a, b, c, d, e] = bodyOf(`
 def f(x: any): any {
   const gated = probe(1) > 0 && probe(2) > 1
   const caught = risky(x) catch fallback(x)
   const piped = load(x) |> clean
+  x += count()
+  x ??= count()
   return gated
 }`);
     expect(expressionSlots(a.value).map((s) => s.mode)).toEqual(["once", "conditional"]);
-    expect(expressionSlots(b.value).map((s) => s.mode)).toEqual(["opaque", "conditional"]);
+    expect(expressionSlots(b.value).map((s) => s.mode)).toEqual(["once", "conditional"]);
     expect(expressionSlots(c.value).map((s) => s.mode)).toEqual(["once", "opaque"]);
+    expect(expressionSlots(d).map((s) => s.mode)).toEqual(["opaque", "once"]);
+    expect(expressionSlots(e).map((s) => s.mode)).toEqual(["opaque", "opaque"]);
   });
 
   it("try operands and with-modified statements are opaque but still readable", () => {

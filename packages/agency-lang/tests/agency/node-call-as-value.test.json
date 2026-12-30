@@ -1,0 +1,120 @@
+{
+  "tests": [
+    {
+      "nodeName": "inAnAssignment",
+      "input": "",
+      "expectedOutput": "\"second got a\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "const value = second(...)"
+    },
+    {
+      "nodeName": "inAReassignment",
+      "input": "",
+      "expectedOutput": "\"second got a\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "value = second(...)"
+    },
+    {
+      "nodeName": "inACompoundAssignment",
+      "input": "",
+      "expectedOutput": "\"second got a\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "value += second(...)"
+    },
+    {
+      "nodeName": "inAnArgument",
+      "input": "",
+      "expectedOutput": "\"second got a\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "print(second(...))"
+    },
+    {
+      "nodeName": "inAList",
+      "input": "",
+      "expectedOutput": "\"second got a\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "[second(...)]"
+    },
+    {
+      "nodeName": "inACondition",
+      "input": "",
+      "expectedOutput": "\"second got a\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "if (second(...))"
+    },
+    {
+      "nodeName": "underWith",
+      "input": "",
+      "expectedOutput": "\"second got a\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "second(...) with approve"
+    },
+    {
+      "nodeName": "rightOfAndThatIsSkipped",
+      "input": "",
+      "expectedOutput": "\"stayed with false\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "The left side is false, so the run stays"
+    },
+    {
+      "nodeName": "rightOfAndThatRuns",
+      "input": "",
+      "expectedOutput": "\"second got a\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "The left side is true, so the run moves"
+    },
+    {
+      "nodeName": "argumentPauses",
+      "input": "",
+      "expectedOutput": "\"second got pear\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "description": "An argument of the node call asks first",
+      "interruptHandlers": [
+        {
+          "action": "resolve",
+          "resolvedValue": "pear"
+        }
+      ]
+    }
+  ]
+}

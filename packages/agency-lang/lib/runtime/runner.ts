@@ -4,10 +4,11 @@ import type { GlobalStore } from "./state/globalStore.js";
 import { assertUsable, withChildRun, type Run } from "./asyncContext.js";
 import { raiseGuardTripsAtStep } from "./guardTripInterrupt.js";
 import { debugStep } from "./debugger.js";
-import { RunControlSignal, readCause } from "./errors.js";
+import { AgencyAbort, RunControlSignal, readCause } from "./errors.js";
+import { isAborted } from "./abortedResult.js";
 import { HaltSignal } from "./haltSignal.js";
-import { hasCallbackConsumer, invokeCallbacks } from "./hooks.js";
-import { checkpointInterrupts, hasInterrupts } from "./interrupts.js";
+import { hasCallbackConsumer, invokeCallbacks, type CallbackMap } from "./hooks.js";
+import { checkpointInterrupts, hasInterrupts, type Interrupt } from "./interrupts.js";
 import { canStopHere, pauseAtStep, throwIfPauseTaken } from "./pause.js";
 import { __pipeBind } from "./result.js";
 import { nativeTypeReplacer, nativeTypeReviver } from "./revivers/index.js";
@@ -28,7 +29,7 @@ import type { ThreadStore } from "./state/threadStore.js";
 import type { RunHandlerFn } from "./types.js";
 import { matchValName } from "../matchVal.js";
 import { classifyIterable } from "../utils/iteration.js";
-import { sameInCheckpointForm } from "./utils.js";
+import { resumesWithSaved } from "./resumedValue.js";
 
 /** Options bag for the new `Runner.thread(id, method, opts, callback)`
  *  signature. All fields are optional; emitter passes only the ones
@@ -43,6 +44,10 @@ export type ThreadStepOpts = {
   /** When true, the created thread is excluded from `listThreads()`. */
   hidden?: boolean;
 };
+
+/** What came of running a part of a statement that calls user code: its value,
+ *  or the fact that a call in it stopped the scope. */
+type Stoppable<T> = { stopped: true } | { stopped: false; value: T };
 
 /** Strip the leading `t` from a public thread slug to recover the
  *  internal counter-string id. Only strips when the slug matches the
@@ -181,6 +186,35 @@ export class Runner {
     }
   }
 
+  /** Run part of statement `id` that calls user code: the body of a step, the
+   *  condition of an `if`, the list of a `for`. A call that paused inside it
+   *  halts this runner and throws `HaltSignal`, which ends here. The caller
+   *  has to return when `stopped` is true.
+   *
+   *  `id` is on the path while `fn` runs. An interrupt raised from TypeScript
+   *  saves its answer under that path, so with the id left out, two `if`
+   *  statements in a row would share one answer. */
+  private async stoppable<T>(
+    id: number,
+    run: Run,
+    fn: (run: Run) => T | Promise<T>,
+  ): Promise<Stoppable<T>> {
+    this.path.push(id);
+    try {
+      const value = await this.runInScope(run, async (child) => fn(child));
+      // A TypeScript helper can swallow the signal and return a value of its
+      // own, which nobody may act on.
+      return this.stoppedOnInterrupts ? { stopped: true } : { stopped: false, value };
+    } catch (error) {
+      if (error instanceof HaltSignal && this.halted) {
+        return { stopped: true };
+      }
+      throw error;
+    } finally {
+      this.path.pop();
+    }
+  }
+
   private async runInChild<T>(run: Run, fn: (run: Run) => Promise<T>): Promise<T> {
     if (!this.stack || !this.threads) {
       return fn(run);
@@ -231,7 +265,7 @@ export class Runner {
    *  call, and so has a step in it. The next resume looks again. A cancelled
    *  branch stops where it is, so it may have ended before the call too. */
   refuseSkippedCalls(run: Run, stepPath?: string): void {
-    if (!(this.halted && this.isPaused())) {
+    if (!this.stoppedOnInterrupts) {
       this.refuseSkippedCall(run, stepPath);
     }
   }
@@ -295,7 +329,17 @@ export class Runner {
     this.frame.paused = this.isPaused();
   }
 
-  /** Whether the scope stopped on interrupts, and not on a result. */
+  /** Stop this runner on the interrupts of a call that paused. A node's
+   *  result carries its threads beside the interrupts. */
+  haltOnInterrupts(interrupts: Interrupt[], threads: ThreadStore): void {
+    this.halt(this.nodeContext ? { messages: threads, data: interrupts } : interrupts);
+  }
+
+  /** Whether the scope has stopped on interrupts, and not on a result. */
+  get stoppedOnInterrupts(): boolean {
+    return this.halted && this.isPaused();
+  }
+
   private isPaused(): boolean {
     return hasInterrupts(this.nodeContext ? this.haltResult?.data : this.haltResult);
   }
@@ -640,20 +684,7 @@ export class Runner {
 
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
-    this.path.push(id);
-    try {
-      await this.runInScope(run, (stepRun) => callback(this, stepRun));
-    } catch (e) {
-      // `agency.interrupt()` (and any future TS-helper that mirrors the
-      // codegen "halt + return" pattern) signals a halt by throwing
-      // `HaltSignal` so the surrounding step body unwinds without
-      // executing post-interrupt code. Absorb the signal here once the
-      // runner is in the halted state; everything else (real errors,
-      // RestoreSignal, etc.) propagates as usual.
-      if (!(e instanceof HaltSignal && this.halted)) throw e;
-    } finally {
-      this.path.pop();
-    }
+    await this.stoppable(id, run, (stepRun) => callback(this, stepRun));
 
     if (this.halted) return;
     this.clearDebugFlag(id);
@@ -730,9 +761,11 @@ export class Runner {
 
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
-    const result = await this.runInScope(run, (stepRun) =>
+    const stage = await this.stoppable(id, run, (stepRun) =>
       __pipeBind(input, (value: any) => fn(value, stepRun)),
     );
+    if (stage.stopped) return input;
+    const result = stage.value;
     this.frame.locals[`__pipe_result_${this.stepPath(id)}`] = result;
 
     if (hasInterrupts(result)) {
@@ -776,7 +809,11 @@ export class Runner {
 
     if (await this.maybeDebugHook(id, run)) return;
 
-    const opts = typeof optsArg === "function" ? await optsArg(run) : optsArg;
+    const evaluated = await this.stoppable(id, run, (stepRun) =>
+      typeof optsArg === "function" ? optsArg(stepRun) : optsArg,
+    );
+    if (evaluated.stopped) return;
+    const opts = evaluated.value;
 
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
@@ -892,8 +929,12 @@ export class Runner {
     });
 
     this.path.push(id);
+    let bodyError: unknown;
     try {
       await this.runInScope(run, (stepRun) => callback(this, stepRun));
+    } catch (error) {
+      bodyError = error;
+      throw error;
     } finally {
       this.path.pop();
       // Snapshot messages BEFORE popping the active stack so the
@@ -907,52 +948,80 @@ export class Runner {
       // didn't double-push), this pops the resumed entry the user
       // is "closing".
       threads.popActive();
-      // Fire onThreadEnd so the registry stdlib hook sees the
-      // close. We fire from `finally` so exceptions thrown inside
-      // the body still record a close event.
-      await withThreadEndHooksEvents(
-        run.log,
-        {
+      // A block that pauses, or that a restore leaves, has not ended. It
+      // fires onThreadEnd when it ends after the resume. We fire from
+      // `finally` so exceptions thrown inside the body still record a
+      // close event.
+      if (!this.isPaused() && !(bodyError instanceof RunControlSignal)) {
+        await this.fireThreadEnd(run, bodyError, {
           threadId: slug,
+          // Prefer persisted label so resumed threads emit the
+          // original label even when the resumption call site
+          // omits it (mirrors onThreadStart above).
+          label: closingThread?.label ?? opts.label ?? undefined,
           eagerSummarize: opts.summarize === true,
-          messageCount: messagesSnapshot.length,
-        },
-        async () => {
-          try {
-            await invokeCallbacks(run, {
-              name: "onThreadEnd",
-              data: {
-                threadId: slug,
-                // Prefer persisted label so resumed threads emit the
-                // original label even when the resumption call site
-                // omits it (mirrors onThreadStart above).
-                label: closingThread?.label ?? opts.label ?? undefined,
-                eagerSummarize: opts.summarize === true,
-                messages: messagesSnapshot,
-              },
-            });
-          } catch (e) {
-            // Swallow hook errors in finally to avoid masking the
-            // primary exception. `fireWithGuard` inside invokeCallbacks
-            // already logs JS errors; this catch is belt-and-braces for
-            // unexpected throws from the dispatcher itself.
-            if (e instanceof RunControlSignal) throw e;
-            // Surface the failure as a structured statelog event so it
-            // shows up in traces (replaces the prior bare console.error).
-            // Optional chaining: older test contexts may construct a
-            // statelogClient without the threadEndHookError method.
-            run.log?.threadEndHookError?.({
-              threadId: slug,
-              error: e instanceof Error ? e.message : String(e),
-            });
-          }
-        },
-      );
+          messages: messagesSnapshot,
+        });
+      }
     }
 
     if (this.halted) return;
     this.clearDebugFlag(id);
     this.completeStatement(id, run);
+  }
+
+  /** Fire the `onThreadEnd` callbacks of a thread block that has ended.
+   *
+   *  A guard trip or a cancel in a callback stops this function, as it does
+   *  after any other hook. If the block's body was stopped by an abort too,
+   *  the outermost of the two goes on. Any other error is logged. */
+  private async fireThreadEnd(
+    run: Run,
+    bodyError: unknown,
+    data: CallbackMap["onThreadEnd"],
+  ): Promise<void> {
+    try {
+      await withThreadEndHooksEvents(
+        run.log,
+        {
+          threadId: data.threadId,
+          eagerSummarize: data.eagerSummarize,
+          messageCount: data.messages.length,
+        },
+        () => invokeCallbacks(run, { name: "onThreadEnd", data }),
+      );
+    } catch (error) {
+      if (error instanceof RunControlSignal) throw error;
+      if (error instanceof AgencyAbort) {
+        this.stopWithAbort(run, bodyError, error);
+        return;
+      }
+      // `fireWithGuard` already logs JS errors, so this is an unexpected
+      // throw from the dispatcher itself. Optional chaining: older test
+      // contexts may construct a statelogClient without this method.
+      run.log?.threadEndHookError?.({
+        threadId: data.threadId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /** Stop with `abort`, raised while the body was ending, unless the body
+   *  was stopped by an abort that reaches further out. A body stops with an
+   *  abort in two ways: it halts with an AbortedResult, or it throws. */
+  private stopWithAbort(run: Run, bodyError: unknown, abort: AgencyAbort): void {
+    if (isAborted(this.haltResult)) {
+      this.haltResult = this.haltResult.orOuter(run.stack, abort.agencyCause);
+      return;
+    }
+    const bodyCause = readCause(bodyError);
+    if (
+      bodyCause !== undefined &&
+      run.stack.outermostAbort(bodyCause, abort.agencyCause) === bodyCause
+    ) {
+      return;
+    }
+    throw abort;
   }
 
   // ── Specialized: handle ──
@@ -1059,16 +1128,16 @@ export class Runner {
       // stdlib helpers that read `getRuntimeContext()`, so evaluate inside
       // the scope frame.
       if (this.frame.locals[condKey] === undefined) {
-        let branchIndex = -1;
-        await this.runInScope(run, async (stepRun) => {
+        const chosen = await this.stoppable(id, run, async (stepRun) => {
           for (let i = 0; i < branches.length; i++) {
             if (await branches[i].condition(stepRun)) {
-              branchIndex = i;
-              break;
+              return i;
             }
           }
+          return -1;
         });
-        this.frame.locals[condKey] = branchIndex;
+        if (chosen.stopped) return;
+        this.frame.locals[condKey] = chosen.value;
       }
 
       const branchIndex = this.frame.locals[condKey];
@@ -1158,7 +1227,11 @@ export class Runner {
 
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
-    const items_ = typeof items === "function" ? await items(run) : items;
+    const evaluated = await this.stoppable(id, run, (stepRun) =>
+      typeof items === "function" ? items(stepRun) : items,
+    );
+    if (evaluated.stopped) return;
+    const items_ = evaluated.value;
 
     const iterKey =
       this.path.length === 0 ? `__iteration_${id}` : `__iteration_${this.key()}.${id}`;
@@ -1204,16 +1277,18 @@ export class Runner {
         // numeric index; for records it is the value at the current key. The
         // first callback arg is the element (array) or the key (record).
         //
-        // The saved item is a copy. The body gets the list's own item when
-        // the two are equal, so a change the body makes still reaches the
-        // list, and the saved one when the list has changed or got shorter.
+        // The body gets the list's own item when the list still has the one
+        // the round was saved with, so a change the body makes still reaches
+        // the list. It gets the saved one when the list has changed or got
+        // shorter, or when the list was built again and the saved item has
+        // another holder (`resumesWithSaved`).
         const resuming = i === resumeAt;
         const useSaved =
-          resuming && !(i < iterable.length && sameInCheckpointForm(iterable[i], saved?.item));
+          resuming && (i >= iterable.length || resumesWithSaved(iterable[i], saved?.item));
         const item = useSaved ? saved?.item : iterable[i];
         const liveSecond = isRecord ? (items_ as Record<string, any>)[item] : i;
         const second =
-          resuming && isRecord && !sameInCheckpointForm(liveSecond, saved?.second)
+          resuming && isRecord && resumesWithSaved(liveSecond, saved?.second)
             ? saved?.second
             : liveSecond;
         // Stored every round, and again on a resume, so that a round which
@@ -1277,7 +1352,12 @@ export class Runner {
     const roundKey = iterKey.replace("__iteration_", "__round_");
     let resuming = this.frame.locals[roundKey] === true;
 
-    while (resuming || (await this.runInScope(run, async (stepRun) => condition(stepRun)))) {
+    while (true) {
+      if (!resuming) {
+        const again = await this.stoppable(id, run, condition);
+        if (again.stopped) return;
+        if (!again.value) break;
+      }
       if (this.halted) return;
 
       resuming = false;

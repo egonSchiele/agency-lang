@@ -32,14 +32,17 @@ The full position analysis lives in the header comment of `lib/utils/expressionS
 | Position | Ruling | Why |
 |---|---|---|
 | arguments, literals, interpolations, binary operands | hoist | unconditionally evaluated |
-| a nested interrupt, `label(interrupt ask("q"))` | becomes a temp, under the same rules as a call | an interrupt compiles to several statements, which only a statement of its own can hold. Where the pass does not lift (the opaque and conditional rows below), a nested interrupt is left inline and the build fails. See `docs/dev/language/interrupt-as-value.md` |
+| a nested interrupt, `label(interrupt ask("q"))` | becomes a temp, under the same rules as a call | an interrupt compiles to several statements, which only a statement of its own can hold. Where the pass does not lift (the opaque rows below), a nested interrupt is left inline and the build fails. See `docs/dev/language/interrupt-as-value.md` |
 | statement tail call | stays | it is the pending call itself; also node calls are control flow and throw in value position |
 | arguments of a bare method-call statement, `result.push(transform(item))` | hoist; the chain itself stays | the chain is the statement tail. A temp carries the post-call guard, so an argument that paused or was aborted stops the scope before the method runs |
 | `if` conditions, `for` iterables, `match` scrutinees | hoist before the statement | single evaluation either way |
 | `while` conditions with calls | loop rewritten: `while (true) { temps; if (cond) { body } else { break } }` | conditions re-evaluate per iteration; pre-pass they re-ran once per completed iteration on resume |
 | the arguments of a tried call, `try f(g(x))` | each call becomes a temp that is a `try` of its own, marked as an argument; the tried call stays | a plain temp would move the call out of the error boundary. See "Calls in a `try` operand" below |
-| the fallback of `catch` | opaque | it runs only when the left side is a failure |
-| short-circuit right sides | opaque | may never execute |
+| the right side of `&&`, `\|\|`, `??` and `catch`, when it holds a call | the operator becomes an `if` statement, and the call a statement in it | the right side may never run, so it cannot move up. See "An operator with a call on its right" below |
+| the left side of `catch` | hoist | it always runs, and `catch` does not stop a throw |
+| the right side of `+=`, `-=`, `*=` and `/=` | hoist its arguments; the call itself stays | the call is the statement tail |
+| the target of any of those, and both sides of `&&=`, `\|\|=` and `??=` | opaque | the target is a place to write to. The other three write only when the left side leaves them to |
+| a call through a value, `asks[0]()` or `pick()()` | the chain becomes a temp | the same rule as for a method call. A call in the arguments, `asks[0](load())`, stays inline |
 | if-expression branches | hoisted within, never across | an if-expression lowers to an `ifElse` whose branches are statement bodies, so a temp lands inside the branch it belongs to. `hoistPositions.test.ts` pins this against the pass |
 | a checked cast, `x as T!` | becomes a temp, under the same rules as a call | a `@validate` validator is an Agency function, and a cast in the same statement as a pausing call would run it again on the resume |
 | the `?` operator, `expr?` | the chain is split at each `?`: a temp, an `isFailure` temp, and an `if` that returns the temp | it is an early return, which has to be a step; a bare `foo()?` statement gets its own dispatcher case. See `docs/dev/language/unwrap-operator.md` |
@@ -60,6 +63,43 @@ The type checker refuses a checked cast to a tagged type wherever the pass does 
 ## Temp naming
 
 `__hoist_N`, one counter per frame-owning scope (function, node, lifted block, fork branch), shared across every nested statement list inside it. Frame locals are flat, so per-list numbering would let a loop-body temp overwrite the temp a loop iterable re-reads on resume. Finalize bodies share their container's counter because they run on the container's frame. Seeding scans the scope for existing `__hoist_N` names and numbers above them — that seeding is the collision protection. There is deliberately no lint rule reserving the prefix: no other compiler-reserved prefix (`__block_N`, `__comprehensionItem`, `__substep_`) has one, and the seeding makes collision impossible regardless.
+
+## An operator with a call on its right
+
+```agency
+const r = ready && load() && confirmDelete()
+```
+
+compiles as if this had been written:
+
+```agency
+let __hoist_0 = ready
+if (__hoist_0) { __hoist_0 = load() }
+if (__hoist_0) { __hoist_0 = confirmDelete() }
+const r = __hoist_0
+```
+
+`load` runs only when `ready` is true, and each call has a step of its own. Without this, a pause in `confirmDelete` would be refused, because `load` had finished before it in the same step.
+
+`lowerOperator` in `lib/preprocessors/hoistCalls.ts` builds these statements. The other operators differ in the `if`:
+
+- `a || f()` runs `f` in the `else`.
+- `a ?? f()` runs `f` when the temp is null.
+- `load() catch ask()` needs one more temp, and unwraps a success in the `else`:
+
+```agency
+let __hoist_0 = load()
+const __hoist_1 = isFailure(__hoist_0)
+if (__hoist_1) { __hoist_0 = ask() } else { __hoist_0 = __hoist_0 catch null }
+```
+
+Rules:
+
+- An operator is lowered only when its right side can pause or return early (`holdsCall`). `a && b.name` stays an expression.
+- A chain of operators uses one temp from its first operand to its last.
+- An operator that is a statement of its own, such as `ready && send()`, is lowered too. Nobody reads its value, so the temp is not read again.
+- In the argument of a tried call, each of these statements stays inside the `try`. See the next section.
+- A `?` on the left of `catch` is refused by the type checker (AG1021), although the pass could lift it. The `?` would return the failure from the function before `catch` could look at it.
 
 ## Calls in a `try` operand
 
@@ -86,9 +126,20 @@ So an argument that throws ends the `try` with its failure, no later argument ru
 Rules:
 
 - The runtime wraps every argument's value. Do not recognise a throw by the shape of a value an argument returned: returned data could then skip the tried call.
-- The `tryExpression` slot in `expressionSlots.ts` stays `opaque`. Only `walkTry` reads a `try` operand, and it lifts calls only.
-- An operand that holds a nested interrupt, a checked cast, or another `try` is left whole.
-- A `try` on the left of `catch` gets the same treatment. A `try` on the right of `&&`, `||` or `??` does not.
+- The `tryExpression` slot in `expressionSlots.ts` stays `opaque`. Only `walkTry` reads a `try` operand.
+- An operand that holds a nested interrupt, a checked cast, or a `?` is left whole.
+- A `try` that is not the value of its statement becomes a temp, as a call does. In `for (name in try askNames() catch [])`, the list is then worked out once.
+- A `try` in an argument of another `try` is wrapped once by each, so its value is read as `.value.value`.
+- An operator with a call on its right keeps its `if`, and each part becomes an argument `try`:
+
+```agency
+const r = try send(ready && load())
+
+let __hoist_0 = try ready                                  // isArgument
+if (__hoist_0.value) { __hoist_0 = try load() }            // isArgument, argumentTemps: [__hoist_0]
+const r = try send(__hoist_0.value)                        // argumentTemps: [__hoist_0]
+```
+
 - Under `with approve`, `with reject` or `with propagate`, the temps and the tried call go in a `handle` block with the same handler, as for any statement under `with`.
 - A lifted argument is handed the same checkpoint, function name and arguments as the tried call, so its failure names the same function. It is handed no `destructiveRan` option. The tried call adds that mark to an argument's failure when the tried call is destructive (`stampTriedCall`), which is the mark the failure had when the operand was one expression.
 - `walkNodes` visits `argumentTemps`, which is how the scope resolver finds those references.
@@ -123,16 +174,25 @@ Rules:
 
 ## The error for a shape the pass does not cover
 
-A statement the pass leaves whole can still make two calls. There are four such shapes. Calls nested inside opaque positions, meaning short-circuit right sides, catch fallbacks, a `try` used as an argument of another call, and a `try` operand that holds a nested interrupt, a checked cast or another `try`. Block bodies nested inside opaque expressions. Mid-chain method calls inside a hoisted access chain: the chain BASE and every argument hoist, so what remains is a later chain segment re-running an earlier method call. Finally, one hole the expressionSlots refactor DISCOVERED in the original pass and preserved for behavior identity: bare expression statements, such as the parsed form of `print(...) + greet`. Closing it is a deliberate follow-up with its own fixtures, not a refactor side effect. Here is one a user can write:
+A statement the pass leaves whole can still make two calls. These are the shapes:
+
+- `saved ??= save(stamp())`, and the same with `&&=` and `||=`.
+- An argument of a call through a value, `asks[0](load())`.
+- An index in the target of a compound assignment, `counts[pick()] += count()`.
+- Two method calls in one chain, `builder.first().second()`. The base of the chain and every argument are lifted, and the calls in the chain stay together.
+- A `try` operand that holds a nested interrupt, a checked cast, or a `?`.
+- A block body nested inside one of these.
+
+Here is one a user can write:
 
 ```agency
-const saved = save(first) catch save(second)
+saved ??= save(stamp())
 ```
 
-Say `save(first)` fails and `save(second)` raises an interrupt that no handler settles. A resume would run `save(first)` again, so the interrupt is rejected and nobody is asked. The rejection says
+Say `stamp` finishes and `save` raises an interrupt that no handler settles. A resume would run `stamp` again, so the interrupt is rejected and nobody is asked. The rejection says
 
 ```
-`save` paused, and this step called `save` before it. Move the first call to its own line.
+`save` paused, and this step called `stamp` before it. Move the first call to its own line.
 ```
 
 A pause that is not a raise, such as a debugger stop, is not refused. There the resume stops with the same message as an error, and logs a statelog `runtimeError` event. The event is needed as well as the throw, because a throw becomes a failure at a function's boundary and the code after it can drop the failure.

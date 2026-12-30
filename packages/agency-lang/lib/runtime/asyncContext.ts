@@ -114,9 +114,10 @@ export type Run = {
    */
   executingHandlers: HandlerEntry[];
   /**
-   * The callbacks that are running on this path. A callback already in the
-   * list is not fired again, and the runner puts off an external pause while
-   * the list is not empty.
+   * The callbacks that are running on this path, and the validators and
+   * hidden-tools functions, which run the same way. A callback already in the
+   * list is not fired again. While the list is not empty, the runner puts off
+   * an external pause, and a guard trip that no handler settles is refused.
    */
   activeCallbacks: object[];
   /**

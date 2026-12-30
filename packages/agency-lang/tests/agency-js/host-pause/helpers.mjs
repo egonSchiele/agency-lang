@@ -93,3 +93,20 @@ export async function listOrEmpty(fn) {
     return [];
   }
 }
+
+/** Every call is in one step. */
+export async function saveEach(save, items, pauseAt) {
+  const run = agency.current();
+  for (const item of items) {
+    await run.call(save, item, pauseAt);
+  }
+}
+
+/** Each call has its own step. */
+export async function saveEachInSteps(save, items, pauseAt) {
+  await agency.withResumableScope({ name: "saveEachInSteps" }, async (s) => {
+    for (const item of items) {
+      await s.step(() => agency.current().call(save, item, pauseAt));
+    }
+  });
+}

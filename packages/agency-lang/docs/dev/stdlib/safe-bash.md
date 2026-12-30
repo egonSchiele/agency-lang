@@ -413,6 +413,8 @@ files does this line touch". It reads one `FileAccess` (`mode` and
 | `std::glob` | `find` | `dir`, the folder searched, not the files found |
 | `std::write` | `write` | `dir` joined with `filename` |
 | `std::remove` | `remove` | `target` |
+| `std::copy` | `read`, then `write` | `src`, then `dest` |
+| `std::move` | `remove`, then `write` | `src`, then `dest` |
 
 An access is read from the effects every time and never stored on the
 plan, so the two cannot drift apart. Every other effect is skipped by a
@@ -467,7 +469,10 @@ they are best effort, not a wall):
 - **git's own path arguments are not accesses.** `git add .git/x` or
   `git checkout -- file` are not checked.
 - **Programs with no file rule ask `std::exec`**, and their arguments are
-  not paths to Safe Bash: `cp -r x .git/hooks/`, `mv`, `ln`, `sed -i`.
+  not paths to Safe Bash: `ln`, `sed -i`.
+- **A copied or moved folder is checked by its own path,** not by what it
+  holds: with `**/.env` off limits, `cp -R config out` copies
+  `config/.env`. A `.git` inside it is always caught (see "cp and mv").
 - **The job tools of `std::jobs`** (`start` and `shellJob`) take no
   limits: an agent that hands them out binds none on them. The agents'
   `startJob` (`jobTools`) does take them.
@@ -1107,7 +1112,7 @@ names no verb, so today it covers `uniq`, `diff`, `cmp`, `head`, and
 Bash can also expand a glob to a name that starts with `-`. In a folder
 holding `-o`, `a.txt`, and `b.txt`, `sort *` would run as `sort -o a.txt
 b.txt` and overwrite `a.txt`. So `endFlagsBeforeGlob` writes `--` before
-the first path of a listing or read command with a glob. grep's rule
+the first path of a listing, read, copy or move with a glob. grep's rule
 already writes `--` before every grep's paths.
 
 | The model writes | bash runs |
@@ -1243,8 +1248,8 @@ would resolve too.
 Both rules are safe because the read is planned again just before it
 runs. If `pnpm build` made `dist/out.txt` a link to a key, the fresh plan
 resolves the link, the payload differs from the approved one, and the
-line stops before the `cat`. `ln`, `cp`, and `mv` still ask `std::bash`
-(see "Programs with no rule"), so `ln -s ~/.ssh/id_rsa x; cat x` has no
+line stops before the `cat`. `ln` still asks `std::bash` (see "Programs
+with no rule"), so `ln -s ~/.ssh/id_rsa x; cat x` has no
 narrow question at all.
 
 The stages of a pipeline run at the same time, and the runner checks a
@@ -1633,10 +1638,9 @@ These stay broad, each for a reason:
   `which agency` is refused by `tryAgencyPlan`, and a chain must not turn
   the same lookup into a question a saved rule answers; the quiet table
   takes a `which` before this list is read (see "Commands that only
-  print"). `cp`, `mv`, `ln`, and `sed` do one narrow thing to files, and
-  the widest `std::exec` rule pins only the first argument: "always
-  approve when" for `mv -f a b` could cover every forced move, one for
-  `sed -n` covered `sed -n '1e
+  print"). `ln` and `sed` do one narrow thing to files, and the widest
+  `std::exec` rule pins only the first argument: "always approve when"
+  for `sed -n` covered `sed -n '1e
   cmd'` and `sed -n 'w file'`, and one for `ln -sf` would let a later
   command read a file swapped for a link (see "Resolving the path when the
   plan is made"). A new program that can replace a file joins this list
@@ -1861,10 +1865,55 @@ the resolver `>` uses, since touching a file appends nothing to it. The
 `with-writes` policy approves both under its folder. `mkdir -m` and
 `touch -t` are not in the table.
 
-`cp` and `mv` ask `std::bash` for now. A rule for them must name the file
-that lands, which depends on whether the destination is a folder, handle
-several sources, a link as a source (which `cp` follows and `mv` moves),
-and the refusals `rm` has, since `mv` deletes its source.
+## cp and mv
+
+`cp` asks `std::copy` and `mv` asks `std::move`, once for each source.
+`src` is the real path the source has, and `dest` the real path it will
+have. The real `cp` or `mv` then runs: the `move` tool replaces a file
+that `mv -n` leaves alone. `COPY_VERBS` holds the flags each takes, and
+`_copyPaths` (`lib/stdlib/safeBashCopy.ts`) works out the paths.
+
+| Command | `src` | `dest` |
+|---|---|---|
+| `cp a.md out`, where `out` is a folder | `a.md` | `out/a.md` |
+| `cp a.md new.md` | `a.md` | `new.md` |
+| `cp *.md out` | `*.md` | `out/*.md` |
+| `cp -R docs/. out` | `docs/*` | `out/*` |
+
+Several sources, or a glob, need a destination that is a folder.
+
+**The destination is read as the line will have left it.** `mkdir x && cp
+a.md x/` copies into `x`, and `rm -rf out && cp -R web out` makes `out`
+itself, though `out` is a folder when the line is planned. So the line
+keeps the paths it `removed` and the ones it `landed` something on,
+beside the folders it `made`. After `cp -R docs x`, whether `x` is a file
+or a folder isn't known, so a second copy to `x` has no rule.
+
+These have no rule, so the line asks `std::bash`:
+
+- **A source that ends in `/`.** On macOS `cp -R docs/ out` copies what
+  `docs` holds, and on Linux it copies `docs`.
+- **A destination that ends in `/` and isn't a folder.** `cp -R docs
+  new/` makes `new`, not `new/docs`.
+- **A link where the copy would land, or as a source of `cp`.** `cp`
+  writes through the first and reads through the second. `mv` moves a
+  link itself, so a link is a fine source for it.
+- **A folder that holds a link, under `cp -r`.** macOS copies what the
+  link points at. `-R` and `-a` copy the link.
+- **A folder that holds a link, when `cp` has several sources.** On Linux
+  `cp -R a/x b/x dest` puts the link `a/x/l` in `dest/x`, then writes
+  `b/x/l` through it, to a file no question names. `mv` never writes
+  through a link.
+- **A folder copied onto one that holds a link.** Something may be
+  written through it.
+- **Anything named `.git`, a folder that holds one, or anything that lands
+  as `.git`, in any letter case.** `cp -R evil/. repo/` and `cp -R evil
+  repo/.git` would put a hook in `repo/.git/hooks`, and git would run it.
+- **A folder with more than 5,000 entries,** so planning stays quick.
+- **A source of `mv` that `rm` would refuse,** such as the home folder.
+
+The step is planned again just before it runs, so a link or a `.git` that
+an earlier step put in place stops the line.
 
 ## git
 
@@ -3681,7 +3730,7 @@ mentions the words.
 These are missed, and still run in the sandbox:
 
 - a line the parser can't read with another command before the add, as in
-  `set -e; git worktree add …; ls {a,b}` or
+  `set -e; git worktree add …; ls {1..3}` or
   `[ -d x ] || git worktree add …`;
 - `git -c key=value worktree add …`;
 - `bash -c 'git worktree add …'`.
@@ -3766,6 +3815,9 @@ stay hidden, as does a refusal the line sends to `/dev/null`.
   `safeBashRemove.test.ts`. The plan tests are `removePlans`,
   `removeRefusals`, `removeAfterCd`, and `removeAsksLikeTheRemoveTool`.
   No test runs an `rm`.
+- `lib/stdlib/safeBashCopy.ts`: the paths a `cp` or `mv` asks about, and
+  the ones with no rule, tested in `safeBashCopy.test.ts`. The plan and
+  run tests are `copyAndMoveAskLikeTheTools` and `copiesRunForReal`.
 - `lib/stdlib/prepareContainedPath.ts`: `resolveRedirectTarget`, where a
   write lands, and `missingTarget`, the same place for a read of a path
   that does not exist yet.

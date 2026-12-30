@@ -26,6 +26,7 @@
 import { z } from "zod";
 import * as smoltalk from "smoltalk";
 import { agency, type ThreadInfoTS } from "../runtime/agency.js";
+import { AgencyAbort } from "../runtime/errors.js";
 import { registerGlobalHook } from "../runtime/hooks.js";
 import { isFailure } from "../runtime/result.js";
 import { MessageThread } from "../runtime/state/messageThread.js";
@@ -185,8 +186,9 @@ function _buildSummaryTranscript(messages: smoltalk.MessageJSON[]): string {
  *  Mirrors what `thread(hidden: true) { llm(...) }` would do in
  *  Agency-land.
  *
- *  Errors never propagate to the caller — eager summarize is a
- *  performance optimization, not a correctness path. If the call
+ *  Only an abort goes on to the caller: a cancel, or a guard this call
+ *  took over its limit. Other errors do not, because eager summarize is
+ *  a performance optimization, not a correctness path. If the call
  *  fails (no LLM client, network error, missing API key), the next
  *  `listThreads()` falls back to the lazy summarize path which
  *  surfaces a clean error path through `try _listThreadsRaw()`.
@@ -252,6 +254,7 @@ export async function _eagerSummarizeIfNeeded(evt: {
     }
     thread.summary = result.summary;
   } catch (e) {
+    if (e instanceof AgencyAbort) throw e;
     // Best-effort — lazy summarize will retry on next listThreads().
     // Surface the failure two ways: a `logger.debug` line for local
     // troubleshooting (gated on the runtime's `logLevel` so the

@@ -60,6 +60,33 @@ node inTool() {
   return llm("save the drafts", { tools: [saveDrafts] })
 }
 
+// The same questions from a `while`. `round` is already 2 when "draft 2" asks,
+// so the condition is false by the time the run resumes inside that round.
+def saveDraftsInWhile(): string {
+  let round = 0
+  handle {
+    while (round < 2) {
+      round = round + 1
+      save("draft ${round}")
+    }
+    save("secret")
+  } with (writeRequest) {
+    if (writeRequest.effect != "demo::write") {
+      return propagate()
+    }
+    note("asked about ${writeRequest.data.what}")
+    if (writeRequest.data.what == "secret") {
+      return reject()
+    }
+    return approve()
+  }
+  return "done"
+}
+
+node whileInTool() {
+  return llm("save the drafts", { tools: [saveDraftsInWhile] })
+}
+
 node inFork() {
   return fork([1, 2]) as branch {
     return saveDrafts()
@@ -80,6 +107,7 @@ def saveOrFail(what: string): Result<string> {
   return failure("could not save ${what}")
 }
 
+// The fallback has a step of its own, so both questions are asked.
 node inCatch() {
   const saved = saveOrFail("a") catch saveAsked("b")
   return saved
@@ -90,11 +118,13 @@ def stamp(): string {
   return "today"
 }
 
-// `stamp` is called before `save` in one step, so an approval of the save
-// could never be used. It is refused before anyone is asked.
+// `stamp` is called before `saveAsked` in one step, so an approval of the save
+// could never be used. It is refused before anyone is asked. The right side of
+// `??=` is one of the few places where two calls still share a step.
 node inArgument() {
-  const cached: string | null = null
-  return saveAsked("x ${cached ?? stamp()}")
+  let saved: string | null = null
+  saved ??= saveAsked("x ${stamp()}")
+  return saved
 }
 
 // The helper finishes a call and then asks. The resume would run the helper
@@ -109,8 +139,7 @@ node helperAsksHandler() {
   } with approve
 }
 
-// An `interrupt` statement looks for its answer before it works out its
-// message, so `stamp` runs once.
+// `stamp` has a step of its own, so it runs once.
 node callInMessage() {
   const cached: string | null = null
   interrupt("save ${cached ?? stamp()}?")
@@ -118,7 +147,7 @@ node callInMessage() {
   return "done"
 }
 
-// The save is the only call of its step.
+// The save has a step of its own.
 node afterAnd() {
   const ready = true
   return ready && saveAsked("b")
@@ -127,9 +156,10 @@ node afterAnd() {
 // The handler still hears the write. The question after it, which the
 // handler leaves to a person, is the one refused.
 node handlerFirst() {
-  const cached: string | null = null
+  let saved: string | null = null
   handle {
-    return save("x ${cached ?? stamp()}")
+    saved ??= save("x ${stamp()}")
+    return saved
   } with (writeRequest) {
     if (writeRequest.effect != "demo::write") {
       return propagate()
@@ -147,8 +177,8 @@ def slowStamp(what: string): string {
 
 // `slowStamp` is still running when `saveAsked` asks, so the question goes
 // to a person. The checkpoint holds both frames, and each call gets its own.
-// The checkpoint is taken while `slowStamp` sleeps, so the resume runs the
-// rest of it again: the fixture has "stamped a" twice.
+// The checkpoint is taken while `slowStamp` sleeps. The question stops the run,
+// which ends that sleep, so only the resume reaches the `note`.
 node onePauses() {
   return bothAtOnce(slowStamp, saveAsked)
 }
@@ -161,8 +191,9 @@ def saveInBranches(what: string): string[] {
 }
 
 node inBranchesOfSecondCall() {
-  const cached: string | null = null
-  return saveInBranches("x ${cached ?? stamp()}")
+  let saved: string[] | null = null
+  saved ??= saveInBranches("x ${stamp()}")
+  return saved
 }
 
 node helperSkips() {

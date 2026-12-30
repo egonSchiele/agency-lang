@@ -1,6 +1,6 @@
 import type { AgencyNode, ValueAccess } from "../types.js";
 import { hasUnwrap, isUnwrapElement } from "../types/access.js";
-import { hoistPositions } from "../preprocessors/hoistPositions.js";
+import { hoistPositions, type HoistPosition } from "../preprocessors/hoistPositions.js";
 import { expressionToString, isInsideBlock, walkNodes, type WalkAncestor } from "../utils/node.js";
 import { formatTypeHint } from "../utils/formatType.js";
 import { isAssignable } from "./assignability.js";
@@ -42,7 +42,7 @@ export function checkUnwraps(scopes: ScopeInfo[], ctx: TypeCheckerContext): void
 export function unwrapRefusals(programNodes: AgencyNode[]): TypeCheckError[] {
   return [
     ...positionRefusals(
-      hoistPositions(programNodes),
+      withCaughtUnwrapsStuck(programNodes),
       isUnwrapAccess,
       {
         stuck: "unwrapInOpaquePosition",
@@ -54,6 +54,36 @@ export function unwrapRefusals(programNodes: AgencyNode[]): TypeCheckError[] {
     ...parallelArmRefusals(programNodes),
     ...assignmentTargetRefusals(programNodes),
   ];
+}
+
+/** In `load()? catch "none"`, the `?` returns the failure from the function
+ *  before `catch` can look at it. So the author's fallback would never be
+ *  used, and a `?` on the left of a `catch` is refused, although the hoist
+ *  pass could lift it. */
+function withCaughtUnwrapsStuck(programNodes: AgencyNode[]): HoistPosition[] {
+  const caught = unwrapAccesses(programNodes)
+    .filter(({ access, ancestors }) => isLeftOfCatch(access, ancestors))
+    .map(({ access }) => access);
+  return hoistPositions(programNodes).map((position) =>
+    position.status === "liftable" && caught.includes(position.node as ValueAccess)
+      ? { ...position, status: "stuck" }
+      : position,
+  );
+}
+
+/** A block argument in between ends the search: a `?` there returns from the
+ *  block, and the call that was given the block can still fail. */
+function isLeftOfCatch(access: ValueAccess, ancestors: WalkAncestor[]): boolean {
+  const path: WalkAncestor[] = [...ancestors, access];
+  const lastBlock = path.map((node) => node.type).lastIndexOf("blockArgument");
+  return path
+    .slice(lastBlock + 1)
+    .some(
+      (node, index, inner) =>
+        node.type === "binOpExpression" &&
+        node.operator === "catch" &&
+        node.left === inner[index + 1],
+    );
 }
 
 /** Every `?` under `nodes`, with the ancestors it was found under. */

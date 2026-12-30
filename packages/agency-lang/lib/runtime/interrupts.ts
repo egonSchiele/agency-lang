@@ -18,12 +18,7 @@ import {
   type InvocationOptions,
   type ResolvedInvocation,
 } from "./invocationOptions.js";
-import {
-  AgencyCancelledError,
-  HandlerRecursionError,
-  PauseSignal,
-  RestoreSignal,
-} from "./errors.js";
+import { HandlerRecursionError, PauseSignal, RestoreSignal } from "./errors.js";
 import {
   withExternalSignals,
   withInvocationSignal,
@@ -111,6 +106,11 @@ export type Interrupt<T = any> = {
   checkpoint?: Checkpoint;
   state?: InterruptState; // kept for backward compat migration shim
   runId: string; // unique ID for the agent run, persists across interrupt pauses/resumes
+  /** The id of the model's tool call this question came out of, so a caller
+   *  can tell two questions of one call from questions of two. With a
+   *  subagent, it is the subagent's own call. Absent when no model called
+   *  the code, and on a question from another process or program. */
+  toolCallId?: string;
   // True when the raise site ASSIGNS the approval value (`const x = raise …`):
   // whoever approves this interrupt is expected to provide a value, and a
   // plain approve resolves the variable to `true`. Set by the compiler; absent
@@ -414,7 +414,7 @@ async function runHandlerChain(
     const chain = [...(ctx.handlers ?? [])];
     try {
       for (let i = chain.length - 1; i >= 0; i--) {
-        if (ctx.isCancelled(stack)) throw new AgencyCancelledError();
+        if (ctx.isCancelled(stack)) throw ctx.cancelledError(stack);
         const entry = chain[i];
         // Ineligible handlers never see the interrupt — no invocation,
         // no statelog decision, exactly as if they were not registered.

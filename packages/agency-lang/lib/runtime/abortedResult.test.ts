@@ -7,7 +7,9 @@ import {
   readCause,
   type AbortCause,
 } from "./errors.js";
-import { State } from "./state/stateStack.js";
+import type { Run } from "./asyncContext.js";
+import { CostGuard } from "./guard.js";
+import { State, StateStack } from "./state/stateStack.js";
 
 function tripCause(): AbortCause {
   return makeAbortCause({
@@ -27,6 +29,11 @@ function frameWithDraft(value: unknown): State {
   const frame = new State();
   frame.savedDraft = { value };
   return frame;
+}
+
+/** A run with what `withFinalize` reads: the logger, and the guards. */
+function runWith(log: AbortLog, stack = new StateStack()): Run {
+  return { log, stack } as unknown as Run;
 }
 
 type RecordedEvent = Record<string, unknown>;
@@ -332,7 +339,7 @@ describe("withFinalize passes the draft (finalize as draft)", () => {
     );
     let received: unknown = "not-called";
     await aborted.withFinalize(
-      undefined,
+      runWith(undefined),
       async (draft) => {
         received = draft;
         return "finalized";
@@ -346,7 +353,7 @@ describe("withFinalize passes the draft (finalize as draft)", () => {
     const aborted = AbortedResult.fromError(undefined, abortError(), new State(), "code");
     let received: unknown = "not-called";
     await aborted.withFinalize(
-      undefined,
+      runWith(undefined),
       async (draft) => {
         received = draft;
         return "finalized";
@@ -365,7 +372,7 @@ describe("withFinalize passes the draft (finalize as draft)", () => {
         "code",
       );
       const finalized = await aborted.withFinalize(
-        log,
+        runWith(log),
         async () => {
           throw new Error("boom");
         },
@@ -388,7 +395,7 @@ describe("AbortedResult.withFinalize", () => {
       "code",
     );
     const finalized = await aborted.withFinalize(
-      undefined,
+      runWith(undefined),
       async () => AbortedResult.FINALIZE_DID_NOT_RETURN,
       "code",
     );
@@ -403,7 +410,7 @@ describe("AbortedResult.withFinalize", () => {
       frameWithDraft("draft"),
       "code",
     );
-    const finalized = await aborted.withFinalize(undefined, async () => undefined, "code");
+    const finalized = await aborted.withFinalize(runWith(undefined), async () => undefined, "code");
     expect(finalized).not.toBe(aborted);
   });
 
@@ -414,7 +421,7 @@ describe("AbortedResult.withFinalize", () => {
       frameWithDraft("draft"),
       "code",
     );
-    const finalized = await aborted.withFinalize(undefined, async () => null, "code");
+    const finalized = await aborted.withFinalize(runWith(undefined), async () => null, "code");
     expect(finalized).not.toBe(aborted);
     expect(finalized.partialValueOrNull()).toBe(null);
   });
@@ -427,7 +434,11 @@ describe("AbortedResult.withFinalize", () => {
       frameWithDraft("draft"),
       "code",
     );
-    const finalized = await aborted.withFinalize(undefined, async () => "finalized", "code");
+    const finalized = await aborted.withFinalize(
+      runWith(undefined),
+      async () => "finalized",
+      "code",
+    );
     expect(finalized.partialValueOrNull()).toBe("finalized");
     expect(finalized.cause).toBe(cause);
   });
@@ -439,7 +450,7 @@ describe("AbortedResult.withFinalize", () => {
       frameWithDraft("draft"),
       "code",
     );
-    const finalized = await aborted.withFinalize(undefined, async () => null, "code");
+    const finalized = await aborted.withFinalize(runWith(undefined), async () => null, "code");
     expect(finalized.partial).toEqual({ value: null });
   });
 
@@ -447,7 +458,7 @@ describe("AbortedResult.withFinalize", () => {
     const { result, events } = withStubStatelog(async (log) => {
       const aborted = AbortedResult.fromError(log, abortError(), frameWithDraft("draft"), "code");
       return aborted.withFinalize(
-        log,
+        runWith(log),
         async () => {
           throw new Error("boom");
         },
@@ -461,14 +472,14 @@ describe("AbortedResult.withFinalize", () => {
 
   it("with NO prior partial: a successful finalize becomes the partial", async () => {
     const aborted = AbortedResult.fromError(undefined, abortError(), new State(), "code");
-    const finalized = await aborted.withFinalize(undefined, async () => "f", "code");
+    const finalized = await aborted.withFinalize(runWith(undefined), async () => "f", "code");
     expect(finalized.partialValueOrNull()).toBe("f");
   });
 
   it("with NO prior partial: a throwing finalize leaves no partial and does not crash", async () => {
     const aborted = AbortedResult.fromError(undefined, abortError(), new State(), "code");
     const finalized = await aborted.withFinalize(
-      undefined,
+      runWith(undefined),
       async () => {
         throw new Error("boom");
       },
@@ -488,7 +499,11 @@ describe("AbortedResult.withFinalize", () => {
     const fakeInterrupts = [
       { type: "interrupt", interruptId: "i1", effect: "std::x", message: "m" },
     ];
-    const finalized = await aborted.withFinalize(undefined, async () => fakeInterrupts, "code");
+    const finalized = await aborted.withFinalize(
+      runWith(undefined),
+      async () => fakeInterrupts,
+      "code",
+    );
     expect(finalized.partialValueOrNull()).toBe("draft");
   });
 
@@ -500,14 +515,14 @@ describe("AbortedResult.withFinalize", () => {
       "code",
     );
     const nested = AbortedResult.fromError(undefined, abortError(), new State(), "inner");
-    const finalized = await aborted.withFinalize(undefined, async () => nested, "code");
+    const finalized = await aborted.withFinalize(runWith(undefined), async () => nested, "code");
     expect(finalized.partialValueOrNull()).toBe("draft");
   });
 
   it("emits a carried event for the finalize's partial", async () => {
     const { result, events } = withStubStatelog(async (log) => {
       const aborted = AbortedResult.fromError(log, abortError(), new State(), "code");
-      return aborted.withFinalize(log, async () => "f", "code");
+      return aborted.withFinalize(runWith(log), async () => "f", "code");
     });
     await result;
     expect(events.map((e) => e.action)).toContain("carried");
@@ -521,4 +536,72 @@ describe("AbortedResult.fromError marks a guard trip delivered", () => {
     AbortedResult.fromError(undefined, abortError(cause), new State(), "code");
     expect(cause.kind === "guardTrip" && cause.delivered).toBe(true);
   });
+});
+
+describe("two aborts that meet", () => {
+  /** A stack with an outer and an inner guard, and a trip for each. */
+  function arrangeGuards() {
+    const stack = new StateStack();
+    const [outerGuard, innerGuard] = [new CostGuard(10), new CostGuard(1)];
+    stack.pushGuard(outerGuard);
+    stack.pushGuard(innerGuard);
+    const trip = (guardId: string): AbortCause =>
+      makeAbortCause({ kind: "guardTrip", dimension: "cost", limit: 1, spent: 2, guardId });
+    return { stack, outer: trip(outerGuard.guardId), inner: trip(innerGuard.guardId) };
+  }
+
+  it("lets the outer guard's trip go on, whichever came first", () => {
+    const { stack, outer, inner } = arrangeGuards();
+    expect(stack.outermostAbort(inner, outer)).toBe(outer);
+    expect(stack.outermostAbort(outer, inner)).toBe(outer);
+  });
+
+  it("lets a cancel go on over any guard's trip", () => {
+    const { stack, outer } = arrangeGuards();
+    const cancel = makeAbortCause({ kind: "userKill" });
+    expect(stack.outermostAbort(outer, cancel)).toBe(cancel);
+    expect(stack.outermostAbort(cancel, outer)).toBe(cancel);
+  });
+
+  for (const [how, finalize] of [
+    [
+      "throws",
+      async (cause: AbortCause) => {
+        throw abortError(cause);
+      },
+    ],
+    [
+      "returns an aborted result",
+      async (cause: AbortCause) =>
+        AbortedResult.fromError(undefined, abortError(cause), new State(), "callee"),
+    ],
+  ] as const) {
+    it(`goes on as the outer trip when a finalize ${how}, and keeps the draft`, async () => {
+      const { stack, outer, inner } = arrangeGuards();
+      const aborted = AbortedResult.fromError(
+        undefined,
+        abortError(inner),
+        frameWithDraft("draft"),
+        "code",
+      );
+      const finalized = await aborted.withFinalize(
+        runWith(undefined, stack),
+        () => finalize(outer),
+        "code",
+      );
+      expect(finalized.cause).toBe(outer);
+      expect(finalized.partialValueOrNull()).toBe("draft");
+    });
+
+    it(`keeps its own trip when a finalize ${how} with an inner guard's trip`, async () => {
+      const { stack, outer, inner } = arrangeGuards();
+      const aborted = AbortedResult.fromError(undefined, abortError(outer), new State(), "code");
+      const finalized = await aborted.withFinalize(
+        runWith(undefined, stack),
+        () => finalize(inner),
+        "code",
+      );
+      expect(finalized).toBe(aborted);
+    });
+  }
 });

@@ -307,14 +307,15 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
-__run.stack.release(__stack)
-__functionCompleted = true;
-runner.halt(goToNode("foo", {
+const __next = goToNode("foo", {
             messages: __run.threads,
             ctx: __run.ctx,
             data: {},
             run: __state.run
-          }))
+          });
+__run.stack.release(__stack)
+__functionCompleted = true;
+runner.halt(__next)
 return;
         });
       })

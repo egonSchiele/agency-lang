@@ -72,18 +72,25 @@ describe("AG1016: a cast where Agency and TypeScript would group differently", (
 
 describe("AG1017: a checked cast that can pause, where it cannot be lifted out", () => {
   // One case per position the hoist pass does not lift from. Every mode in
-  // expressionSlots.ts that is "opaque" or "conditional" needs a row here.
+  // expressionSlots.ts that is "opaque" needs a row here.
+  it.each([
+    ["a pipe stage", "const r = a |> use(b as Positive!)"],
+    ["a try operand", "const r = try use(a as Positive!)"],
+    ["the right of ??=", "let r: any = null\n  r ??= use(b as Positive!)"],
+  ])("refuses a tagged cast in %s", (_name, line) => {
+    expect(count(`  ${line}`, "AG1017")).toBe(1);
+  });
+
+  // The operator becomes an `if`, and the cast a statement in it.
   it.each([
     ["the left of catch", "const r = a as Positive! catch 0"],
     ["the right of catch", "const r = use(a) catch (b as Positive!)"],
     ["the right of &&", "const r = a && use(b as Positive!)"],
     ["the right of ||", "const r = a || use(b as Positive!)"],
     ["the right of ??", "const r = a ?? use(b as Positive!)"],
-    ["a pipe stage", "const r = a |> use(b as Positive!)"],
-    ["a try operand", "const r = try use(a as Positive!)"],
     ["the right of && under with", "const r = a && use(b as Positive!) with approve"],
-  ])("refuses a tagged cast in %s", (_name, line) => {
-    expect(count(`  ${line}`, "AG1017")).toBe(1);
+  ])("allows a tagged cast in %s", (_name, line) => {
+    expect(count(`  ${line}`, "AG1017")).toBe(0);
   });
 
   // The pass lowers the statement under `with` inside a handle block.
@@ -110,13 +117,13 @@ describe("AG1017: a checked cast that can pause, where it cannot be lifted out",
     expect(found).not.toContain("AG1017");
   });
 
-  // The pass skips a conditional slot without walking into it, so a block
+  // The pass leaves an opaque position without walking into it, so a block
   // nested under one is never hoisted within. hoist-calls.md lists this as a
   // known gap for calls. For casts it is refused.
-  it("refuses a tagged cast in a block body that sits under a conditional slot", () => {
+  it("refuses a tagged cast in a block body that sits under an opaque slot", () => {
     expect(
       count(
-        `  const r = a && map([1]) as x {\n    const v = x as Positive!\n    return v\n  }`,
+        `  let r: any = null\n  r ??= map([1]) as x {\n    const v = x as Positive!\n    return v\n  }`,
         "AG1017",
       ),
     ).toBe(1);
@@ -150,7 +157,7 @@ describe("AG1017: a checked cast that can pause, where it cannot be lifted out",
   // codegen emitted the pausing path.
   it("sees the tag on a type imported from another file", () => {
     const tagged = PRELUDE.replace("type Positive", "export type Positive");
-    const source = `import { Positive } from "./tagged.agency"\nnode main() {\n  const a: any = 1\n  const r = a as Positive! catch 0\n}\n`;
+    const source = `import { Positive } from "./tagged.agency"\nnode main() {\n  const a: any = 1\n  const r = a |> use(1 as Positive!)\n}\n`;
     const report = typeCheckSource(
       source,
       "/virtual/main.agency",
@@ -197,15 +204,15 @@ describe("AG1017: a checked cast that can pause, where it cannot be lifted out",
   // These three fail loudly if the alias record or the tag search is thinner
   // than the one the builder uses. A miss here means the check fails open.
   it.each([
-    ["an alias of a tagged type", "a as Wrapper! catch 0"],
-    ["a Result of a tagged type", "a as Result<Positive>! catch 0"],
-    ["an array of a tagged type", "a as Positive[]! catch 0"],
+    ["an alias of a tagged type", "try use(a as Wrapper!)"],
+    ["a Result of a tagged type", "try use(a as Result<Positive>!)"],
+    ["an array of a tagged type", "try use(a as Positive[]!)"],
   ])("sees the tag through %s", (_name, expr) => {
     expect(count(`  const r = ${expr}`, "AG1017")).toBe(1);
   });
 
-  it("allows an untagged checked cast on the left of catch", () => {
-    expect(count(`  const r = a as Person! catch { name: "x" }`, "AG1017")).toBe(0);
+  it("allows an untagged checked cast in a try operand", () => {
+    expect(count(`  const r = try use(a as Person!)`, "AG1017")).toBe(0);
   });
 
   it("allows a tagged cast on its own line and in a call argument", () => {
@@ -213,6 +220,6 @@ describe("AG1017: a checked cast that can pause, where it cannot be lifted out",
   });
 
   it("allows an unchecked cast to a tagged type anywhere", () => {
-    expect(count(`  const r = a as Positive catch 0`, "AG1017")).toBe(0);
+    expect(count(`  const r = try use(a as Positive)`, "AG1017")).toBe(0);
   });
 });

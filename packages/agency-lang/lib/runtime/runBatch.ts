@@ -455,6 +455,19 @@ function branchLog(parent: Run, globals: GlobalStore, spans: SpanContext[]): Sta
   return typeof client?.forBranch === "function" ? client.forBranch(globals, spans) : client;
 }
 
+/** The store an isolated branch runs on: the one it already has in this
+ *  process, or one built from the globals a restore gave it, or, for a
+ *  branch that is starting, a copy of its parent's. */
+function ownGlobalsOf(branch: BranchState, parentGlobals: GlobalStore): GlobalStore {
+  if (branch.globals !== undefined) {
+    return branch.globals;
+  }
+  if (branch.globalsJSON !== undefined) {
+    return GlobalStore.fromJSON(branch.globalsJSON);
+  }
+  return parentGlobals.clone();
+}
+
 function runInBranchAlsFrame<T>(
   parent: Run,
   holder: { frame: State; stack: StateStack },
@@ -477,20 +490,16 @@ function runInBranchAlsFrame<T>(
   // User-facing `shared: true` sets `shareGlobals: true` ONLY. Threads
   // stay isolated regardless of `shared` — concurrent push/pop on a
   // shared activeStack would corrupt the conversation.
-  const branchGlobals: GlobalStore = shareGlobals
-    ? parent.globals
-    : branch.globalsJSON
-      ? GlobalStore.fromJSON(branch.globalsJSON)
-      : parent.globals.clone();
-  // A branch's own globals live in its store, not in the stack, so a
-  // checkpoint taken while the branch runs (a rolling checkpoint of a
-  // step inside it, a sibling's interrupt) would otherwise hold the
-  // values the branch started with. The refresher writes them into the
-  // branch before any checkpoint is built, for the life of the branch.
-  const refreshGlobals = () => {
-    branch.globalsJSON = branchGlobals.toJSON();
-  };
-  if (!shareGlobals) parent.ctx.beforeCheckpoint.push(refreshGlobals);
+  const branchGlobals = shareGlobals ? parent.globals : ownGlobalsOf(branch, parent.globals);
+  // A branch's own globals live in its store, not in the stack. The branch
+  // keeps the store, and every checkpoint writes the globals from it
+  // (`State.toJSON`), so a checkpoint taken while the branch runs (a rolling
+  // checkpoint of a step inside it, a sibling's interrupt) holds the values
+  // the branch has now. A copy made for the checkpoint would not do: its
+  // objects would not be the ones the branch's frames hold.
+  if (!shareGlobals) {
+    branch.globals = branchGlobals;
+  }
   // The branch's own logger: its tag store and its span stack.
   const log = branchLog(parent, branchGlobals, spans);
   // Each branch's thread store logs through the branch's logger. A branch
@@ -524,26 +533,27 @@ function runInBranchAlsFrame<T>(
       ...lineageOf(parent),
     },
     async (branchRun) => {
+      let paused = false;
       try {
-        // Capture-on-INTERRUPT discipline: snapshot the per-branch
-        // globals + active-thread pointer only when the body settles
-        // as an `Interrupt[]`. Successful returns are discarded at
-        // join, so capturing then is pure waste (a JSON round-trip per
-        // branch). Throws naturally skip the capture and propagate —
+        // Capture-on-INTERRUPT discipline: keep the per-branch globals
+        // and snapshot the active-thread pointer only when the body
+        // settles as an `Interrupt[]`. Successful returns are discarded
+        // at join, so writing their globals into every later checkpoint
+        // is pure waste. Throws naturally skip the capture and propagate —
         // error-path branches are torn down rather than resumed.
         //
         // Only meaningful for the corresponding isolated dial.
         // Pointer-shared dials have nothing to snapshot.
         const value = await fn(branchRun);
         if (hasInterrupts(value)) {
-          if (!shareGlobals) refreshGlobals();
+          paused = true;
           if (!shareThreads) branch.activeStack = [...branchThreads.activeStack];
         }
         return value;
       } finally {
-        parent.ctx.beforeCheckpoint = parent.ctx.beforeCheckpoint.filter(
-          (refresh) => refresh !== refreshGlobals,
-        );
+        if (!paused && !shareGlobals) {
+          branch.globals = undefined;
+        }
         // Durable object tags set inside the branch travel back on the
         // returned value (by reference), but the branch's presence flag
         // lives on its discarded cloned store. OR it into the parent so

@@ -35,6 +35,24 @@
     ],
     "ended": "saved"
   },
+  "whileInTool": {
+    "asked": [
+      [
+        "sure about draft 1?"
+      ],
+      [
+        "sure about draft 2?"
+      ]
+    ],
+    "did": [
+      "asked about draft 1",
+      "WROTE draft 1",
+      "asked about draft 2",
+      "WROTE draft 2",
+      "asked about secret"
+    ],
+    "ended": "saved"
+  },
   "inFork": {
     "asked": [
       [
@@ -111,14 +129,16 @@
     "asked": [
       [
         "sure about a?"
+      ],
+      [
+        "sure about b?"
       ]
     ],
     "did": [
-      "WROTE a"
+      "WROTE a",
+      "WROTE b"
     ],
-    "ended": {
-      "failed": "`saveAsked` paused, and this step called `saveOrFail` before it. Move the first call to its own line. In a TypeScript helper, give each call its own s.step(...) in agency.withResumableScope."
-    }
+    "ended": "b"
   },
   "inArgument": {
     "asked": [],
@@ -183,7 +203,6 @@
       ]
     ],
     "did": [
-      "stamped a",
       "WROTE b",
       "stamped a"
     ],

@@ -49,10 +49,14 @@ throws. A controller that outlives the run holds no reference to it.
 
 ## Why a thrown signal
 
-Interrupts halt by returning an `Interrupt[]` that every generated call site
-checks and passes upward. A second value shape would touch generated code
-everywhere. `restore()` already unwinds by throwing `RestoreSignal`, so
-`PauseSignal` shares its base class, `RunControlSignal`.
+A pause has to end the whole run, whatever statement it lands in.
+`restore()` already does that by throwing `RestoreSignal`, so `PauseSignal`
+shares its base class, `RunControlSignal`.
+
+An interrupt ends one function at a time. The function returns its
+`Interrupt[]`, and the call that receives it throws `HaltSignal`, which ends
+the statement the call is in. `HaltSignal` has the same base class. See "A call
+that pauses stops its statement" in [interrupts.md](./interrupts.md).
 
 Every catch site that must let these signals through tests the base class:
 
@@ -99,6 +103,11 @@ A cancel wins here too: `throwIfPauseTaken` checks for one first.
 `pausedReturnObject` clears `ctx.pauseTaken`, and so does `applyRestoreSignal`.
 One of them runs wherever a run's loop catches a pause or a restore.
 
+The same helper can catch a `HaltSignal`, when `fn` raises an interrupt that
+nobody has answered. The runner is already halted on the interrupts then, so
+the value the helper returns is not used, and any call it goes on to make
+throws the signal again (`throwIfStopped` in `lib/runtime/call.ts`).
+
 A helper that loops forever around its `catch` never ends its step, so nothing
 can throw the pause for it. Such a loop must rethrow `RunControlSignal`. The
 guide says so in `docs/site/guide/ts-helpers.md`.
@@ -112,7 +121,7 @@ the pause does.
   handler never pauses, so a checkpoint taken inside one could never be
   resumed; the runtime refuses it here, whatever shape the code has.
 - A callback body is executing (`isInsideCallback()` in `hooks.ts`), for the
-  same reason.
+  same reason. A validator and a hidden-tools function run as callback bodies.
 - The runner is on a branch stack, or inside a tool call. Tool calls, forks,
   and parallel blocks run on branch stacks. When a branch raises an interrupt,
   the join point saves the branch's threads and globals and then stamps the

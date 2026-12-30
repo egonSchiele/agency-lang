@@ -1,0 +1,146 @@
+{
+  "tests": [
+    {
+      "nodeName": "personAnswersBoth",
+      "description": "The person is asked for each of two conditions",
+      "input": "",
+      "expectedOutput": "[\"read\"]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "read?"
+        },
+        {
+          "action": "reject",
+          "expectedMessage": "delete?"
+        }
+      ]
+    },
+    {
+      "nodeName": "handlerHearsBoth",
+      "description": "A handler is asked for each of two conditions, and its rejection holds",
+      "input": "",
+      "expectedOutput": "{\"heard\":[\"read?\",\"delete?\"],\"log\":[\"read\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "askedEveryRound",
+      "description": "A `while` condition is asked about on every round",
+      "input": "",
+      "expectedOutput": "2",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "round?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "round?"
+        }
+      ]
+    },
+    {
+      "nodeName": "methodAskedEveryRound",
+      "description": "The same with a method call",
+      "input": "",
+      "expectedOutput": "2",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "round?"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "round?"
+        }
+      ]
+    },
+    {
+      "nodeName": "plainCallFirst",
+      "description": "A TypeScript call before the one that pauses runs once",
+      "input": "",
+      "expectedOutput": "{\"log\":[\"paid\"],\"did\":[\"payment\",\"ask started\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "retries",
+      "description": "The guide's retry helper lets the stop through",
+      "input": "",
+      "expectedOutput": "{\"word\":\"yes\",\"did\":[\"ask started\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "conditionIgnoresTheStop",
+      "description": "The same helper in a condition: no branch is picked until the answer is there",
+      "input": "",
+      "expectedOutput": "{\"log\":[\"body\"],\"did\":[\"ask started\",\"act\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    },
+    {
+      "nodeName": "helperIgnoresTheStop",
+      "description": "A helper that swallows the stop makes no more calls",
+      "input": "",
+      "expectedOutput": "{\"returned\":\"acted\",\"did\":[\"ask started\",\"act\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    }
+  ]
+}

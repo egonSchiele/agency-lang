@@ -114,6 +114,7 @@ import {
 } from "./lock.js";
 import { bindNodeArgs } from "./nodeArgs.js";
 import { failure, type ResultFailure } from "./result.js";
+import { SUBPROCESS_PAYLOAD_KEY } from "./state/runtimeRecords.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -383,7 +384,6 @@ export type SubprocessResumePayload = {
 // constant is collision-safe: run() is an Agency function, so every
 // concurrent call has its own frame on its own branch stack. Callers go
 // through the accessors so frame internals stay encapsulated.
-const SUBPROCESS_PAYLOAD_KEY = "__subprocess_state_0";
 
 function saveSubprocessPayload(frame: State, payload: SubprocessResumePayload): void {
   frame.locals[SUBPROCESS_PAYLOAD_KEY] = payload;
@@ -1755,7 +1755,13 @@ export async function _runFor(
               // `.` the same on both sides when this run's host was given
               // a folder. No folder arrives as "" or as nothing.
               cwd: path.resolve(ctx.host.system.cwd(), cwd ?? ""),
-              abortSignal,
+              // A cancel of the run aborts only the run's own signal, and a
+              // lost race aborts only the branch's, so the child is given
+              // both. `ctx.getAbortSignal(childStack)` is not used here: it
+              // also fires when an ordinary time guard's limit passes. That
+              // guard may be granted more time, and a stopped child cannot
+              // carry on.
+              abortSignal: AbortSignal.any([abortSignal, ctx.getAbortSignal()]),
               // The branch's copies of the run's root time budgets, which
               // runBatch armed before this call.
               budgets: rootBudgetWatches(childStack, ctx.stateStack),

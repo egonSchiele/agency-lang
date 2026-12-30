@@ -442,12 +442,17 @@ one again. A step may make one call that can pause, and a type can have any
 number of validators.
 
 A validator that was aborted is different. When the user cancels or a
-guard trips while a `@validate` function is running, the walk hands back
-an `AbortedResult`, not a failure. `__checkParams` rethrows it as the
-abort exception, so the function's catch turns it back into an aborted
-result and the abort travels up as it would from any other step. A
-checked cast checks for one with `isAborted`. Treating the abort as a failed check would report the parameter
-as invalid and let the current step keep running on a stopped run.
+guard trips while a `@validate` function is running, `runValidator`
+throws the abort. The function's catch turns it back into an aborted
+result, and the abort travels up as it would from any other step.
+Treating the abort as a failed check would report the value as invalid
+and let the current step keep running on a stopped run.
+
+A validator runs as a callback body runs: `runValidator` puts it on the
+run's `activeCallbacks`. So a guard trip in a validator that no handler
+settles stops the validator, and an outside pause waits until the check is
+over. See "A guard trip in code that cannot pause" in
+`docs/dev/runtime/interrupts.md`.
 
 ---
 

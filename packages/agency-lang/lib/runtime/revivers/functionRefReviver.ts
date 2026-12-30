@@ -6,6 +6,7 @@ import { currentRun, currentRunOrNone, type Run } from "../asyncContext.js";
 import type { StatelogClient } from "../../statelogClient.js";
 import { restoreCreatedTool } from "../createdTool.js";
 import { isPlainObject } from "../../utils/isPlainObject.js";
+import { builtHere } from "./objectIds.js";
 
 type FunctionRefRegistry = Record<string, AgencyFunction>;
 
@@ -20,6 +21,28 @@ export class FunctionRefReviver implements BaseReviver<AgencyFunction> {
     // The brand and not the marker: a record a model wrote can carry the
     // marker, and would come back as the registered function it names.
     return AgencyFunction.isBranded(value);
+  }
+
+  /** A function with no bound values is found by its name, which already
+   *  gives one object however many places hold it. One made with `partial`
+   *  is built again at each restore, so it needs an ID to come back once. */
+  hasIdentity(value: AgencyFunction): boolean {
+    return value.params.some((param) => param.isBound);
+  }
+
+  /** Whether a restore gives back a function that works for `value`. It
+   *  does not for a function the registry has never had, such as an MCP tool,
+   *  which is built with `new AgencyFunction`: `revive` gives a stand-in
+   *  that throws when called. A created tool is built again around its
+   *  executor, so it is found when its executor is. */
+  findsAgain(value: AgencyFunction): boolean {
+    if (value.created) {
+      return this.findsAgain(value.created.executor);
+    }
+    if (!this.registry) {
+      return false;
+    }
+    return lookupInRegistry(this.registry, value.registeredName, value.module) !== undefined;
   }
 
   serialize(value: AgencyFunction): Record<string, unknown> {
@@ -37,9 +60,11 @@ export class FunctionRefReviver implements BaseReviver<AgencyFunction> {
     if (value.registeredName !== value.name) {
       result.registeredName = value.registeredName;
     }
-    // Serialize params with bound values inline
-    if (value.params.some((p) => p.isBound)) {
-      result.params = value.params;
+    // Serialize params with bound values inline. The list and each param
+    // are copies: they are this function's own records, and only the bound
+    // values are objects the program holds.
+    if (this.hasIdentity(value)) {
+      result.params = builtHere(value.params.map((param) => builtHere({ ...param })));
     }
     // Serialize full tool definition (may have reduced schema/description)
     if (value.toolDefinition) {
@@ -47,7 +72,7 @@ export class FunctionRefReviver implements BaseReviver<AgencyFunction> {
     }
     // Omitted when empty.
     if (Object.keys(value.paramSchemas).length > 0) {
-      result.paramSchemas = value.paramSchemas;
+      result.paramSchemas = builtHere({ ...value.paramSchemas });
     }
     if (value.isPreapproved) {
       result.isPreapproved = true;

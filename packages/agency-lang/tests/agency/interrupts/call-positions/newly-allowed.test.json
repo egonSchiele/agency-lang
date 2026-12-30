@@ -1,0 +1,38 @@
+{
+  "tests": [
+    {
+      "nodeName": "interruptAsValue",
+      "description": "An interrupt on the right of `&&`",
+      "input": "",
+      "expectedOutput": "{\"word\":true,\"log\":[]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "which word?"
+        }
+      ]
+    },
+    {
+      "nodeName": "unwraps",
+      "description": "A `?` on the right of `&&` returns the failure only when the right side runs",
+      "input": "",
+      "expectedOutput": "{\"skipped\":true,\"stopped\":true,\"log\":[\"after the unwrap\",\"askResult\"]}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "go?"
+        }
+      ]
+    }
+  ]
+}

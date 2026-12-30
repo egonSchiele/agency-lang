@@ -1,5 +1,6 @@
 import { BaseReviver } from "./baseReviver.js";
 import { isPlainObjectOrArray, attachTag, readTag } from "../state/tagSymbol.js";
+import { builtHere } from "./objectIds.js";
 
 // Preserves a plain object's / array's durable tag (a non-enumerable TAG_SYMBOL
 // property) across the shared JSON round-trip. Plain objects/arrays match no
@@ -18,8 +19,8 @@ export class TaggedReviver implements BaseReviver<object> {
     // Spread drops the non-enumerable symbol, so `v` is tag-free and recursing
     // into it can't re-match this reviver (no loop). Nested natives and nested
     // tagged values inside `v` recurse normally.
-    const v = Array.isArray(value) ? [...value] : { ...value };
-    return { __nativeType: this.nativeTypeName(), tags: readTag(value), v };
+    const v = builtHere(Array.isArray(value) ? [...value] : { ...value });
+    return { __nativeType: this.nativeTypeName(), tags: builtHere({ ...readTag(value) }), v };
   }
 
   validate(value: Record<string, unknown>): boolean {

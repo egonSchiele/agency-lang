@@ -12,7 +12,7 @@ import {
   runHandoffGate,
   type BoundaryContext,
 } from "./turnBoundary.js";
-import { AgencyCancelledError, describeAbortCause, isAbortError, readCause } from "./errors.js";
+import { describeAbortCause, isAbortError, readCause } from "./errors.js";
 import { type ProviderUsageKind } from "./invocationUsage.js";
 import { decideValidationRetry, resolveRetryPolicy } from "./llmRetry.js";
 import type { FinalReplyRetryReason, RetryConfig } from "./llmRetry.js";
@@ -122,6 +122,7 @@ import { EMPTY_TURN_MARKS, StateStack, claimFrameForScope } from "./state/stateS
 import { GraphState } from "./types.js";
 import { extractStructuredResponse } from "./utils.js";
 import { failedPart } from "./failedPart.js";
+import { isInCodeThatCannotPause } from "./pause.js";
 import { _runPrompt, type Tool } from "./promptRequest.js";
 export type { RunPromptResult, Tool } from "./promptRequest.js";
 
@@ -1017,6 +1018,11 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
       }
 
       if (hasInterrupts(toolResult)) {
+        // A subagent's own call set the id first, and is the closer one. Some
+        // providers send every call with an empty id, which names none.
+        for (const question of toolCall.id === "" ? [] : toolResult) {
+          question.toolCallId ??= toolCall.id;
+        }
         stack.setInterruptOnBranch(
           branchKey,
           toolResult[0].interruptId,
@@ -1195,7 +1201,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     while (true) {
       // Handle tool calls
       while (toolCalls.length > 0) {
-        if (ctx.isCancelled(stateStack)) throw new AgencyCancelledError();
+        if (ctx.isCancelled(stateStack)) throw ctx.cancelledError(stateStack);
         // Capture round BEFORE incrementing so pr.step keys are stable
         // across resume. The actual increment happens inside the
         // `nextLlmCall` step body, after a successful LLM round — that
@@ -1372,7 +1378,7 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
           index: number,
           batch: "first" | "handoff",
         ): Promise<void> => {
-          if (ctx.isCancelled(stateStack)) throw new AgencyCancelledError();
+          if (ctx.isCancelled(stateStack)) throw ctx.cancelledError(stateStack);
 
           // Per-call slug used for the branch key, every resume-idempotency
           // step path, and the per-tool timing key below. Position-based so
@@ -1951,7 +1957,11 @@ async function runToolLoop(run: Run, args: RunPromptArgs): Promise<any> {
     // replays this. It is released by identity: a handler run for a
     // subprocess's interrupt may have pushed its own frame above this one
     // (StateStack.release).
-    if (shouldRelease) {
+    //
+    // In code that cannot pause, the interrupts are refused and no resume
+    // comes back here. A frame left behind would wait for a call that never
+    // comes, and no guard trips on a resumed run while a saved frame waits.
+    if (shouldRelease || isInCodeThatCannotPause(run, stateStack)) {
       messages.expire("llmCall", self.llmCallKey);
       stateStack.release(stack);
     }

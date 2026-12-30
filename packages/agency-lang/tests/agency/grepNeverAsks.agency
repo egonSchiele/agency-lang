@@ -87,12 +87,13 @@ static const RUNS: string[] = [
   "grep -rn foo $PWD/lib",
   "grep -rn foo \"$PWD\" | sort",
   "cd $PWD && grep -rn foo lib",
+  "grep -rn foo lib --include=*.{ts,tsx}",
+  "grep -rn foo lib --exclude-dir={node_modules,dist}",
+  "grep -n foo lib/stdlib/{shell,fs}.ts",
 ]
 
 /** Forms that are refused, with advice the model can act on. */
 static const REFUSED: string[] = [
-  "grep -rn foo lib --include=*.{ts,tsx}",
-  "grep -rn foo lib --exclude-dir={node_modules,dist}",
   "grep -rnP 'foo\\d' lib",
   "grep -rZl foo lib",
   "grep -rb foo lib",
@@ -104,7 +105,6 @@ static const REFUSED: string[] = [
   "ag foo lib",
   "grep -n foo lib/*/shell.ts",
   "grep -n foo lib/**/*.ts",
-  "grep -n foo lib/stdlib/{shell,fs}.ts",
   "grep -n foo .*.json",
   "grep foo lib",
   "P=foo; grep -rn \"$P\" lib",

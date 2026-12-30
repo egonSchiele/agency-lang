@@ -1,0 +1,98 @@
+import { compile, run, CompiledProgram } from "std::agency"
+import { bash } from "std::shell"
+
+// Cancelling a run must stop the child process that `run()` started. Every
+// node here starts a child whose work is one shell command, written by
+// test.js. The command is approved before the cancel, so nothing can refuse
+// it afterwards. Only stopping the child keeps it from finishing.
+
+const WORKER = """
+import { bash } from "std::shell"
+
+node main(command: string, dir: string) {
+  const ran = bash(command, dir)
+  return ran.stdout
+}
+"""
+
+// Asks its own question first, so the command can start only after a resume.
+const ASKS_FIRST = """
+import { bash } from "std::shell"
+
+node main(command: string, dir: string) {
+  interrupt("start the work?")
+  const ran = bash(command, dir)
+  return ran.stdout
+}
+"""
+
+def runChild(program: CompiledProgram, command: string, dir: string): string {
+  const result = run(
+    compiled: program,
+    node: "main",
+    args: { command: command, dir: dir },
+    wallClock: 60s,
+  )
+  if (isFailure(result)) {
+    return "run failed: ${result.error}"
+  }
+  return result.value.data
+}
+
+def compileAndRun(source: string, command: string, dir: string): string {
+  const compiled = compile(source)
+  if (isFailure(compiled)) {
+    return "compile failed: ${compiled.error}"
+  }
+  return runChild(compiled.value, command, dir)
+}
+
+node work(command: string, dir: string): string {
+  return compileAndRun(WORKER, command, dir) with approve
+}
+
+// The child's own question is left for test.js to answer.
+node askThenWork(command: string, dir: string): string {
+  handle {
+    return compileAndRun(ASKS_FIRST, command, dir)
+  } with (e) {
+    if (e.effect == "std::run" || e.effect == "std::bash") {
+      return approve()
+    }
+    return pass()
+  }
+}
+
+// The other arm wins as soon as the child's command is running.
+node loseRace(command: string, dir: string) {
+  return race(["child", "winner"]) as arm {
+    if (arm == "child") {
+      const worked = compileAndRun(WORKER, command, dir) with approve
+      return worked
+    }
+    bash("until [ -s ready ]; do sleep 0.05; done", dir, timeout: 30s) with approve
+    return "winner"
+  }
+}
+
+// test.js cancels after this guard's time is spent. Nothing here answers the
+// guard's own question, so one would reach test.js as an interrupt.
+//
+// The program is compiled first, so that the guard's time runs out while the
+// child works. `with approve` answers the child because it runs no Agency
+// code. A handler written in Agency would trip the spent guard when the child
+// asks to run its command, before there is anything to cancel.
+node workUnderSpentGuard(command: string, dir: string): string {
+  const compiled = compile(WORKER)
+  if (isFailure(compiled)) {
+    return "compile failed: ${compiled.error}"
+  }
+  const guarded = guard(time: 100ms, label: "around-child") {
+    const worked = runChild(compiled.value, command, dir) with approve
+    return worked
+  }
+  if (isFailure(guarded)) {
+    return "guard failed: ${guarded.error}"
+  }
+  return guarded.value
+}

@@ -48,9 +48,10 @@ node quits() {
   return quit("stopped by hand")
 }
 
-// A call inside `&&` is not lifted into its own statement, so a pause in it
-// cannot be resumed. The runtime has to notice and stop.
-node pausesInsideAnd() {
-  const isReady = true
-  return isReady && confirmed(ready())
+// `ready` and `confirmed` share one step on the right side of `??=`, so a pause
+// in `confirmed` cannot be resumed. The runtime has to notice and stop.
+node pausesAfterACall() {
+  let answer: boolean | null = null
+  answer ??= confirmed(ready())
+  return answer
 }

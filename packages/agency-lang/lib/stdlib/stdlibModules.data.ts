@@ -657,6 +657,8 @@ export const STDLIB_MODULES: Record<string, string[]> = {
     "readEffect",
     "removeEffect",
     "mkdirEffect",
+    "copyEffect",
+    "moveEffect",
     "envEffect",
     "lsEffect",
     "globEffect",

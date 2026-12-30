@@ -1,5 +1,57 @@
 ## Unreleased
 
+### Breaking
+
+- **TypeScript helpers can no longer raise an interrupt, call an Agency function, or call a model.** These are gone from `agency-lang/runtime`: `run.call`, `run.callWith`, `run.interrupt` / `agency.interrupt`, `agency.llm`, `agency.withResumableScope`, and `agency.withHandler`. So are the types `InterruptOpts`, `LlmOpts`, `ResumableScope`, and `ResumableScopeOpts`. A helper that paused could lose the question, so nobody was asked. Write the code that can pause in Agency.
+
+  Before:
+
+  ```ts
+  export async function deleteOldFiles() {
+    const run = agency.current();
+    for (const path of await findOldFiles()) {
+      const answer = await run.interrupt({
+        effect: "files::delete",
+        message: `Delete ${path}?`,
+        data: { path },
+      });
+      if (answer.type === "approve") {
+        await removeFile(path);
+      }
+    }
+  }
+  ```
+
+  After:
+
+  ```ts
+  import { findOldFiles, removeFile } from "./files.js"
+
+  effect files::delete { path: string }
+
+  def deleteOne(path: string) {
+    interrupt files::delete("Delete ${path}?", { path: path })
+    removeFile(path)
+  }
+
+  def deleteOldFiles() {
+    for (path in findOldFiles()) {
+      const result = try deleteOne(path)
+    }
+  }
+  ```
+
+  `try` lets the loop go on after a file the user says no to.
+
+  | Before | Now |
+  | --- | --- |
+  | `agency.llm(...)` | `llm(...)` in Agency |
+  | `agency.withHandler(...)` | a `handle` block in Agency |
+  | `agency.withResumableScope(...)` | an Agency function. A statement that has finished does not run again on a resume. |
+  | `run.call(() => agency.thread.user(text))` | take `agency.thread.current()` before the `await`, or use `run.threads` |
+
+  v0.63.0 told you to rethrow `RunControlSignal` around `run.call`. That advice goes with the method. See the [guide](https://agency-lang.com/guide/ts-helpers.html).
+
 ### Subprocesses
 
 - Cancelling a run now stops a program it started with `run`, `runFile`, `runCode` or `runFunction`. Before, the program carried on to its end. In `agency agent`, Esc now stops such a program too.

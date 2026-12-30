@@ -70,11 +70,14 @@ Every catch site that must let these signals through tests the base class:
 
 ## A helper that catches a pause
 
+The guide tells people to call Agency functions from Agency. `__call` is still
+exported for compiled code, so TypeScript can reach it:
+
 ```js
 export async function withFallback(fn) {
-  const run = agency.current();
+  const run = currentRun();
   try {
-    return await run.call(fn);
+    return await __call(run, fn, { type: "positional", args: [] });
   } catch (error) {
     return "fallback";
   }
@@ -86,13 +89,11 @@ the helper's `catch` catches it. The checkpoint already exists by then. If the
 program went on with `"fallback"`, the host would never get that checkpoint.
 
 So `ctx.pauseTaken` keeps the signal until the run's loop catches it.
-`throwIfPauseTaken` (`lib/runtime/pause.ts`) throws it again in three places:
+`throwIfPauseTaken` (`lib/runtime/pause.ts`) throws it again in two places:
 
 1. When the body of a step ends (`Runner.runInScope`). This happens whether the
    body returned or threw.
 2. When a statement starts, before it looks for a guard trip.
-3. When a TypeScript helper raises with `run.interrupt`, before any handler is
-   asked.
 
 In the example, the helper returns `"fallback"` and the step that called the
 helper throws the pause again. On the resume the helper runs again and gets the
@@ -109,8 +110,10 @@ the value the helper returns is not used, and any call it goes on to make
 throws the signal again (`throwIfStopped` in `lib/runtime/call.ts`).
 
 A helper that loops forever around its `catch` never ends its step, so nothing
-can throw the pause for it. Such a loop must rethrow `RunControlSignal`. The
-guide says so in `docs/site/guide/ts-helpers.md`.
+can throw the pause for it. Such a loop must rethrow `RunControlSignal`.
+
+The nodes `fallback`, `cancelledInCatch`, and `listOfALoop` in
+`tests/agency-js/host-pause` cover this section.
 
 ## Statements that cannot take a pause
 
@@ -146,10 +149,12 @@ the pause does.
   a pause on the way back would lose them and the next resume would ask again.
   A statement of a handler or a callback does not clear the mark, because one
   can run on the way back.
-- A resume could not continue from here (`StateStack.whyPauseCannotResume`). A
-  TypeScript helper that makes two calls in one step is the example: the resume
-  would run the step again and make the first call a second time. A raise asks
-  the same question before it asks a person.
+- A resume could not continue from here (`StateStack.whyPauseCannotResume`). In
+  `saved ??= save(draft())` both calls are in one step. If the pause landed
+  inside `save`, the resume would run the step again and call `draft` a second
+  time. So the pause waits for the next statement. A raise asks the same
+  question before it asks a person. The node `pauseInSharedStep` in
+  `tests/agency-js/host-pause` covers this rule.
 
 Because of the re-entry rule, every resume completes at least the statement it
 stopped on. A host that passes an already aborted signal to every resume still

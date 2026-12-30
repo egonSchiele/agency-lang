@@ -52,21 +52,11 @@ how to write a custom llm client
 
 ## Writing TS helpers that participate in the run
 
-TypeScript helpers called from Agency code can do more than return plain values: they can read the active runtime context, push thread messages, install interrupt handlers, take checkpoints, issue LLM calls, and wrap their bodies in resumable scopes. The full surface is exposed through one namespace:
+A TypeScript helper called from Agency code can read the run's context, add messages to a thread, charge costs, install a guard, take a lock, and take a checkpoint. Everything is on one namespace:
 
 ```ts
 import { agency } from "agency-lang/runtime";
 
-export function summarize(text: string): Promise<string> {
-  return agency.llm("Summarize in one sentence: " + text);
-}
-```
-
-Every method on `agency.*` reads the run your helper was called under. That run is current until your helper's first `await`. A helper that awaits takes a handle with `agency.current()` on its first line and uses the handle afterwards. Most methods throw when no run is current. The `*Maybe` variants return `undefined`.
-
-Common patterns:
-
-```ts
 // Read context
 const cost = agency.ctx().stateStack.localCost;
 const apiKey = agency.global<string>("API_KEY", "config");
@@ -75,50 +65,13 @@ const apiKey = agency.global<string>("API_KEY", "config");
 agency.thread.system("You are a careful editor.");
 agency.thread.user("Please proofread the following.");
 
-// Install a scoped handler
-await agency.withHandler(
-  (intr) => intr.effect === "std::read" ? approve("auto-y") : undefined,
-  () => doWork(),
-);
-
 // Take a checkpoint
 const cpId = await agency.checkpoint();
-
-// Issue an LLM call with structured output
-const { name, age } = await agency.llm("Extract", { schema: PersonSchema });
 ```
 
-### Resumability boundary
+Every method on `agency.*` reads the run your helper was called under. That run is current until your helper's first `await`. A helper that awaits takes a handle with `agency.current()` on its first line and uses the handle afterwards. Most methods throw when no run is current. The `*Maybe` variants return `undefined`.
 
-```diagram
-╭──────────────╮   call    ╭───────────────────╮   call   ╭──────────────╮
-│  Agent run   │──────────▶│  Agency function  │─────────▶│  TS helper   │
-│   (Node)     │           │     body          │          │              │
-╰──────────────╯           ╰───────────────────╯          ╰──────────────╯
-                            resumable                      NOT automatically
-                            automatically                  resumable
-
-                                                          ╭──────────────────────╮
-                            wrap with                     │ withResumableScope   │
-                            ─────────────────────────────▶│ inside the helper to │
-                                                          │  get resumability    │
-                                                          ╰──────────────────────╯
-```
-
-Agency function bodies are resumable automatically: an interrupt in the middle of one re-enters at the same statement on resume. A plain TS helper called from Agency code is **not** resumable — on resume after an interrupt, the entire helper re-runs from the top. To get per-step resumability inside a TS helper, wrap the body in `agency.withResumableScope`:
-
-```ts
-return agency.withResumableScope({ name: "processOrder" }, async (s) => {
-  const order     = await s.step(() => loadOrder(orderId));
-  const validated = await s.step(() => validate(order));
-  const stored    = await s.step(() => persist(validated));
-  return stored;
-});
-```
-
-Each `s.step(...)` is journaled against a serialized frame; on resume completed steps are skipped, the in-flight step re-runs from scratch. **Read the [determinism contract](/guide/ts-helpers#determinism-contract) before using this** — step bodies must be pure, and step ordering must be stable across resumes.
-
-For the full reference of every `agency.*` method, the `LlmOpts` shape, the `ResumableScope` API, testing patterns, and anti-patterns, see [TypeScript helpers — the `agency.*` namespace](/guide/ts-helpers).
+No method raises an interrupt, calls an Agency function, or asks a model. Code that can pause is written in Agency. For the full reference, see [TypeScript helpers — the `agency.*` namespace](/guide/ts-helpers).
 
 ## Cancelling an in-progress agent
 

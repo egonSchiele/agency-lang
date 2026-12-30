@@ -246,7 +246,6 @@ The shared selection rules live in `lib/runtime/llmConfig.ts`; see
 `baseUrl: { openAiCompat: "http://localhost:8000/v1" }` overrides that
 provider's URL and preserves other providers' URLs. The merge creates a
 new object, so the call does not change the defaults for subsequent calls.
-The same option is available on the TypeScript `agency.llm()` helper.
 
 **Only a bare name is validated.** It is checked against the hosted **text**
 models from `_listHostedModels()` — not smoltalk's `getAllModels()`, which also

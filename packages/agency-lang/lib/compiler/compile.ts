@@ -21,6 +21,7 @@ import { codeFromStringRefusals, namesOwnedBy } from "@/typeChecker/codeFromStri
 import { publicNodeRefusals } from "@/typeChecker/publicNodes.js";
 import { compilerHelperRefusals } from "@/typeChecker/compilerHelperNames.js";
 import { docStringRefusals } from "@/typeChecker/docStringConstants.js";
+import { rejectionConditionRefusals } from "@/typeChecker/rejectionConditions.js";
 
 type CompileSuccess = {
   success: true;
@@ -212,6 +213,15 @@ export function compileSource(source: string, config: CompileSourceOptions): Com
     const docStrings = docStringRefusals(liftedProgram.nodes);
     if (docStrings.length > 0) {
       return { success: false, errors: [formatErrors(docStrings)] };
+    }
+
+    // And a condition that a rejected interrupt would make true.
+    const rejectionConditions = rejectionConditionRefusals(
+      liftedProgram.nodes,
+      info.returnedRejectionsByFunction,
+    );
+    if (rejectionConditions.length > 0) {
+      return { success: false, errors: [formatErrors(rejectionConditions)] };
     }
 
     // 5. Type check

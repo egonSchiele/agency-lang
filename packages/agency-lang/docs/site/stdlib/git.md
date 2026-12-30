@@ -511,6 +511,9 @@ gitIsRepo(cwd: string = ""): boolean raises <std::git::status>
 
 Check whether a directory is inside a Git worktree, returning false for a missing or non-repository directory.
 
+If the interrupt is rejected, the call returns a failure. To use it as a
+  condition, write `if (gitIsRepo() == true)`.
+
 **Parameters:**
 
 | Name | Type | Default | Description |
@@ -523,7 +526,7 @@ Check whether a directory is inside a Git worktree, returning false for a missin
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L182))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L186))
 
 ### gitStatus
 
@@ -545,7 +548,7 @@ Inspect staged and unstaged repository changes.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L194))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L198))
 
 ### gitLog
 
@@ -584,7 +587,7 @@ Show commit history as structured commits.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L207))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L211))
 
 ### gitDiff
 
@@ -621,7 +624,7 @@ Show a diff as a structured per-file summary plus the raw unified patch.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L233))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L237))
 
 ### gitShow
 
@@ -647,7 +650,7 @@ Line counts are approximate for merge commits because combined diffs
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L259))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L263))
 
 ### gitBranchList
 
@@ -669,7 +672,7 @@ List local Git branches.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L271))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L275))
 
 ### gitRemoteList
 
@@ -691,7 +694,7 @@ List configured remotes with their fetch/push URLs.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L282))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L286))
 
 ### gitBlame
 
@@ -719,7 +722,7 @@ Show line-by-line authorship for a file.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L293))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L297))
 
 ### gitStashList
 
@@ -741,7 +744,7 @@ List stashes with their ref and description.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L306))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L310))
 
 ### gitAdd
 
@@ -775,7 +778,7 @@ Stage changes for commit.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L322))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L326))
 
 ### gitCommit
 
@@ -798,7 +801,7 @@ Create a commit from the staged changes. Repository hooks such as pre-commit do 
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L341))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L345))
 
 ### gitCheckout
 
@@ -828,7 +831,7 @@ Bind `force: false` via `.partial()` to forbid discarding local changes.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L355))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L359))
 
 ### gitSwitch
 
@@ -856,7 +859,7 @@ Switch to a branch.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L374))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L378))
 
 ### gitBranchCreate
 
@@ -882,7 +885,7 @@ Create a new branch at HEAD (does not switch to it).
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L389))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L393))
 
 ### gitBranchDelete
 
@@ -915,7 +918,7 @@ Guardrails: bind `force: false` and/or a `protectedBranches` list via
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L406))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L410))
 
 ### gitStashPush
 
@@ -941,7 +944,7 @@ Stash the working-tree changes.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L428))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L432))
 
 ### gitStashPop
 
@@ -963,7 +966,7 @@ Apply and drop the most recent stash.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L441))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L445))
 
 ### gitRestore
 
@@ -996,4 +999,4 @@ Restore files to a previous state.
 
 **Needs:** `fileRead`, `subprocess`, `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L456))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/git.agency#L460))

@@ -40,6 +40,10 @@ effect std::setEnv { name: string, value: string }
 effect std::openUrl { url: string, host: string }
 effect std::notify { title: string, body: string }
 
+/**
+  If the interrupt is rejected, the call returns a failure. To use it as a
+  condition, write `if (notify("Build", "Done") == true)`.
+*/
 @capabilities(subprocess)
 export def notify(title: string, message: string): boolean raises <std::notify> {
   """

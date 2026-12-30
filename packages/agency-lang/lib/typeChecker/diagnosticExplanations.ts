@@ -389,6 +389,37 @@ effect app::x { a: string, b: string }
 
 **How to fix:** move the tag so it sits directly above the \`effect\` line it describes.`,
 
+  rejectionAsCondition: `When an interrupt is rejected, the function that raised it returns a failure. A failure is an object, so it counts as true. A condition on that function runs its body after the person says no:
+
+\`\`\`
+if (confirmDelete()) {   // AG3032
+  deleteFiles()          // would run after a rejection
+}
+\`\`\`
+
+Turn the failure into \`false\` with \`catch\`, and keep the parentheses:
+
+\`\`\`agency
+def confirmDelete(): boolean {
+  return interrupt("Delete the files?")
+  return true
+}
+
+node main() {
+  if ((confirmDelete() catch false)) {
+    print("deleted")
+  }
+}
+\`\`\`
+
+Without them, \`confirmDelete() catch false && ready\` means \`confirmDelete() catch (false && ready)\`. For a function that returns a boolean, \`confirmDelete() == true\` works too.
+
+A function can return such a failure when it raises an interrupt itself. It also can when it has \`return f()\` or \`f()?\`, and \`f\` can. A function that checks the result with \`isSuccess\` or \`isFailure\` can be a condition.
+
+A decorator does not change the answer. The call is refused even when a decorator on the function turns the rejection into \`false\`, because many decorators return the failure unchanged and the compiler does not check which kind yours is. Write \`(confirmDelete() catch false)\` there too.
+
+The left side of \`&&\` and \`||\` is always a condition, so \`confirmDelete() && deleteFiles()\` is refused too. This check runs whether or not the type checker is on, and \`// @tc-ignore\` does not turn it off. It does not see a result stored in a variable, a method call, or \`confirmDelete() != false\`.`,
+
   capabilityUnknown: `A \`@capabilities\` tag names something that is not a capability. The names are fixed: \`fileRead\`, \`fileWrite\`, \`network\`, \`subprocess\`, \`env\`, \`terminal\`, and \`llm\`. Each one is a part of the host that a platform may lack, so a program cannot add to the list.
 
 \`\`\`

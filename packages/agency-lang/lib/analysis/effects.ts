@@ -7,7 +7,12 @@
  */
 import { walkNodes } from "../utils/node.js";
 import type { AgencyNode } from "../types.js";
-import { collectBodyFacts, collectUnansweredFacts, unique, type BodyFacts } from "./bodyFacts.js";
+import {
+  collectBodyFacts,
+  collectReturnedRejections,
+  collectUnansweredFacts,
+  unique,
+} from "./bodyFacts.js";
 import { declaredName } from "../types/hole.js";
 import { decoratorsAbove } from "../preprocessors/decoratorDesugar.js";
 import type { AgencyProgram } from "../types.js";
@@ -134,14 +139,17 @@ export function propagateEffects(
  * what a callable needs from the host: seeded from its own `@capabilities`
  * tag, which the crawl wrote on the symbol, and unioned over everything it
  * calls, so a wrapper around `read` needs `fileRead` without a tag of its
- * own (docs/dev/language/capabilities.md).
+ * own (docs/dev/language/capabilities.md). `returnedRejections` is what a
+ * function can hand back to its caller as a failure: it follows `return f()`
+ * and `f()?`, and no other call.
  *
  * A view says how to read one body, how to read a symbol's own labels, and
  * how to write the propagated list back. The labels are strings in every
  * view; the effect views wrap them as `{ effect }` on the symbol.
  */
 type EffectView = {
-  readBody: (body: AgencyNode[]) => BodyFacts;
+  /** `parameterNames` are the parameters of the function the body is from. */
+  readBody: (body: AgencyNode[], parameterNames: string[]) => { callees: string[] };
   /** The labels the crawl already put on the symbol, before propagation. */
   readOwn: (sym: FunctionSymbol | NodeSymbol) => string[];
   writeBack: (sym: FunctionSymbol | NodeSymbol, labels: string[]) => void;
@@ -172,7 +180,23 @@ const CAPABILITIES_NEEDED: EffectView = {
     sym.capabilities = labels as Capability[];
   },
 };
-const EFFECT_VIEWS: EffectView[] = [EVERYTHING_RAISED, UNANSWERED_ONLY, CAPABILITIES_NEEDED];
+/** Functions only. A call to a node never returns to its caller, so a node has
+ *  nobody to hand a rejection back to. */
+const REJECTIONS_RETURNED: EffectView = {
+  readBody: collectReturnedRejections,
+  readOwn: (sym) => (sym.kind === "function" ? effectNames(sym.returnedRejections) : []),
+  writeBack: (sym, labels) => {
+    if (sym.kind === "function") {
+      sym.returnedRejections = asEffects(labels);
+    }
+  },
+};
+const EFFECT_VIEWS: EffectView[] = [
+  EVERYTHING_RAISED,
+  UNANSWERED_ONLY,
+  CAPABILITIES_NEEDED,
+  REJECTIONS_RETURNED,
+];
 
 function buildSummaries(
   table: SymbolTable,
@@ -219,8 +243,9 @@ function summariesForFile(
       const name = declaredName(
         declaration.type === "function" ? declaration.functionName : declaration.nodeName,
       );
+      const parameterNames = declaration.parameters.map((parameter) => parameter.name);
       const callees = [
-        ...view.readBody(declaration.body).callees,
+        ...view.readBody(declaration.body, parameterNames).callees,
         ...(declaration.type === "function" ? decorators(declaration) : []),
       ];
       return {
@@ -230,6 +255,51 @@ function summariesForFile(
         calleeKeys: callees.map((callee) => keyOf(resolve(callee))),
       };
     });
+}
+
+/**
+ * `returnedRejections` of every function `program` can call, by local name.
+ * `imported` holds the ones that come from the symbol table.
+ *
+ * The program's own functions are read from the tree here, and not from the
+ * symbol table, because a compile-time splice can add functions the table
+ * never sees. It also means a program with no symbol table still gets an
+ * answer for its own functions.
+ */
+export function returnedRejectionsIn(
+  program: AgencyProgram,
+  imported: Record<string, InterruptEffect[]>,
+): Record<string, InterruptEffect[]> {
+  const decorators = decoratorNamesByDef(program);
+  const fromImports = Object.entries(imported).map(([name, effects]): [string, PropagationNode] => [
+    name,
+    { effects: effectNames(effects), calleeKeys: [] },
+  ]);
+  const own = program.nodes
+    .filter((node): node is FunctionDefinition => node.type === "function")
+    .map((declaration): [string, PropagationNode] => {
+      const parameterNames = declaration.parameters.map((parameter) => parameter.name);
+      const { effects, callees } = collectReturnedRejections(declaration.body, parameterNames);
+      return [
+        declaredName(declaration.functionName),
+        { effects, calleeKeys: [...callees, ...decorators(declaration)] },
+      ];
+    });
+  // Null prototype: keys are names the user wrote. The program's own functions
+  // come last, so they win over an import of the same name.
+  const nodes: Record<string, PropagationNode> = Object.assign(
+    Object.create(null),
+    Object.fromEntries([...fromImports, ...own]),
+  );
+  return Object.assign(
+    Object.create(null),
+    Object.fromEntries(
+      Object.entries(propagateToFixpoint(nodes)).map(([name, node]) => [
+        name,
+        asEffects([...node.effects].sort()),
+      ]),
+    ),
+  );
 }
 
 /** The decorators written above each def, as callee names. A decorator tag

@@ -1,0 +1,56 @@
+// A rejected call returns a failure, and a failure counts as true. So the
+// compiler refuses `if (confirmDelete())` (issue #1764, AG3032). These are the
+// forms it suggests. After a rejection, none of them runs the body.
+
+let log: string[] = []
+
+def confirmDelete(): boolean {
+  interrupt("Delete the files?")
+  return true
+}
+
+def getName(): string {
+  interrupt("Read the name?")
+  return "notes"
+}
+
+node catchFalse() {
+  if ((confirmDelete() catch false)) {
+    return "deleted"
+  }
+  return "kept"
+}
+
+node equalsTrue() {
+  if (confirmDelete() == true) {
+    return "deleted"
+  }
+  return "kept"
+}
+
+node handlerRejects() {
+  handle {
+    if ((confirmDelete() catch false)) {
+      log.push("deleted")
+    } else {
+      log.push("kept")
+    }
+  } with reject
+  return log
+}
+
+// `ready` is false, so the body does not run even after an approval.
+node catchBesideAnd() {
+  const ready = false
+  if ((confirmDelete() catch false) && ready) {
+    return "deleted"
+  }
+  return "kept"
+}
+
+node nameAsCondition() {
+  if ((getName() catch false)) {
+    return "has a name"
+  }
+  return "no name"
+}

@@ -137,3 +137,100 @@ All of these examples so far involve auto-approving or asking the user for input
 - If you reject, that function or node halts execution immediately, and returns a failure. 
 - If you reject an interrupt during a tool call, the tool halts execution immediately and we send a message to the LLM explaining that the tool call was rejected.
 - If you reject with a message, and the interrupt was raised by a tool call, then your message will get sent to the LLM along with the rejection.
+
+## An interrupt in a condition
+
+This program has a mistake, and Agency refuses to compile it:
+
+```ts
+def confirmDelete(): boolean {
+  return interrupt("Delete the files?")
+  return true
+}
+
+node main() {
+  if (confirmDelete()) {
+    print("deleted")
+  }
+}
+```
+
+If you reject the interrupt, `confirmDelete` returns a failure. A failure counts as true in a condition, so the program would print "deleted" after you said no.
+
+Use `catch` to turn the failure into `false`:
+
+```ts
+if ((confirmDelete() catch false)) {
+  print("deleted")
+}
+```
+
+Keep the parentheses around the `catch`. Without them, `confirmDelete() catch false && ready` means `confirmDelete() catch (false && ready)`.
+
+If the function returns a boolean, you can also compare with `true`:
+
+```ts
+if (confirmDelete() == true) {
+  print("deleted")
+}
+```
+
+Agency refuses the call in these places:
+
+- the condition of an `if`, an `else if`, a `while`, or an `if ... then ... else`
+- a guard in a `match` arm
+- after `!`
+- on the left of `&&` or `||`, such as `confirmDelete() && deleteFiles()`
+- on the right of `&&` or `||`, when the whole expression is a condition
+
+You can still use a function that handles the rejection itself:
+
+```ts
+def notesExist(): boolean {
+  const notes = read("notes.txt")
+  return isSuccess(notes)
+}
+
+node main() {
+  if (notesExist()) {
+    print("found")
+  }
+}
+```
+
+A decorator that handles the rejection does not count. Agency still refuses the call, because many decorators return the failure unchanged and Agency does not check which kind yours is.
+
+### What Agency can't see
+
+Agency finds these calls by the function's name. It does not refuse the programs below, and each one does the wrong thing after you reject:
+
+```ts
+const allowed = confirmDelete()
+if (allowed) { ... }                       // a stored result
+
+if (holder.confirm()) { ... }              // a method
+if (ask()) { ... }                         // a function in a variable or a parameter
+if (confirmDelete() != false) { ... }      // also == false and ?? false
+if (try confirmDelete()) { ... }
+
+filter(files) as file {                    // also find, some and every
+  return confirmDelete()
+}
+[file for file in files if confirmDelete()]
+```
+
+It also misses a function that passes the rejection on in one of these ways:
+
+```ts
+const answer = confirmDelete()
+return answer
+
+return if ready then confirmDelete() else false
+return match (ready) {
+  true => confirmDelete()
+  _ => false
+}
+return guard(cost: 1.0) { ... }            // with an interrupt inside
+```
+
+Functions imported from TypeScript are not checked either. Add `catch false` to the call in all of these places.

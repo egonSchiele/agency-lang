@@ -4,6 +4,7 @@ import {
   toTaggedJSON,
   toTaggedRecord,
 } from "../revivers/index.js";
+import type { HeldSecret } from "./secretSearch.js";
 import type { SecretRecord } from "../secrets.js";
 import type { ObjectIds } from "../revivers/objectIds.js";
 import { isRuntimeModule } from "./runtimeRecords.js";
@@ -273,6 +274,22 @@ export class GlobalStore {
       values[module] = { ...values[module], [name]: value };
     }
     return values;
+  }
+
+  /** Each secret this run holds a value for, by name. A checkpoint is
+   *  searched for these texts before it is kept (`secretSearch.ts`). */
+  heldSecrets(): HeldSecret[] {
+    const held: HeldSecret[] = [];
+    const records = this.secretRecords();
+    for (const moduleId of Object.keys(records)) {
+      for (const name of Object.keys(records[moduleId])) {
+        const text = this.store[moduleId]?.[name];
+        if (records[moduleId][name].present && typeof text === "string") {
+          held.push({ name, text });
+        }
+      }
+    }
+    return held;
   }
 
   /** Keep a secret's text out of the logs, without saving the text. */

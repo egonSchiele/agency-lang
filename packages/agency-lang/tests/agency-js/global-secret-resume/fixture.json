@@ -65,5 +65,10 @@
         "authorization": "Bearer sentinel-7f3a-first-key"
       }
     ]
+  },
+  "typescriptCopy": {
+    "paused": false,
+    "reply": "Cannot save a checkpoint: stack.stack[0].locals.copy holds the text of the secret KEY. Only a direct copy of a secret is left out of a checkpoint. A value built from it (such as \"Bearer ${KEY}\" or KEY.trim()), a value a TypeScript function returned, and a message sent to a model are saved as written. Build the whole value inside the secret's function, and keep it out of prompts.",
+    "requestsSent": 0
   }
 }

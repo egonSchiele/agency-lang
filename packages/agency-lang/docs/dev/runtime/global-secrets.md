@@ -6,6 +6,15 @@
 
 A paused program is saved whole. An API key in a variable, a header record, or an argument of a paused `fetch` is saved with it, as plain text. Log redaction does not help: it changes what the logs show, not what the checkpoint holds.
 
+## Goals
+
+1. **A secret's text is never in a checkpoint.** Not in a global, a local, an argument, a record field, a branch's result, or a message.
+2. **A resumed program holds the secret again in every place it did**, with the value the secret has now.
+3. **The read on resume is checked by the same handlers as the first read.** No handler is skipped, and the answer to the paused question is not used up.
+4. **A failure leaves nothing half done.** A resume that cannot read a secret restores nothing, so the same checkpoint can be resumed again.
+
+There are two layers. The **marks** do the work: they say where a secret is, so it can be left out and put back. The **search** is a check on the marks: it refuses a checkpoint that holds a secret's text anyway. Read "Rules that must stay true" before changing either.
+
 ## The idea
 
 A secret is tied to a declaration, not to the stack. The declaration is a call: a function and its arguments. The checkpoint saves the arguments and leaves the value out. A resume makes the call again.
@@ -59,6 +68,32 @@ The functions of `std::tag` hide the mark. `getTags` does not show it, `removeAl
 The mark stays in the saved tags. That is the whole record of where a secret was.
 
 A copy made for a fork branch goes through the same writers with hiding off, so a branch's copy of the globals keeps its values.
+
+## The search
+
+The marks only follow direct copies. These hold a secret's text with no mark:
+
+```ts
+const header = "Bearer ${KEY}"     // a computed string
+const trimmed = KEY.trim()         // a method result
+const same = passThrough(KEY)      // a value back from TypeScript
+llm("Use ${KEY}")                  // a message in the thread
+```
+
+Nothing at the copy can tell. So `Checkpoint.fromStateStack` searches the finished checkpoint for each secret's text (`findSecretText` in `lib/runtime/state/secretSearch.ts`). If it finds one, it throws, and no checkpoint exists. The interrupt that wanted the checkpoint gets a failure, the same way the record-in-a-list case does.
+
+- **It runs only when the run holds a secret** (`GlobalStore.heldSecrets()`). Other programs pay nothing.
+- **It walks the checkpoint's data**, not its JSON text, and looks inside every string and every field name with `includes`. So the error can name the place (`stack.stack[0].locals.header`), and JSON escaping cannot hide a match.
+- **It covers every checkpoint**: a pause, `checkpoint()`, a trace step, a debugger stop. They all go through `fromStateStack`.
+- **The error never holds the text.**
+
+What it does not do:
+
+- **It does not find a changed copy**: `KEY.toUpperCase()`, a base64 encoding, half the key.
+- **It cannot put a value back.** Replacing the text it finds and filling it in on resume was considered and not built. It would make equal strings share a secret, which is the by-value behaviour tags moved away from: a public string that happened to equal an old key would become the new key after a rotation.
+- **It refuses a public string that contains the secret's text.** That is the cost of looking by value. A secret should be long enough that this does not happen by accident.
+
+The plan for this feature said "do not use a plaintext search as a production guard". The owner changed that on January 1, 2027, after review found the two unmarked copies above: the search is the only way to be sure a checkpoint holds no secret. The marks remain the protection, and the search is the check on them.
 
 ## Reading a checkpoint
 
@@ -159,9 +194,9 @@ A secret's text is added to a list the global store keeps in memory (`hideSecret
 
 ## What is not protected
 
-- **Computed values.** `"Bearer ${KEY}"` is a new string with no mark, and is saved. Build the whole value inside the secret's function.
-- **TypeScript code.** An imported function gets the real value.
-- **Interrupt data the program writes.** `interrupt app::send("Send?", { key: KEY })` shows the key to whoever answers.
+- **A changed copy.** `KEY.toUpperCase()` is a new string with no mark, and the search does not find it. It is saved.
+- **TypeScript code.** An imported function gets the real value and can keep it anywhere.
+- **Interrupt data the program writes.** `interrupt app::send("Send?", { key: KEY })` shows the key to whoever answers. The data travels beside the checkpoint, not in it.
 - **`print`.**
 
 ## Limits
@@ -170,7 +205,30 @@ A secret's text is added to a list the global store keeps in memory (`hideSecret
 - **Two programs in one process.** The registries of top-level code are per process, not per program (`lib/runtime/crossModuleInitRegistry.ts`). A run of one program runs the other's top-level code, and so reads its secrets. Fixing this means changing module initialization, and the owner chose not to (January 1, 2027). `agency serve` loads one program per process.
 - **No `static secret`, and no exported secret.** Both are parse errors.
 - **A checkpoint edit cannot set a secret**, and cannot touch `__internal`.
+- **An edited checkpoint picks what a resume reads.** The saved arguments are in the checkpoint, and a resume calls the function with them before any program code runs. Changing `"ACCOUNT_A_KEY"` to `"ACCOUNT_B_KEY"` makes the resume read the other credential. The run's policy still sees the read, but a declaration written `with approve` approves any name. The answers are a signed checkpoint and a policy that pins the names. Comparing the saved arguments with literals in the code was considered and not built: it would be a second rule for one shape of declaration, and it detects only what a signature already does.
 - **An edited checkpoint can add a mark to any location**, and a resume would put the secret there. This is the same trust as every other field of a checkpoint: sign checkpoints that leave the host (`checkpoint-integrity.md`).
+
+## Rules that must stay true
+
+Check each of these when changing this code or anything it rides on.
+
+1. **Every place that writes a value beside its tags goes through `withoutSecrets`.** There are four (the table in "Writing a checkpoint"). A fifth writer that skips it saves a key. The search would catch it, loudly, and every program with a secret would stop being able to pause.
+2. **Hiding is on only for a checkpoint.** `withSecretsHidden` wraps the two writes in `fromStateStack` and nothing else. A fork branch's copy of the globals goes through the same writers and must keep its values.
+3. **A checkpoint that holds a secret is never restored without values.** `restoreState` throws first. Do not add a path that restores and fills later: the program would run with null where a key was.
+4. **The repeat call runs before the restore, with the handlers in place.** The order in `restoreForResume` is policy, statics, secrets, restore. Moving the call after the restore would let it use up the answer to the paused question. Moving it before the policy is installed would skip a handler, which is a critical failure in this codebase.
+5. **A resume reads with the saved arguments, never with arguments evaluated again.** The first run and a resume go through the same `__secret_NAME` function with the same saved copy.
+6. **A secret's text is never written to anything saved.** Not the saved redaction list (`__redactions`), not an error message, not a log line. `secretTexts` is memory-only. An error names the secret and the place.
+7. **A list never holds a mark.** `setTagsAt` refuses. If a new kind of container is added whose methods move values (a set, a queue), it needs the same refusal.
+8. **The search runs on every checkpoint of a run that holds a secret**, as the last step before the checkpoint exists. Do not add a way to build a `Checkpoint` from live state that skips `fromStateStack`.
+9. **The search is not a reason to skip a mark.** A copy route with no mark makes programs fail at their next pause. Fix the route (`shadow-metadata.md`, "Adding a way to copy a value").
+
+## Changing this code
+
+- **Adding a way to copy a value.** Follow the steps in `shadow-metadata.md`. Then add a node to `tests/agency/secrets/resume.agency` that copies `KEY` that way, pauses, and returns the copy. The test passes only if the copy was left out and put back: if the mark is dropped, the search refuses the pause.
+- **Adding a field to the checkpoint.** If it can hold a program value, write it through `withoutSecrets` and fill it where it is read back. The search already covers it, because it walks the whole checkpoint.
+- **Adding a way to restore a checkpoint.** It must reach `restoreState` with values. From outside a run, get them from `readSecretsAgain`. Inside a run, check the checkpoint with `assertSecretsAreThisRuns` and use `globals.secretValuesFor`.
+- **Changing what a declaration accepts.** The parser refusals are in `secretDeclarationParser`. Anything the call is given is saved, so a new kind of argument must survive `jsonSnapshot`.
+- **Adding `static secret`.** Not built. A static is not in a checkpoint and runs again in a new process, so it needs no saved arguments. It needs what tags do not have yet: a static has no place for a tag (`shadow-metadata.md`, "Limits"), so its copies would carry no mark.
 
 ## Format
 
@@ -180,6 +238,7 @@ A secret's text is added to a list the global store keeps in memory (`hideSecret
 
 - `lib/runtime/secrets.ts`: `declareSecret`, `restoreSecret`, `jsonSnapshot`.
 - `lib/runtime/state/shadowMetadata.ts`: the mark, `withSecretsHidden`, `withSecretsFilled`.
+- `lib/runtime/state/secretSearch.ts`: the search of a finished checkpoint.
 - `lib/runtime/state/globalStore.ts`: the saved arguments, the log list, the repeat pass.
 - `lib/runtime/resumeSetup.ts`: `readSecretsAgain`.
 - `lib/runtime/checkpoint.ts`: the rule for `restore(cp)`.

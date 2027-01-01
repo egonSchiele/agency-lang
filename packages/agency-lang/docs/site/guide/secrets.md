@@ -67,20 +67,40 @@ A secret is a string, or `null` when it is not set:
   with an error. Nothing is restored, so you can fix the problem and resume the
   same checkpoint again.
 
-## Only direct copies are protected
+## Only direct copies are left out
 
 Agency follows a secret the way it follows a [tag](/guide/tags): through direct
-copies. A value your program computes from a secret is a new value, and it is
-saved as plain text.
+copies. A value your program computes from a secret is a new value.
 
 ```ts
-const headers = { Authorization: TOKEN }          // protected
-const copy = headers.Authorization                // protected
-send(TOKEN)                                       // protected inside send
+const headers = { Authorization: TOKEN }          // a copy: left out
+const copy = headers.Authorization                // a copy: left out
+send(TOKEN)                                       // a copy inside send: left out
 
-const header = "Bearer ${TOKEN}"                  // NOT protected: a new string
-const upper = TOKEN.toUpperCase()                 // NOT protected
+const header = "Bearer ${TOKEN}"                  // a new string
+const trimmed = TOKEN.trim()                      // a new string
+const same = passThrough(TOKEN)                   // from TypeScript: a new value
 ```
+
+A new value that still holds the secret's text cannot be saved. So **a program
+holding one cannot pause.** Before Agency keeps a checkpoint, it searches it
+for the text of every secret. If it finds one, it refuses the checkpoint, and
+the interrupt that wanted to pause gets a failure that names the variable:
+
+```text
+Cannot save a checkpoint: stack.stack[0].locals.header holds the text of the
+secret TOKEN. ...
+```
+
+These all put a secret's text where the search finds it:
+
+- an interpolated string, such as `"Bearer ${TOKEN}"`
+- a string method that keeps the text, such as `TOKEN.trim()`
+- a value a TypeScript function returned, even when it returned the secret
+  unchanged
+- a prompt or message sent to a model with `llm()`
+- a failure from a function that was called with the secret, since a failure
+  records the arguments
 
 So build the whole value inside the secret's function, and copy it from there:
 
@@ -100,6 +120,9 @@ def listDroplets(): Result {
   return fetch("https://api.example.com", path: "/v2/droplets", headers: headers)
 }
 ```
+
+The search looks for the secret's exact text. It does not find a changed copy,
+such as `TOKEN.toUpperCase()` or a base64 encoding. Those are saved.
 
 ## What a secret cannot do
 
@@ -131,3 +154,10 @@ def listDroplets(): Result {
   inside a longer string. `print()` still prints it.
 - **TypeScript code gets the real value.** A function you import from
   TypeScript can store or log it, and Agency cannot follow it there.
+- **A checkpoint names what a resume reads.** The arguments of a secret's
+  function are saved in the checkpoint, and a resume reads with them. Someone
+  who can edit a checkpoint can change `"ACCOUNT_A_KEY"` to another name.
+  [Sign checkpoints](/guide/checkpointing) that leave your app. And note that
+  `with approve` on the declaration approves the read whatever the name is: a
+  [policy](/guide/policies) that allows `std::env` only for the names you
+  expect rejects any other.

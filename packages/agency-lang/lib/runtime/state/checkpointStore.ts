@@ -1,4 +1,5 @@
 import { MessageJSON } from "smoltalk";
+import { findSecretText, secretTextError } from "./secretSearch.js";
 import { withSecretsHidden } from "./shadowMetadata.js";
 import { signCheckpoint } from "../checkpointChecksum.js";
 import type { HostSettings } from "../../host/host.js";
@@ -936,6 +937,16 @@ export class Checkpoint implements SourceLocation {
     }
     if (ctx.restrictChildModelCalls) {
       args.restrictsChildModelCalls = true;
+    }
+    // The marks above leave out every direct copy of a secret. A copy they
+    // did not follow is still in `args` as plain text, so look for it. Only
+    // a run that holds a secret pays for the search.
+    const heldSecrets = ctx.globals.heldSecrets();
+    if (heldSecrets.length > 0) {
+      const found = findSecretText(args, heldSecrets);
+      if (found !== undefined) {
+        throw secretTextError(found);
+      }
     }
     const checkpoint = new Checkpoint(args);
     // Keep this the last statement: the signature must cover every field,

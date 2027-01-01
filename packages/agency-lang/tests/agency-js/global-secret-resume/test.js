@@ -1,6 +1,6 @@
 // Pauses in this process with one credential, then resumes in new
 // processes where the host holds a different one.
-import { main, viaFetch, hasInterrupts, approve, respondToInterrupts } from "./agent.js";
+import { main, viaFetch, viaTypescript, hasInterrupts, approve, respondToInterrupts } from "./agent.js";
 import { providerHost } from "./host.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
@@ -47,6 +47,15 @@ const stdlibFetch = {
   sent: seen.requests,
 };
 
+// A copy returned by a TypeScript function: no checkpoint is made.
+const sentBeforeTypescript = seen.requests.length;
+const typescriptRun = await viaTypescript({ host });
+const typescriptCopy = {
+  paused: hasInterrupts(typescriptRun.data),
+  reply: typescriptRun.data,
+  requestsSent: seen.requests.length - sentBeforeTypescript,
+};
+
 writeFileSync(
   "__result.json",
   JSON.stringify(
@@ -62,6 +71,7 @@ writeFileSync(
       keyGone,
       credentialRefused,
       stdlibFetch,
+      typescriptCopy,
     },
     null,
     2,

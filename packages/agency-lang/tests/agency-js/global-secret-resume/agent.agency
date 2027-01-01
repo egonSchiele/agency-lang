@@ -3,6 +3,7 @@
 // and sends the request, as a provider pack's TypeScript would.
 
 import { fetch } from "std::http"
+import { sameValue } from "./keys.mjs"
 
 // The host reads the credential for an account, and asks first.
 expected def readCredential(account: string): Result<string | null> raises <provider::credential>
@@ -62,4 +63,17 @@ node viaFetch(): any {
     return "failed: ${reply.error}"
   }
   return reply.value
+}
+
+// A copy that came back from TypeScript has no mark, so it would be saved
+// as plain text. The checkpoint is refused instead, and the request's
+// interrupt gets a failure.
+node viaTypescript(): any {
+  const copy = sameValue(KEY)
+  const headers = { Authorization: KEY }
+  const reply: any = request("https://api.provider.test/v2/droplets", headers)
+  if (isFailure(reply)) {
+    return reply.error
+  }
+  return "the program paused"
 }

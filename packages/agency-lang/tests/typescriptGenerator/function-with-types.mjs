@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -202,7 +202,7 @@ let __functionCompleted = false;
   __storeArguments(__stack, {
     x: x,
     y: y
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["x", "y"]);
   if (__overridden !== undefined) {
     x = __stack.args["x"];
@@ -243,6 +243,9 @@ __stack.locals.result = await runPrompt(__run, {
           destructiveSink: __activation,
           checkpointInfo: runner.getCheckpointInfo()
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "result", undefined)
+        }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.result)) {
           runner.halt(__stack.locals.result)
@@ -250,6 +253,9 @@ if (hasInterrupts(__stack.locals.result)) {
         }
       });
       await runner.step(2, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __tagsAt(__stack.locals, "result"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.result)
 return;
@@ -363,7 +369,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     name: name
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["name"]);
   if (__overridden !== undefined) {
     name = __stack.args["name"];
@@ -399,6 +405,9 @@ __stack.locals.message = await runPrompt(__run, {
           destructiveSink: __activation,
           checkpointInfo: runner.getCheckpointInfo()
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "message", undefined)
+        }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.message)) {
           runner.halt(__stack.locals.message)
@@ -406,6 +415,9 @@ if (hasInterrupts(__stack.locals.message)) {
         }
       });
       await runner.step(2, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __tagsAt(__stack.locals, "message"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.message)
 return;
@@ -512,7 +524,7 @@ let __functionCompleted = false;
   __storeArguments(__stack, {
     count: count,
     label: label
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["count", "label"]);
   if (__overridden !== undefined) {
     count = __stack.args["count"];
@@ -550,6 +562,9 @@ __stack.locals.output = await runPrompt(__run, {
           destructiveSink: __activation,
           checkpointInfo: runner.getCheckpointInfo()
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "output", undefined)
+        }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.output)) {
           runner.halt(__stack.locals.output)
@@ -557,6 +572,9 @@ if (hasInterrupts(__stack.locals.output)) {
         }
       });
       await runner.step(2, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __tagsAt(__stack.locals, "output"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.output)
 return;
@@ -669,7 +687,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     items: items
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["items"]);
   if (__overridden !== undefined) {
     items = __stack.args["items"];
@@ -705,6 +723,9 @@ __stack.locals.result = await runPrompt(__run, {
           destructiveSink: __activation,
           checkpointInfo: runner.getCheckpointInfo()
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "result", undefined)
+        }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.result)) {
           runner.halt(__stack.locals.result)
@@ -712,6 +733,9 @@ if (hasInterrupts(__stack.locals.result)) {
         }
       });
       await runner.step(2, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __tagsAt(__stack.locals, "result"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.result)
 return;
@@ -817,7 +841,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     value: value
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["value"]);
   if (__overridden !== undefined) {
     value = __stack.args["value"];
@@ -853,6 +877,9 @@ __stack.locals.result = await runPrompt(__run, {
           destructiveSink: __activation,
           checkpointInfo: runner.getCheckpointInfo()
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "result", undefined)
+        }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.result)) {
           runner.halt(__stack.locals.result)
@@ -860,6 +887,9 @@ if (hasInterrupts(__stack.locals.result)) {
         }
       });
       await runner.step(2, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __tagsAt(__stack.locals, "result"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.result)
 return;
@@ -1081,10 +1111,14 @@ await callHook(__run, {
 //  Call the functions
         });
         await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.sum = await __call(__run, add, {
+const [__value, __valueTags] = await __callWithTags(__run, add, {
             type: "positional",
             args: [5, 10]
           });
+__stack.locals.sum = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "sum", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.sum)) {
             runner.halt({
               ...__state,
@@ -1097,10 +1131,14 @@ if (isAborted(__stack.locals.sum)) {
           }
         });
         await runner.step(3, __run, async (runner, __run) => {
-__stack.locals.greeting = await __call(__run, greet, {
+const [__value, __valueTags] = await __callWithTags(__run, greet, {
             type: "positional",
             args: [`Alice`]
           });
+__stack.locals.greeting = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "greeting", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.greeting)) {
             runner.halt({
               ...__state,
@@ -1113,10 +1151,14 @@ if (isAborted(__stack.locals.greeting)) {
           }
         });
         await runner.step(4, __run, async (runner, __run) => {
-__stack.locals.labeled = await __call(__run, mixed, {
+const [__value, __valueTags] = await __callWithTags(__run, mixed, {
             type: "positional",
             args: [42, `Answer`]
           });
+__stack.locals.labeled = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "labeled", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.labeled)) {
             runner.halt({
               ...__state,
@@ -1129,10 +1171,14 @@ if (isAborted(__stack.locals.labeled)) {
           }
         });
         await runner.step(5, __run, async (runner, __run) => {
-__stack.locals.processed = await __call(__run, processArray, {
+const [__value, __valueTags] = await __callWithTags(__run, processArray, {
             type: "positional",
             args: [[1, 2, 3, 4, 5]]
           });
+__stack.locals.processed = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "processed", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.processed)) {
             runner.halt({
               ...__state,
@@ -1145,10 +1191,14 @@ if (isAborted(__stack.locals.processed)) {
           }
         });
         await runner.step(6, __run, async (runner, __run) => {
-__stack.locals.flexResult = await __call(__run, flexible, {
+const [__value, __valueTags] = await __callWithTags(__run, flexible, {
             type: "positional",
             args: [`test`]
           });
+__stack.locals.flexResult = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "flexResult", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.flexResult)) {
             runner.halt({
               ...__state,

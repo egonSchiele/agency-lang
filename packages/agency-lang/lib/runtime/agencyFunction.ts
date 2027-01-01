@@ -12,6 +12,14 @@ import {
   type Run,
 } from "./asyncContext.js";
 import { withCallDepth } from "./callDepth.js";
+import {
+  setTagsAt,
+  shadow,
+  tagsAt,
+  type CallRecord,
+  type TagRecord,
+  type ValueWithTags,
+} from "./state/shadowMetadata.js";
 import { checkFailureArgs } from "./failurePropagation.js";
 import { normalizeForeignResult } from "./result.js";
 import { formatRequiredUnboundRuntimeError } from "./toolBlockDiagnostics.js";
@@ -69,10 +77,12 @@ export type FuncParam = {
    */
   acceptsNull?: boolean;
   boundValue?: unknown;
+  /** The tags the bound value had where `.partial()` was called. */
+  boundTags?: TagRecord;
   isBound?: boolean;
 };
 
-export type CallType =
+type CallShape =
   | { type: "positional"; args: unknown[] }
   | {
       type: "named";
@@ -98,6 +108,31 @@ export type CallType =
        *  argument, whether or not the type checker ran. */
       forgiveAliases?: boolean;
     };
+
+/**
+ * The tags of a call's arguments (`state/shadowMetadata.ts`), written by the
+ * caller when it builds the call and never changed afterwards. Generated
+ * code sets it only once some tag exists.
+ *
+ *     const copy = helper(first)
+ *
+ * passes `{ args: [tags of first] }`. The tags of what `helper` returned
+ * come back beside the value, from `__callWithTags`.
+ */
+export type CallTags = {
+  /** The tags of each positional argument, in order. */
+  args?: (TagRecord | undefined)[];
+  /** The tags of each named argument. */
+  named?: Record<string, TagRecord | undefined>;
+};
+
+export type CallType = CallShape & { tags?: CallTags };
+
+/** A tag record, as opposed to the `UNSET` or the list that can sit in an
+ *  argument slot. */
+function isTagRecord(value: unknown): value is TagRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 export type ToolDefinition = {
   name: string;
@@ -331,7 +366,14 @@ export class AgencyFunction {
     );
   }
 
+  /** Call the function and return its value. Code that copies the value
+   *  somewhere uses `invokeWithTags`, which also returns the value's tags. */
   async invoke(outerRun: Run, descriptor: CallType): Promise<unknown> {
+    const [value] = await this.invokeWithTags(outerRun, descriptor);
+    return value;
+  }
+
+  async invokeWithTags(outerRun: Run, descriptor: CallType): Promise<ValueWithTags> {
     // Guard every Agency call against runaway recursion. `invoke()` is the
     // single chokepoint all calls pass through, so counting logical nesting
     // here catches the async-recursion case that never trips V8's stack but
@@ -342,14 +384,23 @@ export class AgencyFunction {
     // The host is checked before anything else: a function the run's host
     // cannot serve returns the host's refusal here, and its body, with the
     // handlers the body would push, never begins. See capabilities.ts.
-    return withCallDepth(outerRun, this.name, (run) =>
-      enterCallable(run, this.name, this.capabilities, () => this.run(run, descriptor)),
+    //
+    // The call's record is made here, with the call's run, so the body can
+    // reach this call's record and no other (`CallRecord`).
+    const call: CallRecord = {};
+    const value = await withCallDepth(
+      outerRun,
+      this.name,
+      (run) =>
+        enterCallable(run, this.name, this.capabilities, () => this.run(run, descriptor, call)),
+      { callRecord: call },
     );
+    return [value, call.returnTags];
   }
 
   /** Argument resolution, failure propagation, and the body, under a run
    *  whose host has already been checked. */
-  private async run(run: Run, descriptor: CallType): Promise<unknown> {
+  private async run(run: Run, descriptor: CallType, call: CallRecord): Promise<unknown> {
     let args: unknown[];
     try {
       args = this._isBound
@@ -379,8 +430,83 @@ export class AgencyFunction {
         return propagated;
       }
     }
+    // Filled before the body starts. The body's opening lines store each
+    // argument in its frame with these tags.
+    if (shadow.on) {
+      call.argTags = this.argTagsFor(descriptor, args);
+    }
     // `_fn` may be imported TypeScript that built a Result by hand.
     return normalizeForeignResult(await this._fn(run, ...args));
+  }
+
+  /**
+   * The tags of each argument of this call, by parameter name. A variadic parameter's tags go straight onto
+   * the list that holds its values.
+   *
+   * The tags are bound to parameters by `resolveArgs`, the function that
+   * bound the values, given a descriptor of the same shape with each
+   * argument's tags where its value was. So a tag lands on the parameter its
+   * value landed on, whatever the rules for defaults, aliases, blocks and
+   * variadics are. This runs after the values bound, on the same keys and
+   * counts, so it cannot fail where they did not. If it ever throws, the
+   * call fails: a call that went on without its tags would lose them with
+   * no sign.
+   */
+  private argTagsFor(descriptor: CallType, args: unknown[]): Record<string, TagRecord> | undefined {
+    const tags = descriptor.tags;
+    if (tags === undefined || (tags.args === undefined && tags.named === undefined)) {
+      // No argument of this call has a tag. A bound function's own
+      // arguments may: they were tagged when `.partial()` bound them.
+      return this._isBound ? this.argTagsByName([], args, true) : undefined;
+    }
+    const bound = this.resolveArgs(this.tagDescriptor(descriptor, tags));
+    return this.argTagsByName(bound, args, this._isBound);
+  }
+
+  /** `descriptor` with each argument's tags where its value was. */
+  private tagDescriptor(descriptor: CallType, tags: CallTags): CallType {
+    const positional = (count: number): unknown[] =>
+      Array.from({ length: count }, (_, index) => tags.args?.[index]);
+    if (descriptor.type === "positional") {
+      return { type: "positional", args: positional(descriptor.args.length) };
+    }
+    const named: Record<string, unknown> = {};
+    for (const name of Object.keys(descriptor.namedArgs)) {
+      const value = descriptor.namedArgs[name];
+      // A variadic bound by name: its list's own index tags.
+      named[name] = Array.isArray(value)
+        ? value.map((_, index) => tagsAt(value, index))
+        : tags.named?.[name];
+    }
+    return {
+      type: "named",
+      positionalArgs: positional(descriptor.positionalArgs.length),
+      namedArgs: named,
+      blockArg: descriptor.blockArg === undefined ? undefined : false,
+      // The values were bound with this setting, so the tags are too: a
+      // model's alias key names the same parameter in both.
+      forgiveAliases: descriptor.forgiveAliases,
+    };
+  }
+
+  private argTagsByName(
+    unbound: unknown[],
+    args: unknown[],
+    merge: boolean,
+  ): Record<string, TagRecord> {
+    const slots = merge ? this.mergeWithBound(unbound, (param) => param.boundTags) : unbound;
+    const byName: Record<string, TagRecord> = Object.create(null);
+    this.params.forEach((param, index) => {
+      const slot = slots[index];
+      if (param.variadic && Array.isArray(slot) && Array.isArray(args[index])) {
+        slot.forEach((record, position) => {
+          if (isTagRecord(record)) setTagsAt(args[index], position, record);
+        });
+      } else if (isTagRecord(slot)) {
+        byName[param.name] = slot;
+      }
+    });
+    return byName;
   }
 
   /**
@@ -428,7 +554,10 @@ export class AgencyFunction {
     return bound;
   }
 
-  partial(bindings: Record<string, unknown>): AgencyFunction {
+  partial(
+    bindings: Record<string, unknown>,
+    tags: Record<string, TagRecord | undefined> = {},
+  ): AgencyFunction {
     if (Object.keys(bindings).length === 0) return this;
 
     // Single pass: validate bindings against full param list. Variadic
@@ -455,7 +584,7 @@ export class AgencyFunction {
     // Build new params with bound values set
     const newParams = this.params.map((p) => {
       if (p.name in bindings) {
-        return { ...p, isBound: true, boundValue: bindings[p.name] };
+        return { ...p, isBound: true, boundValue: bindings[p.name], boundTags: tags[p.name] };
       }
       return p;
     });
@@ -565,12 +694,15 @@ export class AgencyFunction {
     return this.#derive({ name: newName, toolDefinition: newToolDef });
   }
 
-  private mergeWithBound(unboundArgs: unknown[]): unknown[] {
+  private mergeWithBound(
+    unboundArgs: unknown[],
+    boundSlot: (param: FuncParam) => unknown = (param) => param.boundValue,
+  ): unknown[] {
     const fullArgs: unknown[] = [];
     let unboundIdx = 0;
     for (const param of this.params) {
       if (param.isBound) {
-        fullArgs.push(param.boundValue);
+        fullArgs.push(boundSlot(param));
       } else {
         fullArgs.push(unboundArgs[unboundIdx++]);
       }

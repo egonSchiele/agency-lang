@@ -8,6 +8,7 @@ import type { Run } from "./asyncContext.js";
 import { AbortedResult } from "./abortedResult.js";
 import { AgencyAbort, AgencyCancelledError, makeAbortCause } from "./errors.js";
 import { State } from "./state/stateStack.js";
+import { tagsAt, tagsAtForWrite } from "./state/shadowMetadata.js";
 
 const run = {} as Run;
 
@@ -194,5 +195,29 @@ describe("__checkParams", () => {
     expect(isFailure(halted) && halted.error).toBe(
       'Argument "amount" of setCount was refused: expected -5 to be > 0',
     );
+  });
+});
+
+describe("__checkParams and tags", () => {
+  it("keeps the tags of a parameter whose check hands back the same value", async () => {
+    const frame = { args: { count: 3 } };
+    tagsAtForWrite(frame.args, "count").kind = "credential";
+    await __checkParams(run, stubRunner(), frame, "plan", { count: number }, ["count"]);
+    expect(tagsAt(frame.args, "count")).toEqual({ kind: "credential" });
+  });
+
+  it("removes the tags when the check made a new value", async () => {
+    const frame = { args: { spec: { type: "daily", extra: 1 } } };
+    tagsAtForWrite(frame.args, "spec").kind = "credential";
+    const checks: ParamChecks = {
+      spec: {
+        typeText: '{ type: "daily" }',
+        // zod builds a new record, without `extra`.
+        validate: (_run, value) => __validateType(value, z.object({ type: z.literal("daily") })),
+      },
+    };
+    await __checkParams(run, stubRunner(), frame, "plan", checks, ["spec"]);
+    expect(frame.args.spec).toEqual({ type: "daily" });
+    expect(tagsAt(frame.args, "spec")).toBeUndefined();
   });
 });

@@ -370,6 +370,8 @@ export interface TsRunnerExitMatch {
   kind: "runnerExitMatch";
   matchId: number;
   value: TsNode;
+  /** The tags of `value`, when it can have any (valueTags.ts). */
+  tags?: TsNode;
 }
 
 /** runner.loop(id, items, async (item, index, runner) => { body }) */
@@ -379,6 +381,9 @@ export interface TsRunnerLoop {
   items: TsNode;
   itemVar: string;
   indexVar?: string;
+  /** The name the body gives the record of the current round, which holds
+   *  the tags of the loop's variables (valueTags.ts). */
+  roundVar?: string;
   body: TsNode[];
 }
 
@@ -403,6 +408,9 @@ export interface TsRunnerPipe {
   target: TsNode;
   input: TsNode;
   fn: TsNode;
+  /** `[container, key]` of `target`, so the runner can clear the tags an
+   *  earlier value left there (valueTags.ts). */
+  targetTags?: TsNode;
 }
 
 /** No-op node — produces no output. Used for AST nodes handled elsewhere (e.g. imports collected in a separate pass). */

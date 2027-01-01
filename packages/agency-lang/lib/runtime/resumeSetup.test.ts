@@ -1,3 +1,4 @@
+import { tagsAt, tagsAtForWrite } from "./state/shadowMetadata.js";
 import { describe, expect, it } from "vitest";
 import { defaultHost } from "#default-host";
 import { makeCheckpoint } from "./checkpointTestHelpers.js";
@@ -50,6 +51,24 @@ describe("resume setup", () => {
       values: { name: "after" },
     });
     expect(globals.get("fixture.agency", "enabled")).toBe(true);
+  });
+
+  it("removes the tags of a global it overrides", () => {
+    const checkpoint = makeCheckpoint({}, { name: "before" });
+    checkpoint.moduleId = "fixture.agency";
+    const globals = GlobalStore.fromJSON(checkpoint.globals);
+    globals.set("fixture.agency", "key", "sk-old");
+    tagsAtForWrite(globals.moduleRecord("fixture.agency"), "key").kind = "credential";
+    const target = {
+      stateStack: StateStack.fromJSON(checkpoint.stack),
+      globals,
+      _pendingArgOverrides: undefined,
+    };
+
+    applyRestoreOverrides(target, checkpoint, { globals: { key: "sk-new" } });
+
+    expect(globals.get("fixture.agency", "key")).toBe("sk-new");
+    expect(tagsAt(globals.moduleRecord("fixture.agency"), "key")).toBeUndefined();
   });
 
   it("queues argument overrides only for a paused function frame", () => {

@@ -6,23 +6,45 @@ description: "Tag values and redact them in state logs."
 # tag
 
 ```ts
-import { redact } from "std::tag"
+import { redact, tag, getTags } from "std::tag"
 
-def hideSecret(apiKey: string) {
-  redact(apiKey)
+def callApi(apiKey: string) {
+  const key: string = redact(apiKey)
+  return fetch("https://api.example.com", headers: { key: key })
+}
+
+node main() {
+  const city: string = tag("Rome", "kind", "capital")
+  print(getTags(city))     // { kind: "capital" }
 }
 ```
 
-`redact` replaces a tagged value with `[REDACTED]` in state logs.
-Pass a label to choose a different marker.
+A tag belongs to a variable, a record field, or a list item, not to the value
+stored there. Two variables holding equal strings have separate tags.
 
-Primitive tags follow equal values: tagging one "secret" tags other equal
-strings in the branch. Object and array tags follow their references,
-so two objects with equal fields can have different tags.
+Every function here that changes tags returns its first argument with the
+new tags. Assign the result to keep them:
 
-Tags on primitives, extensible plain objects, and arrays survive forks and
-checkpoint resume. Other objects, including ones already frozen when tagged,
-use branch-local storage. Tags do not appear in ordinary JSON output.
+```ts
+let city = "Rome"
+city = tag(city, "kind", "capital")     // `city` now has the tag
+tag(city, "visited", true)              // the result is dropped: nothing changes
+```
+
+A copy takes the tags with it: an assignment, a record or list literal, an
+argument, a returned variable. A computed value, such as an interpolated
+string, has no tags. List methods such as `sort` and `reverse` move values
+and leave the tags in place.
+
+These functions take and return `any`, so write the type of the variable you
+assign to, as `const city: string = tag(...)` does above.
+
+`redact` also replaces the value with `[REDACTED]` in state logs, wherever
+that value appears, whether or not you keep the result. Pass a label to choose
+a different marker.
+
+Tags survive forks and checkpoint resume. Tags do not appear in ordinary JSON
+output. See the Tags and Redaction guide for the full rules.
 
 ## Functions
 
@@ -32,8 +54,9 @@ use branch-local storage. Tags do not appear in ordinary JSON output.
 tag(value: any, key: string, val: any = true): any
 ```
 
-Attach a tag to a value and return its current tags.
-  Primitives share tags by value; objects use reference identity.
+Return `value` with a tag attached. Assign the result to a variable to keep
+  the tag: `city = tag(city, "kind", "capital")`. Copies of that variable
+  carry the tag.
 
 **Parameters:**
 
@@ -45,7 +68,7 @@ Attach a tag to a value and return its current tags.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L26))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L48))
 
 ### setTags
 
@@ -53,7 +76,8 @@ Attach a tag to a value and return its current tags.
 setTags(value: any, tags: any): any
 ```
 
-Attach the entries of a tag object to a value and return its current tags.
+Return `value` with the entries of a tag object attached. Assign the result
+  to a variable to keep the tags.
 
 **Parameters:**
 
@@ -64,7 +88,7 @@ Attach the entries of a tag object to a value and return its current tags.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L34))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L58))
 
 ### getTags
 
@@ -72,7 +96,8 @@ Attach the entries of a tag object to a value and return its current tags.
 getTags(value: any): any
 ```
 
-Return a value's tags, or an empty object if it has none.
+Return the tags of the variable, field, or list item passed as `value`,
+  or an empty object if it has none.
 
 The returned object is a shallow copy; nested tag values remain shared.
 
@@ -84,7 +109,7 @@ The returned object is a shallow copy; nested tag values remain shared.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L42))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L68))
 
 ### redact
 
@@ -92,7 +117,8 @@ The returned object is a shallow copy; nested tag values remain shared.
 redact(value: any, label: string = ""): any
 ```
 
-Mark a value for replacement in state logs and return its current tags.
+Hide a value in state logs, and return it with a `redact` tag. Every equal
+  value is hidden in the logs, whether or not the result is kept.
 
 **Parameters:**
 
@@ -103,7 +129,7 @@ Mark a value for replacement in state logs and return its current tags.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L49))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L76))
 
 ### removeTag
 
@@ -111,7 +137,7 @@ Mark a value for replacement in state logs and return its current tags.
 removeTag(value: any, key: string): any
 ```
 
-Remove a single tag from a value. Returns the value's remaining tags.
+Return `value` without one tag. Assign the result to keep the change.
 
 **Parameters:**
 
@@ -122,7 +148,7 @@ Remove a single tag from a value. Returns the value's remaining tags.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L59))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L88))
 
 ### removeAllTags
 
@@ -130,7 +156,7 @@ Remove a single tag from a value. Returns the value's remaining tags.
 removeAllTags(value: any): any
 ```
 
-Remove all tags from a value. Returns an empty object.
+Return `value` with no tags. Assign the result to keep the change.
 
 **Parameters:**
 
@@ -140,4 +166,4 @@ Remove all tags from a value. Returns an empty object.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L64))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L94))

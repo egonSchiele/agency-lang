@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -215,10 +215,14 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.cp = await __call(__run, checkpoint, {
+const [__value, __valueTags] = await __callWithTags(__run, checkpoint, {
             type: "positional",
             args: []
           });
+__stack.locals.cp = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "cp", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.cp)) {
             runner.halt({
               ...__state,
@@ -232,11 +236,17 @@ if (isAborted(__stack.locals.cp)) {
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.x = 1;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "x", undefined)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, restore, {
             type: "positional",
-            args: [__stack.locals.cp, {}]
+            args: [__stack.locals.cp, {}],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "cp"), undefined]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

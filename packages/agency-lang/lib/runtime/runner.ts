@@ -1,4 +1,12 @@
 import { withThreadEndHooksEvents } from "./threadEndHooksEvents.js";
+import {
+  setTagsAt,
+  shadow,
+  tagsAt,
+  type TagRecord,
+  type TagSubject,
+  type ValueWithTags,
+} from "./state/shadowMetadata.js";
 import { nanoid } from "nanoid";
 import type { GlobalStore } from "./state/globalStore.js";
 import { assertUsable, withChildRun, type Run } from "./asyncContext.js";
@@ -381,8 +389,12 @@ export class Runner {
 
   /** Yield `value` from a match arm: store it as the match result and skip
    *  everything until the owning ifElse (matchId) consumes the flag. */
-  exitMatch(matchId: number, value: unknown): void {
+  exitMatch(matchId: number, value: unknown, tags?: TagRecord): void {
     this.frame.locals[matchValName(matchId)] = value;
+    if (shadow.on) {
+      // With no tags this clears what an earlier pass through the match left.
+      setTagsAt(this.frame.locals, matchValName(matchId), tags);
+    }
     this._matchExit = matchId;
   }
 
@@ -749,7 +761,17 @@ export class Runner {
 
   // ── Specialized: pipe ──
 
-  async pipe(id: number, run: Run, input: any, fn: (value: any, run: Run) => any): Promise<any> {
+  async pipe(
+    id: number,
+    run: Run,
+    input: any,
+    // One stage: it gets the piped value with its tags, and returns what it
+    // made with the tags of that (`__pipeBind`).
+    fn: (value: any, run: Run, valueTags: TagRecord | undefined) => Promise<ValueWithTags>,
+    // Where the result is assigned. It is a new value, so the tags an
+    // earlier value left there are cleared when the stage has run.
+    target?: TagSubject,
+  ): Promise<any> {
     this.beforeStep();
     if (this.shouldSkip()) return input;
     await this.pauseIfRequested(id, run);
@@ -761,10 +783,13 @@ export class Runner {
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
     const stage = await this.stoppable(id, run, (stepRun) =>
-      __pipeBind(input, (value: any) => fn(value, stepRun)),
+      __pipeBind(input, (value, valueTags) => fn(value, stepRun, valueTags)),
     );
     if (stage.stopped) return input;
     const result = stage.value;
+    if (shadow.on && target !== undefined) {
+      setTagsAt(target[0], target[1], undefined);
+    }
     this.frame.locals[`__pipe_result_${this.stepPath(id)}`] = result;
 
     if (hasInterrupts(result)) {
@@ -1213,7 +1238,16 @@ export class Runner {
       | Record<string, any>
       | ((run: Run) => any[] | Record<string, any> | Promise<any[] | Record<string, any>>),
     // Second arg is the numeric index for arrays, or the value for records.
-    callback: (item: any, second: any, runner: Runner, run: Run) => Promise<void>,
+    // `round` is the record of the current round. The tags of `item` and
+    // `second` are kept on its fields, which is where compiled code reads
+    // the tags of a loop's variables from (valueTags.ts).
+    callback: (
+      item: any,
+      second: any,
+      runner: Runner,
+      run: Run,
+      round: { item: any; second: any },
+    ) => Promise<void>,
   ): Promise<void> {
     throwIfPauseTaken(this.ctx);
     if (this.shouldSkip()) return;
@@ -1291,8 +1325,21 @@ export class Runner {
         // Stored every round, and again on a resume, so that a round which
         // pauses twice saves the item the body was given and not the copy
         // that came back from the first checkpoint.
-        this.frame.locals[roundKey] = { item, second };
-        await this.runInScope(run, (stepRun) => callback(item, second, this, stepRun));
+        const round = { item, second };
+        if (shadow.on) {
+          // A saved item keeps the tags it was saved with. A live one takes
+          // the tags of where it was read from. In a list that is the item,
+          // and the second variable is an index, which has none. In a
+          // record the first variable is a key, which has none, and the
+          // second is the value at that key.
+          const liveItemTags = isRecord ? undefined : tagsAt(iterable, i);
+          const liveSecondTags = isRecord ? tagsAt(items_, item) : undefined;
+          const secondIsSaved = resuming && second === saved?.second;
+          setTagsAt(round, "item", useSaved ? tagsAt(saved, "item") : liveItemTags);
+          setTagsAt(round, "second", secondIsSaved ? tagsAt(saved, "second") : liveSecondTags);
+        }
+        this.frame.locals[roundKey] = round;
+        await this.runInScope(run, (stepRun) => callback(item, second, this, stepRun, round));
       } finally {
         this.path.pop();
       }

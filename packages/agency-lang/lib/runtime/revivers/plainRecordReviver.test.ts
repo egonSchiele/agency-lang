@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { AgencyFunction, type FuncParam } from "../agencyFunction.js";
 import { createTool } from "../createdTool.js";
-import { attachTag, readTag } from "../state/tagSymbol.js";
+import { objectRedaction, setObjectRedaction, setTagsAt, tagsAt } from "../state/shadowMetadata.js";
 import { deepClone } from "../utils.js";
 import { functionRefReviver, reviveNative, taggedValueText, toTaggedJSON } from "./index.js";
 
@@ -61,12 +61,14 @@ describe("a record that looks like something the runtime wrote", () => {
     });
   }
 
-  it("keeps its redact tag", () => {
+  it("keeps its log marker and the tags of its fields", () => {
     const record = { __nativeType: "FunctionRef", name: "deleteListNow", module: MODULE };
-    attachTag(record, { redact: true });
+    setObjectRedaction(record, true);
+    setTagsAt(record, "name", { source: "user" });
     for (const copy of [deepClone({ record }), saveAndLoad({ record })]) {
       expect(copy.record).toMatchObject(record);
-      expect(readTag(copy.record)).toEqual({ redact: true });
+      expect(objectRedaction(copy.record)).toBe(true);
+      expect(tagsAt(copy.record, "name")).toEqual({ source: "user" });
     }
   });
 

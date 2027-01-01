@@ -142,7 +142,7 @@ describe("safeStatelogValue", () => {
     // redaction replacer would leak the branch value into forkBranchEnd.
     const gs = new GlobalStore();
     const secret = { apiKey: "sk-secret" };
-    gs.setTag(secret, "redact", true);
+    gs.markRedacted(secret);
     const out = safeStatelogValue({ wrapped: secret }, undefined) as {
       wrapped: object;
     };
@@ -167,7 +167,7 @@ describe("safeStatelogValue", () => {
     // payload — big enough to truncate, with the secret inside the cap.
     const gs = new GlobalStore();
     const secret = { apiKey: "sk-oversized-secret" };
-    gs.setTag(secret, "redact", true);
+    gs.markRedacted(secret);
     const out = safeStatelogValue({ secret, filler: "x".repeat(5000) }, gs);
     expect(typeof out).toBe("string");
     expect(out).toMatch(/…\[truncated\]$/);
@@ -178,7 +178,7 @@ describe("safeStatelogValue", () => {
   it("redacts the small-path clone in place when it is handed the tag store", () => {
     const gs = new GlobalStore();
     const secret = { apiKey: "sk-small-secret" };
-    gs.setTag(secret, "redact", true);
+    gs.markRedacted(secret);
     const out = safeStatelogValue({ secret, other: 1 }, gs) as Record<string, unknown>;
     expect(out.secret).toBe("[REDACTED]");
     expect(out.other).toBe(1);
@@ -1775,9 +1775,9 @@ describe("a resumed step that stops again", () => {
           askFrame.locals.what = value;
           if (answered) {
             stack.release(askFrame);
-            return "answer";
+            return ["answer", undefined];
           }
-          return [interrupt({ message: "go on?", effect: "demo::ask" } as any)];
+          return [[interrupt({ message: "go on?", effect: "demo::ask" } as any)], undefined];
         });
         await runner.step(2, stepRun, async () => {});
       }),
@@ -1944,7 +1944,8 @@ describe("Runner — a call that pauses in part of a statement", () => {
     ],
     [
       "a stage of a pipe",
-      (runner, id, ask) => runner.pipe(id, testRun(), "input", (_value, run) => ask(run)),
+      (runner, id, ask) =>
+        runner.pipe(id, testRun(), "input", async (_value, run) => [await ask(run), undefined]),
     ],
   ];
 

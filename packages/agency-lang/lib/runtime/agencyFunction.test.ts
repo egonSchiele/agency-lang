@@ -6,6 +6,7 @@ import { runInTestContext, type Run } from "./asyncContext.js";
 import { makeMockCtx } from "./__tests__/testHelpers.js";
 import { ThreadStore } from "./state/threadStore.js";
 import { CallDepthExceededError } from "./errors.js";
+import { shadow } from "./state/shadowMetadata.js";
 import { testRun, withTestFrame } from "./__tests__/testHelpers.js";
 
 // These tests call runtime functions that keep a value on the frame.
@@ -1276,5 +1277,46 @@ describe("sourceFile", () => {
     expect(derived.map((fn) => fn.sourceFile)).toEqual(
       derived.map(() => "/proj/agent/shout.agency"),
     );
+  });
+});
+
+describe("the tags of a call's arguments", () => {
+  // What the body of the called function was handed: the tags of its
+  // arguments, by parameter name.
+  function functionThatReportsItsArgTags() {
+    return new AgencyFunction({
+      name: "testFn",
+      module: "test.agency",
+      fn: async (run: Run) => ({ ...run.callRecord?.argTags }),
+      params: [
+        {
+          name: "baseUrl",
+          hasDefault: false,
+          defaultValue: undefined,
+          variadic: false,
+          aliases: ["url"],
+        },
+      ],
+      toolDefinition: null,
+    });
+  }
+
+  it("land on the parameter when the caller used the parameter's alias", async () => {
+    const before = shadow.on;
+    shadow.on = true;
+    try {
+      // The values bind with the alias forgiven, so the tags must too.
+      // Binding the tags without it threw, and the call went on with none.
+      const argTags = await functionThatReportsItsArgTags().invoke(testRun(), {
+        type: "named",
+        positionalArgs: [],
+        namedArgs: { url: "https://a" },
+        forgiveAliases: true,
+        tags: { named: { url: { source: "env" } } },
+      });
+      expect(argTags).toEqual({ baseUrl: { source: "env" } });
+    } finally {
+      shadow.on = before;
+    }
   });
 });

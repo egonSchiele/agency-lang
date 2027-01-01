@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { GlobalStore } from "./state/globalStore.js";
+import { setTagsAt } from "./state/shadowMetadata.js";
 import {
   BINARY_OMIT_MIN_LENGTH,
   makeScrubReplacer,
@@ -83,11 +84,14 @@ describe("redactRule", () => {
     expect(roundtrip({ secret }, gs)).toEqual({ secret: "[REDACTED]" });
   });
 
-  it("does not redact a tag whose redact value is not true", () => {
+  it("logs a value that was never redacted as it is", () => {
+    // A tag on a variable is not a redaction: only `markRedacted` adds a
+    // value to the list the logs consult.
     const gs = new GlobalStore();
-    gs.setTag("x", "redact", false);
-    gs.setTag("y", "color", "blue");
-    expect(roundtrip({ a: "x", b: "y" }, gs)).toEqual({ a: "x", b: "y" });
+    const holder = { a: "x", b: "y" };
+    setTagsAt(holder, "a", { color: "blue" });
+    gs.markRedacted("other");
+    expect(roundtrip(holder, gs)).toEqual({ a: "x", b: "y" });
   });
 
   // The v1 whole-values-only boundary was deliberately widened: a redacted

@@ -4,6 +4,8 @@ import type { AccessChainElement, ValueAccess } from "../../types/access.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { ts } from "../../ir/builders.js";
 import type { ScopeManager } from "./scopeManager.js";
+import type { AssignmentTarget } from "./assignmentEmitter.js";
+import type { CompiledValue, TagLocation } from "./valueTags.js";
 
 /**
  * Callbacks PipeChainEmitter needs from the parent TypeScriptBuilder.
@@ -25,6 +27,10 @@ export type PipeChainEmitterDeps = {
     accessChain?: AccessChainElement[],
   ) => TsNode;
   buildStateConfig: () => TsNode | undefined;
+  /** An expression compiled for a copy: its value with its tags. */
+  compileValue: (node: AgencyNode) => CompiledValue;
+  /** Where an assignment's target keeps its tags, or null. */
+  targetLocation: (target: AssignmentTarget) => TagLocation | null;
   /**
    * Build a zod validation schema string for a VariableType taken from
    * user source. Must deep-resolve generic aliases before lowering, just
@@ -47,6 +53,30 @@ export type PipeChainEmitterDeps = {
  *   - {@link expand}           — turn an assignment + stages into runner nodes
  *   - {@link bind}             — lower a bare `lhs |> rhs` expression
  */
+/**
+ * A stage is a function of the piped value and its tags, and returns what
+ * it made together with the tags of that (`__pipeBind` in the runtime):
+ *
+ *     async (__pipeArg, __pipeTags) => await __callWithTags(__run, f, { … })
+ */
+const STAGE_PARAMS = [{ name: "__pipeArg" }, { name: "__pipeTags" }];
+
+/**
+ * The descriptor of a stage's call: the piped value as its one argument,
+ * with the tags it arrived with.
+ */
+function pipeStageDescriptor(): TsNode {
+  return ts.obj({
+    type: ts.str("positional"),
+    args: ts.arr([ts.id("__pipeArg")]),
+    tags: ts.ternary(
+      ts.raw("__shadow.on"),
+      ts.obj({ args: ts.arr([ts.id("__pipeTags")]) }),
+      ts.id("undefined"),
+    ),
+  });
+}
+
 export class PipeChainEmitter {
   private counter = 0;
 
@@ -74,7 +104,7 @@ export class PipeChainEmitter {
 
   /**
    * Lower a bare pipe expression `left |> stage` (not an assignment) into
-   * `await __pipeBind(left, async (__pipeArg) => stage(__pipeArg))`.
+   * `await __pipeBind(left, async (__pipeArg, __pipeTags) => stage(__pipeArg))`.
    */
   bind(leftIR: TsNode, stage: Expression): TsNode {
     return ts.await(ts.call(ts.raw("__pipeBind"), [leftIR, this.buildPipeLambda(stage)]));
@@ -99,6 +129,7 @@ export class PipeChainEmitter {
       stmt.variableName,
       stmt.accessChain,
     );
+    const targetLocation = this.deps.targetLocation(stmt);
     const nodes: TsNode[] = [];
 
     nodes.push(
@@ -126,6 +157,10 @@ export class PipeChainEmitter {
         target: targetVar,
         input: tempVar,
         fn: this.buildPipeLambda(stages[lastIdx]),
+        targetTags:
+          targetLocation === null
+            ? undefined
+            : ts.arr([targetLocation.container, targetLocation.key]),
       }),
     );
 
@@ -144,9 +179,34 @@ export class PipeChainEmitter {
 
   // ── Internal: arrow-function construction per stage ──
 
-  private buildPipeLambda(stage: Expression): TsNode {
-    const pipeArg = ts.raw("__pipeArg");
+  /** `await __callWithTags(__run, callee, { args: [__pipeArg] })`: a stage
+   *  that calls `callee` with the piped value, and gives back what it
+   *  returned with its tags. */
+  private stageCall(callee: TsNode): TsNode {
+    return ts.await(
+      ts.runtimeCall({
+        callee,
+        descriptor: pipeStageDescriptor(),
+        config: this.deps.buildStateConfig(),
+        withTags: true,
+      }),
+    );
+  }
 
+  /** `stageCall` for a method, which keeps `receiver` as its `this`. */
+  private stageMethodCall(receiver: TsNode, name: string): TsNode {
+    return ts.await(
+      ts.runtimeMethodCall({
+        receiver,
+        name,
+        descriptor: pipeStageDescriptor(),
+        config: this.deps.buildStateConfig(),
+        withTags: true,
+      }),
+    );
+  }
+
+  private buildPipeLambda(stage: Expression): TsNode {
     if (stage.type === "valueAccess") {
       const lastElement = stage.chain[stage.chain.length - 1];
 
@@ -154,12 +214,8 @@ export class PipeChainEmitter {
       // call the method first to produce a function, then invoke with piped value
       if (lastElement?.kind === "methodCall" && lastElement.functionCall.arguments.length > 0) {
         const fnExpr = this.deps.processNode(stage);
-        const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
-        const config = this.deps.buildStateConfig();
-        const callArgs: TsNode[] = [fnExpr, descriptor];
-        if (config) callArgs.push(config);
-        const callExpr = ts.call(ts.id("__call"), [ts.runtime.run, ...callArgs]);
-        return ts.arrowFn([{ name: "__pipeArg" }], ts.await(callExpr), { async: true });
+        const callExpr = this.stageCall(fnExpr);
+        return ts.arrowFn(STAGE_PARAMS, callExpr, { async: true });
       }
 
       // No placeholder: bare method/property reference — use __callMethod to preserve `this`
@@ -172,57 +228,56 @@ export class PipeChainEmitter {
             ? lastEl.functionCall.functionName
             : null;
       if (propName) {
-        const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
-        const config = this.deps.buildStateConfig();
-        const callArgs: TsNode[] = [receiver, ts.str(propName), descriptor];
-        if (config) callArgs.push(config);
-        const callExpr = ts.call(ts.id("__callMethod"), [ts.runtime.run, ...callArgs]);
-        return ts.arrowFn([{ name: "__pipeArg" }], ts.await(callExpr), { async: true });
+        const callExpr = this.stageMethodCall(receiver, propName);
+        return ts.arrowFn(STAGE_PARAMS, callExpr, { async: true });
       }
       // Fallback for non-property access (e.g. index): use __call
       const callee = this.deps.processNode(stage);
-      const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
-      const config = this.deps.buildStateConfig();
-      const callArgs: TsNode[] = [callee, descriptor];
-      if (config) callArgs.push(config);
-      const callExpr = ts.call(ts.id("__call"), [ts.runtime.run, ...callArgs]);
-      return ts.arrowFn([{ name: "__pipeArg" }], ts.await(callExpr), { async: true });
+      const callExpr = this.stageCall(callee);
+      return ts.arrowFn(STAGE_PARAMS, callExpr, { async: true });
     }
 
     if (stage.type === "variableName" || stage.type === "functionCall") {
-      return ts.arrowFn([{ name: "__pipeArg" }], this.buildPipeStageBody(stage), { async: true });
+      return ts.arrowFn(STAGE_PARAMS, this.buildPipeStageBody(stage), { async: true });
     }
 
     if (stage.type === "binOpExpression" && stage.operator === "catch") {
-      const innerBody = this.buildPipeStageBody(stage.left);
-      const fallback = this.deps.processNode(stage.right as AgencyNode);
-      const wrapped = ts.await(
-        ts.call(ts.id("__catchResult"), [
-          innerBody,
-          ts.arrowFn([], ts.statements([ts.return(fallback)]), { async: true }),
-        ]),
-      );
-      return ts.arrowFn([{ name: "__pipeArg" }], wrapped, { async: true });
+      return ts.arrowFn(STAGE_PARAMS, this.catchStageBody(stage), { async: true });
     }
 
     throw new Error(`Invalid pipe stage type: ${stage.type}`);
   }
 
   /**
+   * `stage catch fallback` as a pipe stage. The stage's call gives a
+   * Result. A success is unwrapped to its value and that value's tags, and
+   * a failure gives the fallback with the fallback's tags.
+   */
+  private catchStageBody(stage: BinOpExpression): TsNode {
+    const fallback = this.deps.compileValue(stage.right);
+    const fallbackFn = ts.arrowFn(
+      [],
+      ts.statements([
+        ...fallback.get,
+        ts.return(ts.arr([fallback.value, fallback.tags ?? ts.id("undefined")])),
+      ]),
+      { async: true },
+    );
+    return ts.statements([
+      ts.constDecl("[__staged]", this.buildPipeStageBody(stage.left)),
+      ts.return(ts.call(ts.id("__catchResultWithTags"), [ts.id("__staged"), fallbackFn])),
+    ]);
+  }
+
+  /**
    * Build the body expression for a pipe stage (without the outer arrow
-   * function wrapper). Returns `await __call(...)` — the caller wraps this
-   * in an arrow function or `__catchResult(...)`.
+   * function wrapper). Returns `await __callWithTags(...)`, which gives
+   * the value and its tags — the caller wraps this in an arrow function.
    */
   private buildPipeStageBody(stage: Expression): TsNode {
-    const pipeArg = ts.raw("__pipeArg");
-
     if (stage.type === "variableName") {
       const callee = this.deps.processNode(stage);
-      const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
-      const config = this.deps.buildStateConfig();
-      const callArgs: TsNode[] = [callee, descriptor];
-      if (config) callArgs.push(config);
-      return ts.await(ts.call(ts.id("__call"), [ts.runtime.run, ...callArgs]));
+      return this.stageCall(callee);
     }
 
     if (stage.type === "functionCall") {
@@ -236,11 +291,7 @@ export class PipeChainEmitter {
       if (lastElement?.kind === "methodCall" && lastElement.functionCall.arguments.length > 0) {
         // e.g. map.partial(func: \x -> x * 2) — call the method, then invoke result with piped value
         const fnExpr = this.deps.processNode(stage);
-        const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
-        const config = this.deps.buildStateConfig();
-        const callArgs: TsNode[] = [fnExpr, descriptor];
-        if (config) callArgs.push(config);
-        return ts.await(ts.call(ts.id("__call"), [ts.runtime.run, ...callArgs]));
+        return this.stageCall(fnExpr);
       }
       // Bare method/property reference — use __callMethod
       const receiver = this.processValueAccessPartial(stage);
@@ -252,18 +303,10 @@ export class PipeChainEmitter {
             ? lastEl.functionCall.functionName
             : null;
       if (propName) {
-        const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
-        const config = this.deps.buildStateConfig();
-        const callArgs: TsNode[] = [receiver, ts.str(propName), descriptor];
-        if (config) callArgs.push(config);
-        return ts.await(ts.call(ts.id("__callMethod"), [ts.runtime.run, ...callArgs]));
+        return this.stageMethodCall(receiver, propName);
       }
       const callee = this.deps.processNode(stage);
-      const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
-      const config = this.deps.buildStateConfig();
-      const callArgs: TsNode[] = [callee, descriptor];
-      if (config) callArgs.push(config);
-      return ts.await(ts.call(ts.id("__call"), [ts.runtime.run, ...callArgs]));
+      return this.stageCall(callee);
     }
 
     throw new Error(`Unsupported pipe stage type in catch: ${stage.type}`);

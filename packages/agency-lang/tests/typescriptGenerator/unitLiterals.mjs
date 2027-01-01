@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -216,24 +216,45 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.a = 30000;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "a", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.b = 500;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "b", undefined)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
 __stack.locals.c = 5;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "c", undefined)
+          }
         });
         await runner.step(4, __run, async (runner, __run) => {
 __stack.locals.d = 7200000;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "d", undefined)
+          }
         });
         await runner.step(5, __run, async (runner, __run) => {
 __stack.locals.e = 604800000;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "e", undefined)
+          }
         });
         await runner.step(6, __run, async (runner, __run) => {
 __stack.locals.f = 604800000;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "f", undefined)
+          }
         });
         await runner.step(7, __run, async (runner, __run) => {
 __stack.locals.g = 500;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "g", undefined)
+          }
         });
         await runner.step(8, __run, async (runner, __run) => {
 runner.halt({

@@ -4,6 +4,7 @@ import type { AccessChainElement } from "../../types/access.js";
 import type { FunctionCall } from "../../types/function.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { $, ts } from "../../ir/builders.js";
+import type { CompiledValue, ValueTags } from "./valueTags.js";
 
 /** What an assignment writes to: `x`, or a field such as `task.summary`. */
 export type AssignmentTarget = Pick<
@@ -26,8 +27,12 @@ export type AssignmentEmitterDeps = {
   /** Resolve a relative block depth to the owning block's frame binding
    *  (`__bframe_<blockName>`), or undefined for the current block. */
   resolveBlockFrameVar: (blockDepth: number) => string | undefined;
+  /** Decides where a target's tags are kept (valueTags.ts). */
+  tags: () => ValueTags;
   /** True when the name means a `for` loop's variable at this point. */
   isLoopVar: (name: string) => boolean;
+  /** The name of a `const` the current statement can keep a value in. */
+  statementTemp: (name: string) => string;
 };
 
 /**
@@ -53,30 +58,48 @@ export class AssignmentEmitter {
   constructor(private deps: AssignmentEmitterDeps) {}
 
   /**
-   * Assign a value to a scoped variable.
+   * Assign a value to a scoped variable, and store the value's tags with it.
    *
    * - Global scope, no access chain → `__ctx.globals.set(moduleId, name, value)`
    * - Slice as the last access element → array `.splice(...)` call
    * - Otherwise → ordinary `lhs = value`
+   *
+   * `compiled` is the value with its tags (valueTags.ts). Its `get` lines
+   * come first: for a call they are where the value and its tags are read.
    */
   scopedAssign(
     scope: ScopeType,
     varName: string,
-    value: TsNode,
-    accessChain?: AccessChainElement[],
+    compiled: CompiledValue,
+    accessChain: AccessChainElement[] = [],
     blockDepth = 0,
   ): TsNode {
-    if (
-      accessChain &&
-      accessChain.length > 0 &&
-      accessChain[accessChain.length - 1].kind === "slice"
-    ) {
-      return this.sliceAssign(scope, varName, value, accessChain, blockDepth);
+    const target: AssignmentTarget = { scope, variableName: varName, accessChain, blockDepth };
+    const lines = [...compiled.get, ...this.assignLines(target, compiled)];
+    return lines.length === 1 ? lines[0] : ts.statements(lines);
+  }
+
+  /** The assignment and the lines that store the tags, without `get`. */
+  private assignLines(target: AssignmentTarget, compiled: CompiledValue): TsNode[] {
+    const { scope, variableName, accessChain = [], blockDepth = 0 } = target;
+    if (accessChain[accessChain.length - 1]?.kind === "slice") {
+      // A slice puts the value's items into the list. The items are new
+      // locations, and no tags are kept for them.
+      return [this.sliceAssign(scope!, variableName, compiled.value, accessChain, blockDepth)];
     }
-    if (scope === "global" && (!accessChain || accessChain.length === 0)) {
-      return ts.globalSet(this.deps.moduleId, varName, value);
+    const lhs = this.lhs(scope!, variableName, accessChain, blockDepth);
+    const assign =
+      scope === "global" && accessChain.length === 0
+        ? ts.globalSet(this.deps.moduleId, variableName, compiled.value)
+        : ts.assign(lhs, compiled.value);
+    const location = this.deps.tags().targetLocation(target);
+    if (location === null) {
+      return [assign];
     }
-    return ts.assign(this.lhs(scope, varName, accessChain, blockDepth), value);
+    const stored = this.deps
+      .tags()
+      .storeLines(location, compiled, this.deps.statementTemp("__copyTags"));
+    return [...stored.before, assign, stored.after];
   }
 
   /** Build the assignment target node (no value) for `scope.varName.chain`.
@@ -120,15 +143,14 @@ export class AssignmentEmitter {
           break;
         case "methodCall": {
           const fnCall = el.functionCall;
-          const config = this.deps.buildStateConfig();
-          const callArgs: TsNode[] = [
-            result,
-            ts.str(fnCall.functionName),
-            this.deps.buildCallDescriptor(fnCall),
-          ];
-          if (config) callArgs.push(config);
-          const callExpr = ts.call(ts.id("__callMethod"), [ts.runtime.run, ...callArgs]);
-          result = ts.await(callExpr);
+          result = ts.await(
+            ts.runtimeMethodCall({
+              receiver: result,
+              name: fnCall.functionName,
+              descriptor: this.deps.buildCallDescriptor(fnCall),
+              config: this.deps.buildStateConfig(),
+            }),
+          );
           break;
         }
         case "unwrap":

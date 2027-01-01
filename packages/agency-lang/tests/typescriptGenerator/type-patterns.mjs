@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -203,7 +203,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     value: value
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["value"]);
   if (__overridden !== undefined) {
     value = __stack.args["value"];
@@ -271,7 +271,11 @@ return;
 
 ]);
       await runner.step(4, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.args, "value")) : (undefined));
 __stack.locals.__scrutinee_7 = __stack.args.value;
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__scrutinee_7", __copyTags)
+        }
       });
       await runner.ifElse(5, __run, [
 
@@ -280,9 +284,12 @@ __stack.locals.__scrutinee_7 = __stack.args.value;
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.__armval_2 = `null`;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "__armval_2", undefined)
+              }
             });
 await runner.step(1, __run, async (runner, __run) => {
-runner.exitMatch(1, __stack.locals.__armval_2);
+runner.exitMatch(1, __stack.locals.__armval_2, (__shadow.on ? (__tagsAt(__stack.locals, "__armval_2")) : (undefined)));
 return;
             });
     },
@@ -292,13 +299,20 @@ return;
     condition: async (__run) => __coarseTypeTest(__stack.args.value, "number"),
     body: async (runner, __run) => {
 await runner.step(2, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.args, "value")) : (undefined));
 __stack.locals.n = __stack.args.value;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "n", __copyTags)
+              }
             });
 await runner.step(3, __run, async (runner, __run) => {
 __stack.locals.__armval_3 = `number`;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "__armval_3", undefined)
+              }
             });
 await runner.step(4, __run, async (runner, __run) => {
-runner.exitMatch(1, __stack.locals.__armval_3);
+runner.exitMatch(1, __stack.locals.__armval_3, (__shadow.on ? (__tagsAt(__stack.locals, "__armval_3")) : (undefined)));
 return;
             });
     },
@@ -308,13 +322,20 @@ return;
     condition: async (__run) => isSuccess(__validateType(__stack.args.value, Person)) && !__eq(__stack.args.value, null) && __coarseTypeTest(__stack.args.value, "object"),
     body: async (runner, __run) => {
 await runner.step(5, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.args.value, "name")) : (undefined));
 __stack.locals.name = __stack.args.value.name;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "name", __copyTags)
+              }
             });
 await runner.step(6, __run, async (runner, __run) => {
 __stack.locals.__armval_4 = `person: ${__stack.locals.name}`;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "__armval_4", undefined)
+              }
             });
 await runner.step(7, __run, async (runner, __run) => {
-runner.exitMatch(1, __stack.locals.__armval_4);
+runner.exitMatch(1, __stack.locals.__armval_4, (__shadow.on ? (__tagsAt(__stack.locals, "__armval_4")) : (undefined)));
 return;
             });
     },
@@ -324,13 +345,20 @@ return;
     condition: async (__run) => isSuccess(__validateType(__stack.args.value, z.object({ "tag": z.string() }))),
     body: async (runner, __run) => {
 await runner.step(8, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.args, "value")) : (undefined));
 __stack.locals.p = __stack.args.value;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "p", __copyTags)
+              }
             });
 await runner.step(9, __run, async (runner, __run) => {
 __stack.locals.__armval_5 = `tagged: ${__stack.locals.p.tag}`;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "__armval_5", undefined)
+              }
             });
 await runner.step(10, __run, async (runner, __run) => {
-runner.exitMatch(1, __stack.locals.__armval_5);
+runner.exitMatch(1, __stack.locals.__armval_5, (__shadow.on ? (__tagsAt(__stack.locals, "__armval_5")) : (undefined)));
 return;
             });
     },
@@ -341,9 +369,12 @@ return;
     body: async (runner, __run) => {
 await runner.step(11, __run, async (runner, __run) => {
 __stack.locals.__armval_6 = `other`;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "__armval_6", undefined)
+              }
             });
 await runner.step(12, __run, async (runner, __run) => {
-runner.exitMatch(1, __stack.locals.__armval_6);
+runner.exitMatch(1, __stack.locals.__armval_6, (__shadow.on ? (__tagsAt(__stack.locals, "__armval_6")) : (undefined)));
 return;
             });
     },
@@ -351,6 +382,9 @@ return;
 
 ], undefined, { matchId: 1 });
       await runner.step(6, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __tagsAt(__stack.locals, "__matchval_1"))
+        }
 __functionCompleted = true;
 runner.halt(__nn(__stack.locals.__matchval_1))
 return;
@@ -471,10 +505,14 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __call(__run, describe, {
+const [__value, __valueTags] = await __callWithTags(__run, describe, {
             type: "positional",
             args: [`hi`]
           });
+__stack.locals.__hoist_0 = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -489,7 +527,10 @@ if (isAborted(__stack.locals.__hoist_0)) {
         await runner.step(2, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.__hoist_0]
+            args: [__stack.locals.__hoist_0],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "__hoist_0")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

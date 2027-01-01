@@ -38,6 +38,7 @@ import type { ThreadStore } from "./state/threadStore.js";
 import type { Runner } from "./runner.js";
 import type { HandlerEntry, HandlerFn } from "./types.js";
 import type { CallFrame } from "./callDepth.js";
+import type { CallRecord } from "./state/shadowMetadata.js";
 import type { DecisionScope } from "./decision/collector.js";
 import type { StatelogClient } from "../statelogClient.js";
 import { countRootCalls, type CallCounter } from "./state/calledFrom.js";
@@ -90,6 +91,13 @@ export type Run = {
    * a Runner come into scope).
    */
   runner?: Runner;
+  /**
+   * The record of the Agency call this code is the body of: the tags of its
+   * arguments, and of the value it returns. Every call makes its run with a
+   * new one, and it is never assigned afterwards. See `CallRecord` in
+   * state/shadowMetadata.ts.
+   */
+  callRecord?: CallRecord;
   /**
    * The decision-call collector of the enclosing fork or parallel block
    * and the key of the arm this frame runs in. Absent outside a block.

@@ -1,3 +1,4 @@
+import { Checkpoint } from "../checkpointStore.js";
 import { describe, expect, it } from "vitest";
 import { reviveNative } from "../../revivers/index.js";
 import type { CheckpointEdit } from "./edits.js";
@@ -150,6 +151,28 @@ describe("resolve: setLocal, setArg, setGlobal", () => {
         applied: "mod.x = 3",
       },
     ]);
+  });
+  it("clears the tags the old value left on the variable", () => {
+    const cp = agentShapedCheckpoint();
+    const json = cp.toJSON() as any;
+    json.stack.stack[0].localTags = { answer: { kind: "credential" } };
+    json.globals.tags = { mod: { x: { kind: "credential" } } };
+    const tagged = new Checkpoint(json);
+    expect(resolve({ op: "setLocal", name: "answer", value: "x" }, tagged, AT_ROUND)).toEqual([
+      { jsonPath: [...ROOT, "0", "locals", "answer"], value: "x", applied: 'answer = "x"' },
+      {
+        jsonPath: [...ROOT, "0", "localTags", "answer"],
+        value: undefined,
+        applied: "cleared the tags of answer",
+      },
+    ]);
+    const global = resolve({ op: "setGlobal", name: "x", value: 3 }, tagged, AT_ROUND);
+    expect(global).toHaveLength(2);
+    expect((global as any[])[1]).toEqual({
+      jsonPath: ["globals", "tags", "mod", "x"],
+      value: undefined,
+      applied: "cleared the tags of mod.x",
+    });
   });
 });
 

@@ -1,0 +1,44 @@
+{
+  "tests": [
+    {
+      "nodeName": "results",
+      "input": "",
+      "expectedOutput": "{\"unwrapped\":{\"kind\":\"credential\"},\"caught\":{\"kind\":\"credential\"},\"piped\":{\"kind\":\"credential\"},\"compound\":{\"kind\":\"credential\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "callsAndBlocks",
+      "input": "",
+      "expectedOutput": "{\"fromBlock\":{\"kind\":\"credential\"},\"bound\":{\"first\":{\"kind\":\"credential\"},\"second\":{}},\"global\":{\"kind\":\"credential\"},\"fromGlobal\":{\"kind\":\"credential\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "sender",
+      "input": "",
+      "expectedOutput": "{\"field\":{\"kind\":\"credential\"},\"arg\":{\"kind\":\"credential\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "branches",
+      "input": "",
+      "expectedOutput": "{\"first\":{\"kind\":\"credential\"},\"second\":{},\"inBranch\":{\"kind\":\"credential\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

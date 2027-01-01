@@ -10,6 +10,7 @@ import { isFailure, normalizeForeignResult } from "./result.js";
 import { hasInterrupts } from "./interrupts.js";
 import { type AbortedResult, isAborted } from "./abortedResult.js";
 import { HaltSignal } from "./haltSignal.js";
+import type { ValueWithTags } from "./state/shadowMetadata.js";
 
 /** Once a statement has stopped on interrupts, it makes no more calls. A
  *  TypeScript function that calls `__call` can swallow the first stop and go on:
@@ -92,6 +93,12 @@ function findAbortedArg(descriptor: CallType): AbortedResult | undefined {
   return undefined;
 }
 
+/** An outcome with no tags: anything but the value an Agency function
+ *  returned. */
+function untagged(value: unknown): ValueWithTags {
+  return [value, undefined];
+}
+
 /**
  * Call `target` and return what came of it: its value, or its interrupts when
  * it paused. Nothing is stopped, so the caller has to look with
@@ -104,14 +111,14 @@ function findAbortedArg(descriptor: CallType): AbortedResult | undefined {
  * An Agency function is handed it, and makes its own child run from it. A
  * plain TypeScript function is called with its arguments only.
  */
-export async function callForOutcome(
+export async function callForOutcomeWithTags(
   run: Run,
   target: unknown,
   descriptor: CallType,
   optional?: boolean,
-): Promise<unknown> {
+): Promise<ValueWithTags> {
   if (optional && (target === null || target === undefined)) {
-    return undefined;
+    return untagged(undefined);
   }
   assertUsable(run, "make a call");
   // An aborted callee's result must never enter another call as an
@@ -119,14 +126,14 @@ export async function callForOutcome(
   // own result, minus the partial (see droppedAtArgPosition).
   const abortedArg = findAbortedArg(descriptor);
   if (abortedArg !== undefined) {
-    return abortedArg.droppedAtArgPosition(run.log);
+    return untagged(abortedArg.droppedAtArgPosition(run.log));
   }
   const interruptArg = findInterruptArg(descriptor);
   if (interruptArg !== undefined) {
-    return interruptArg;
+    return untagged(interruptArg);
   }
   if (AgencyFunction.isAgencyFunction(target)) {
-    return target.invoke(run, descriptor);
+    return target.invokeWithTags(run, descriptor);
   }
   if (typeof target !== "function") {
     if (isFailure(target)) {
@@ -157,21 +164,34 @@ export async function callForOutcome(
     target.name || "(anonymous)",
     descriptor.args,
   );
-  return normalizeForeignResult(
-    await callPlain(run, target as (...args: unknown[]) => unknown, descriptor.args),
+  return untagged(
+    normalizeForeignResult(
+      await callPlain(run, target as (...args: unknown[]) => unknown, descriptor.args),
+    ),
   );
 }
 
+/** `callForOutcomeWithTags`, for a caller that has no use for the tags. */
+export async function callForOutcome(
+  run: Run,
+  target: unknown,
+  descriptor: CallType,
+  optional?: boolean,
+): Promise<unknown> {
+  const [value] = await callForOutcomeWithTags(run, target, descriptor, optional);
+  return value;
+}
+
 /** `callForOutcome` for `obj[prop](...)`. */
-async function callMethodForOutcome(
+async function callMethodForOutcomeWithTags(
   run: Run,
   obj: unknown,
   prop: string | number,
   descriptor: CallType,
   optional?: boolean,
-): Promise<unknown> {
+): Promise<ValueWithTags> {
   if (optional && (obj === null || obj === undefined)) {
-    return undefined;
+    return untagged(undefined);
   }
   assertUsable(run, "make a call");
 
@@ -180,11 +200,11 @@ async function callMethodForOutcome(
   // Interrupt[] passes through as the call's own result.
   const interruptArg = findInterruptArg(descriptor);
   if (interruptArg !== undefined) {
-    return interruptArg;
+    return untagged(interruptArg);
   }
   const abortedArg = findAbortedArg(descriptor);
   if (abortedArg !== undefined) {
-    return abortedArg.droppedAtArgPosition(run.log);
+    return untagged(abortedArg.droppedAtArgPosition(run.log));
   }
 
   // AgencyFunction methods: .partial() and .describe() are handled directly
@@ -193,13 +213,13 @@ async function callMethodForOutcome(
       if (descriptor.type !== "named") {
         throw new Error(".partial() requires named arguments, e.g. fn.partial(a: 5)");
       }
-      return obj.partial(descriptor.namedArgs);
+      return untagged(obj.partial(descriptor.namedArgs, descriptor.tags?.named));
     }
     if (prop === "describe") {
       if (descriptor.type !== "positional" || descriptor.args.length !== 1) {
         throw new Error(".describe() requires exactly one string argument");
       }
-      return obj.describe(descriptor.args[0] as string);
+      return untagged(obj.describe(descriptor.args[0] as string));
     }
     if (prop === "rename") {
       if (descriptor.type !== "positional" || descriptor.args.length !== 1) {
@@ -212,7 +232,7 @@ async function callMethodForOutcome(
       if (typeof descriptor.args[0] !== "string") {
         throw new Error(`.rename() requires a string argument, got ${typeof descriptor.args[0]}`);
       }
-      return obj.rename(descriptor.args[0]);
+      return untagged(obj.rename(descriptor.args[0]));
     }
     if (prop === "preapprove") {
       const hasArgs =
@@ -222,7 +242,7 @@ async function callMethodForOutcome(
       if (hasArgs) {
         throw new Error(".preapprove() takes no arguments");
       }
-      return obj.preapprove();
+      return untagged(obj.preapprove());
     }
   }
 
@@ -240,7 +260,7 @@ async function callMethodForOutcome(
 
   const target = (obj as any)[prop];
   if (AgencyFunction.isAgencyFunction(target)) {
-    return target.invoke(run, descriptor);
+    return target.invokeWithTags(run, descriptor);
   }
   if (typeof target !== "function") {
     throw new Error(
@@ -260,7 +280,9 @@ async function callMethodForOutcome(
     throw new Error(`Named arguments are not supported for non-Agency function '${String(prop)}'`);
   }
   // Reuse the single property lookup while preserving `this` binding.
-  return callPlain(run, target as (...args: unknown[]) => unknown, descriptor.args, obj);
+  return untagged(
+    await callPlain(run, target as (...args: unknown[]) => unknown, descriptor.args, obj),
+  );
 }
 
 /**
@@ -289,5 +311,40 @@ export async function __callMethod(
   optional?: boolean,
 ): Promise<unknown> {
   throwIfStopped(run);
-  return stopOnInterrupts(run, await callMethodForOutcome(run, obj, prop, descriptor, optional));
+  const [value] = await callMethodForOutcomeWithTags(run, obj, prop, descriptor, optional);
+  return stopOnInterrupts(run, value);
+}
+
+/**
+ * `__call`, for a call whose value is copied somewhere: an assignment, a
+ * `return`, an argument. It returns the value and the tags of that value
+ * together, so the copy can store both.
+ *
+ *     const [__value, __valueTags] = await __callWithTags(__run, f, { … });
+ *
+ * Only an Agency function returns tags. Every other outcome (a TypeScript
+ * function, a call that was not made) has none.
+ */
+export async function __callWithTags(
+  run: Run,
+  target: unknown,
+  descriptor: CallType,
+  optional?: boolean,
+): Promise<ValueWithTags> {
+  throwIfStopped(run);
+  const [value, tags] = await callForOutcomeWithTags(run, target, descriptor, optional);
+  return [stopOnInterrupts(run, value), tags];
+}
+
+/** `__callMethod`, as `__callWithTags` is to `__call`. */
+export async function __callMethodWithTags(
+  run: Run,
+  obj: unknown,
+  prop: string | number,
+  descriptor: CallType,
+  optional?: boolean,
+): Promise<ValueWithTags> {
+  throwIfStopped(run);
+  const [value, tags] = await callMethodForOutcomeWithTags(run, obj, prop, descriptor, optional);
+  return [stopOnInterrupts(run, value), tags];
 }

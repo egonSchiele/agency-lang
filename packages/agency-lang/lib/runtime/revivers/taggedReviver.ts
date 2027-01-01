@@ -1,37 +1,58 @@
 import { BaseReviver } from "./baseReviver.js";
-import { isPlainObjectOrArray, attachTag, readTag } from "../state/tagSymbol.js";
+import { isPlainObjectOrArray } from "../state/tagSymbol.js";
+import {
+  hasShadowEntry,
+  objectRedaction,
+  restoreFieldTags,
+  setObjectRedaction,
+  storedFieldTags,
+} from "../state/shadowMetadata.js";
 import { builtHere } from "./objectIds.js";
 
-// Preserves a plain object's / array's durable tag (a non-enumerable TAG_SYMBOL
-// property) across the shared JSON round-trip. Plain objects/arrays match no
-// other reviver, so registration order is irrelevant.
+// Keeps what is stored beside a plain object or a list across the JSON round
+// trip: the tags of its fields, and its log marker if `redact` was called on
+// it (shadowMetadata.ts). Plain objects and lists match no other reviver, so
+// registration order is irrelevant.
+//
+//     { __nativeType: "Tagged", fields: { Authorization: { source: "env" } }, v: { Authorization: "…" } }
 export class TaggedReviver implements BaseReviver<object> {
   nativeTypeName(): string {
     return "Tagged";
   }
 
   isInstance(value: unknown): value is object {
-    // Cheap symbol read first, then confirm it's a plain object/array.
-    return readTag(value) !== undefined && isPlainObjectOrArray(value);
+    return hasShadowEntry(value) && isPlainObjectOrArray(value);
   }
 
   serialize(value: object): Record<string, unknown> {
-    // Spread drops the non-enumerable symbol, so `v` is tag-free and recursing
-    // into it can't re-match this reviver (no loop). Nested natives and nested
-    // tagged values inside `v` recurse normally.
+    // `v` is a new object with nothing stored beside it, so recursing into
+    // it cannot match this reviver again. Nested natives and nested tagged
+    // values inside `v` recurse normally.
     const v = builtHere(Array.isArray(value) ? [...value] : { ...value });
-    return { __nativeType: this.nativeTypeName(), tags: builtHere({ ...readTag(value) }), v };
+    const tag: Record<string, unknown> = { __nativeType: this.nativeTypeName(), v };
+    const fields = storedFieldTags(value);
+    if (fields !== undefined) {
+      tag.fields = builtHere(fields);
+      for (const name of Object.keys(fields)) builtHere(fields[name]);
+    }
+    const redact = objectRedaction(value);
+    if (redact !== undefined) {
+      tag.redact = redact;
+    }
+    return tag;
   }
 
   validate(value: Record<string, unknown>): boolean {
-    return "tags" in value && "v" in value;
+    return "v" in value && typeof value.v === "object" && value.v !== null;
   }
 
   revive(value: Record<string, unknown>): object {
-    // `v` is already revived (JSON.parse revivers run bottom-up). attachTag
-    // re-hides the tag and restores the null prototype the round-trip stripped.
+    // `v` is already revived (JSON.parse revivers run bottom-up).
     const target = value.v as object;
-    attachTag(target, value.tags as Record<string, unknown>);
+    restoreFieldTags(target, value.fields);
+    if (value.redact === true || typeof value.redact === "string") {
+      setObjectRedaction(target, value.redact);
+    }
     return target;
   }
 }

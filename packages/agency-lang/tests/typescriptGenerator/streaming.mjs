@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -227,6 +227,9 @@ __stack.locals.response = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "response", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.response)) {
             runner.halt({
@@ -239,7 +242,10 @@ if (hasInterrupts(__stack.locals.response)) {
         await runner.step(2, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.response]
+            args: [__stack.locals.response],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "response")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -266,6 +272,9 @@ __stack.locals.response2 = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "response2", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.response2)) {
             runner.halt({
@@ -278,7 +287,10 @@ if (hasInterrupts(__stack.locals.response2)) {
         await runner.step(4, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.response2]
+            args: [__stack.locals.response2],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "response2")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

@@ -11,6 +11,7 @@ import {
 import { isFailure } from "./result.js";
 import { __validateType } from "./schema.js";
 import type { Run } from "./asyncContext.js";
+import { tagsAt, tagsAtForWrite } from "./state/shadowMetadata.js";
 
 const run = {} as Run;
 
@@ -167,5 +168,26 @@ describe("__rebindParameters", () => {
     const frame: RebindFrame = { args: {} };
     __releaseRebind(frame, 0);
     expect(frame.rebinding).toEqual([]);
+  });
+});
+
+describe("__rebindParameters and tags", () => {
+  it("gives a parameter the tags of the record field it was bound from", async () => {
+    const frame = { args: {} as Record<string, unknown> };
+    const record = { a: "sk-1" };
+    tagsAtForWrite(record, "a").kind = "credential";
+    await __rebindParameters(run, stubRunner(), frame, fn, record, {}, spec, null, 0);
+    expect(tagsAt(frame.args, "a")).toEqual({ kind: "credential" });
+  });
+
+  it("replaces the tags a parameter had before", async () => {
+    const frame = { args: { a: "old", b: "old" } as Record<string, unknown> };
+    tagsAtForWrite(frame.args, "a").kind = "credential";
+    tagsAtForWrite(frame.args, "b").kind = "credential";
+    // `a` comes from an untagged field and `b` from its default: both are
+    // values the old tags do not describe.
+    await __rebindParameters(run, stubRunner(), frame, fn, { a: 1 }, {}, spec, null, 0);
+    expect(tagsAt(frame.args, "a")).toBeUndefined();
+    expect(tagsAt(frame.args, "b")).toBeUndefined();
   });
 });

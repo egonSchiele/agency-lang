@@ -95,7 +95,11 @@ describe("match-expression result temp resolution", () => {
     // preceded by `__stack.locals.` (or be the string arg to exitMatch, which
     // does not name the identifier at all). Strip the accessor form, then assert
     // the identifier no longer appears anywhere.
-    const withoutAccessor = out.replaceAll("__stack.locals.__matchval_1", "");
+    // The tag lines name the same slot as a key: `__tagsAt(__stack.locals,
+    // "__matchval_1")`. That is a string, not an identifier.
+    const withoutAccessor = out
+      .replaceAll("__stack.locals.__matchval_1", "")
+      .replaceAll('__stack.locals, "__matchval_1"', "");
     expect(withoutAccessor).not.toMatch(/__matchval_\d+/);
   });
 
@@ -250,7 +254,7 @@ def viaCondition(id: string, b: boolean): string {
     const body = bodyOf(output, "viaCondition");
     // The call on the right of && has a statement of its own, so it is
     // tracked by what it returns, before the `if` whose body returns.
-    const call = body.search(/__call\(__run\d*, rm,/);
+    const call = body.search(/__call(WithTags)?\(__run\d*, rm,/);
     const flip = body.indexOf("__activation.__destructiveRan = __activation.__destructiveRan ||");
     const lastIf = body.lastIndexOf("runner.ifElse(");
     expect(call).toBeGreaterThan(-1);
@@ -271,7 +275,7 @@ def viaAssignment(id: string): string {
 `);
     const body = bodyOf(output, "viaAssignment");
     const flip = body.indexOf("__activation.__destructiveRan = true");
-    const call = body.search(/__call\(__run\d*, rm,/);
+    const call = body.search(/__call(WithTags)?\(__run\d*, rm,/);
     expect(flip).toBeGreaterThan(-1);
     expect(flip).toBeLessThan(call);
   });
@@ -296,7 +300,7 @@ def viaHandler(id: string): string {
     // same outcome flip any stepped body gets, after the call and inside
     // the handler; it marks the enclosing function's activation.
     const handle = body.indexOf("runner.handle(");
-    const call = body.search(/__call\(__run\d*, rm,/);
+    const call = body.search(/__call(WithTags)?\(__run\d*, rm,/);
     const flip = body.indexOf("__activation.__destructiveRan = __activation.__destructiveRan ||");
     expect(handle).toBeGreaterThan(-1);
     expect(call).toBeGreaterThan(handle);

@@ -58,16 +58,23 @@ export const branchStateJSONSchema: z.ZodType<any> = z.lazy(() =>
     stack: stateStackJSONSchema,
     interruptId: z.string().optional(),
     interruptData: z.any().optional(),
-    result: z.object({ result: z.any() }).optional(),
+    result: z
+      .object({ result: z.any(), tags: z.record(z.string(), z.any()).optional() })
+      .optional(),
     globalsJSON: globalStoreJSONSchema.optional(),
     activeStack: z.array(z.string()).optional(),
   }),
 );
 
+// The tags of a record's fields, by field name (`shadowMetadata.ts`).
+const fieldTagsSchema = z.record(z.string(), z.record(z.string(), z.any()));
+
 // StateJSON
 export const stateJSONSchema = z.object({
   args: z.record(z.string(), z.any()),
   locals: z.record(z.string(), z.any()),
+  argTags: fieldTagsSchema.optional(),
+  localTags: fieldTagsSchema.optional(),
   threads: threadStoreJSONSchema.nullable(),
   step: z.number(),
   // Accepts absent (external payloads validated pre-tripwire) and
@@ -110,6 +117,7 @@ export const stateStackJSONSchema = z.object({
 export const globalStoreJSONSchema = z.object({
   store: z.record(z.string(), z.record(z.string(), z.any())),
   initializedModules: z.array(z.string()),
+  tags: z.record(z.string(), fieldTagsSchema).optional(),
 });
 
 // Checkpoint

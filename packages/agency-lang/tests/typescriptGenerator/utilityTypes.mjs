@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -207,7 +207,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     changes: changes
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["changes"]);
   if (__overridden !== undefined) {
     changes = __stack.args["changes"];
@@ -357,18 +357,27 @@ __stack.locals.changes = {
             "name": null,
             "age": 1
           };
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "changes", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.c = {
             "name": `a`
           };
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "c", undefined)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
 runner.halt({
             messages: __run.threads,
             data: await __call(__run, patch, {
               type: "positional",
-              args: [__stack.locals.changes]
+              args: [__stack.locals.changes],
+              tags: (__shadow.on ? ({
+                args: [__tagsAt(__stack.locals, "changes")]
+              }) : (undefined))
             })
           })
 return;
@@ -463,6 +472,9 @@ __stack.locals.suggested = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "suggested", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.suggested)) {
             runner.halt({

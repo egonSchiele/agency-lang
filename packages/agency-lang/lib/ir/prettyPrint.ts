@@ -10,10 +10,19 @@ function formatImportName(name: TsImportName): string {
   return `${name.name} as ${name.alias}`;
 }
 
-function scopeToPrefix(scope: TsScopedVar["scope"]): string {
+/**
+ * The frame record a variable of this scope is a key of, as code:
+ * `__stack.locals` for a local. Null for a scope whose variables are not on
+ * a frame. A global is one of those: it is read through the run's store.
+ *
+ * `blockFrameVar` names an ancestor block's frame. Without it a block
+ * variable is on the nearest block's frame, `__bstack`.
+ */
+export function frameRecordCode(
+  scope: TsScopedVar["scope"],
+  blockFrameVar?: string,
+): string | null {
   switch (scope) {
-    case "global":
-      throw new Error("Global-scoped variables must have a moduleId on TsScopedVar");
     case "function":
     case "node":
     case "local":
@@ -21,13 +30,14 @@ function scopeToPrefix(scope: TsScopedVar["scope"]): string {
     case "args":
       return "__stack.args";
     case "block":
-      return "__bstack.locals";
+      return `${blockFrameVar ?? "__bstack"}.locals`;
     case "blockArgs":
-      return "__bstack.args";
+      return `${blockFrameVar ?? "__bstack"}.args`;
+    case "global":
     case "imported":
     case "static":
     case "functionRef":
-      return "";
+      return null;
   }
 }
 
@@ -296,17 +306,14 @@ export function printTs(node: TsNode, indent = 0): string {
         const moduleIdLit = JSON.stringify(node.moduleId ?? "");
         return `__readStatic(${node.name}, ${JSON.stringify(node.name)}, ${moduleIdLit})`;
       }
-      if ((node.scope === "block" || node.scope === "blockArgs") && node.blockFrameVar) {
-        // An ancestor block's variable: address its uniquely-named frame
-        // binding (in lexical closure scope) instead of the nearest
-        // `__bstack`. Absent blockFrameVar (current/innermost block)
-        // falls through to scopeToPrefix's `__bstack.*` default.
-        const sub = node.scope === "block" ? "locals" : "args";
-        return `${node.blockFrameVar}.${sub}.${node.name}`;
+      if (node.scope === "global") {
+        throw new Error("Global-scoped variables must have a moduleId on TsScopedVar");
       }
-      const prefix = scopeToPrefix(node.scope);
-      if (prefix === "") return node.name;
-      return `${prefix}.${node.name}`;
+      // An ancestor block's variable is addressed through its
+      // uniquely-named frame binding (in lexical closure scope), and not
+      // through the nearest `__bstack`.
+      const record = frameRecordCode(node.scope, node.blockFrameVar);
+      return record === null ? node.name : `${record}.${node.name}`;
     }
 
     case "functionReturn":
@@ -386,7 +393,9 @@ export function printTs(node: TsNode, indent = 0): string {
       const fn = printTs(node.fn, indent);
       // The stage is wrapped so that it is built inside a body that declares
       // `__run`: the stage's own calls then use the run of this step.
-      return `${target} = await runner.pipe(${node.id}, __run, ${input}, async (__pipeValue, __run) => (${fn})(__pipeValue));`;
+      const targetTags =
+        node.targetTags === undefined ? "" : `, ${printTs(node.targetTags, indent)}`;
+      return `${target} = await runner.pipe(${node.id}, __run, ${input}, async (__pipeValue, __run, __pipeTags) => (${fn})(__pipeValue, __pipeTags)${targetTags});`;
     }
 
     case "runnerIfElse": {
@@ -420,7 +429,8 @@ export function printTs(node: TsNode, indent = 0): string {
       // the first line is supplied by the caller (printBody); continuation
       // lines are un-indented, matching the runnerHalt/functionReturn case.
       const value = printTs(node.value, indent);
-      return `runner.exitMatch(${node.matchId}, ${value});\nreturn;`;
+      const tags = node.tags === undefined ? "" : `, ${printTs(node.tags, indent)}`;
+      return `runner.exitMatch(${node.matchId}, ${value}${tags});\nreturn;`;
     }
 
     case "runnerLoop": {
@@ -440,7 +450,7 @@ export function printTs(node: TsNode, indent = 0): string {
       const items = printTs(node.items, indent + 1);
       const idxVar = node.indexVar ?? "_";
       const body = node.body.map((n) => printTs(n, indent + 1)).join("\n");
-      return `await runner.loop(${node.id}, __run, async (__run) => (${items}), async (${node.itemVar}, ${idxVar}, runner, __run) => {\n${body}\n${ind(indent)}});`;
+      return `await runner.loop(${node.id}, __run, async (__run) => (${items}), async (${node.itemVar}, ${idxVar}, runner, __run${node.roundVar === undefined ? "" : `, ${node.roundVar}`}) => {\n${body}\n${ind(indent)}});`;
     }
 
     case "runnerWhileLoop": {

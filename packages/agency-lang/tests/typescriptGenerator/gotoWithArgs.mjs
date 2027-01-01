@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -201,7 +201,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     name: name
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["name"]);
   if (__overridden !== undefined) {
     name = __stack.args["name"];
@@ -334,6 +334,9 @@ let __functionCompleted = false;
   return await __enterCallable(__run, "greet", [], async (__run) => {
     if (!__state.isResume) {
       __stack.args["name"] = __state.data.name;
+      if (__shadow.on) {
+        __copyFieldTags(__stack.args, __state.data)
+      }
     }
     try {
       await __withChildRun(__run, {
@@ -442,10 +445,14 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __call(__run, decorate, {
+const [__value, __valueTags] = await __callWithTags(__run, decorate, {
             type: "positional",
             args: [`world`]
           });
+__stack.locals.__hoist_0 = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -461,9 +468,11 @@ if (isAborted(__stack.locals.__hoist_0)) {
 const __next = goToNode("greet", {
             messages: __run.threads,
             ctx: __run.ctx,
-            data: {
+            data: __literalTags({
               name: __stack.locals.__hoist_0
-            },
+            }, (__shadow.on ? ((__made) => {
+              __setTagsAt(__made, "name", __tagsAt(__stack.locals, "__hoist_0"))
+            }) : (undefined))),
             run: __state.run
           });
 __run.stack.release(__stack)

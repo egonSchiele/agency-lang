@@ -1,0 +1,94 @@
+{
+  "tests": [
+    {
+      "nodeName": "equalStringsAreSeparate",
+      "input": "",
+      "expectedOutput": "{\"first\":{\"source\":\"guide\"},\"second\":{},\"copy\":{\"source\":\"guide\",\"reviewed\":true}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "throughACall",
+      "input": "",
+      "expectedOutput": "{\"returned\":{\"source\":\"guide\"},\"inside\":{\"source\":\"guide\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "fieldsAndAliases",
+      "input": "",
+      "expectedOutput": "{\"field\":{\"kind\":\"credential\"},\"other\":{},\"viaAlias\":{\"kind\":\"credential\"},\"destructured\":{\"kind\":\"credential\"},\"item\":{\"kind\":\"credential\"},\"otherItem\":{}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "overwriteClears",
+      "input": "",
+      "expectedOutput": "{}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "argumentForms",
+      "input": "",
+      "expectedOutput": "{\"positional\":{\"first\":{\"name\":\"a\"},\"second\":{\"name\":\"b\"},\"rest0\":{\"name\":\"b\"},\"rest1\":{\"name\":\"a\"}},\"named\":{\"first\":{\"name\":\"b\"},\"second\":{\"name\":\"a\"},\"rest0\":{},\"rest1\":{}},\"defaulted\":{\"first\":{\"name\":\"b\"},\"second\":{},\"rest0\":{},\"rest1\":{}}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "choices",
+      "input": "",
+      "expectedOutput": "{\"viaNullish\":{\"name\":\"a\"},\"viaOr\":{\"name\":\"a\"},\"viaCall\":{\"name\":\"a\"},\"computed\":{}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "nestedAndSpread",
+      "input": "",
+      "expectedOutput": "{\"nested\":{\"kind\":\"credential\"},\"spread\":{\"kind\":\"credential\"},\"later\":{\"kind\":\"credential\"},\"movedField\":{\"kind\":\"credential\"},\"spreadItem\":{\"kind\":\"credential\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "loopAndMatch",
+      "input": "",
+      "expectedOutput": "{\"seen\":[{\"kind\":\"credential\"},{}],\"matched\":{\"kind\":\"credential\"},\"value\":{\"kind\":\"credential\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "tagApi",
+      "input": "",
+      "expectedOutput": "{\"x\":{\"b\":2},\"literal\":{\"phase\":\"final\"},\"record\":{\"src\":\"upload\"},\"sameShape\":{}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

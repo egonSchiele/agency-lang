@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  setTagsAt,
+  shadow,
+  tagsAt,
+  type TagRecord,
+  type ValueWithTags,
+} from "./state/shadowMetadata.js";
 import { failureDataFor, isAbortError, readCause, RunControlSignal } from "./errors.js";
 import { truncate } from "./truncate.js";
 import { isPlainObject } from "../utils/isPlainObject.js";
@@ -461,6 +468,44 @@ export async function __tryCall(
   }
 }
 
+/**
+ * `__tryCall`, for a tried call that returns its value with tags
+ * (`__callWithTags`). When the call returned a plain value, `try` wraps it
+ * in a new success, and the value keeps its tags as the `value` field of
+ * that success:
+ *
+ *     const outcome = try readKey()     // outcome.value has the tags readKey returned
+ *
+ * A call that returned a Result of its own is handed back as it is. Its
+ * tags described the Result, not the value inside, so they are not used.
+ */
+export async function __tryCallWithTags(
+  log: AbortLog,
+  fn: () => Promise<ValueWithTags>,
+  opts?: FailureOpts,
+  lifted?: LiftedTryArguments,
+): Promise<ResultValue> {
+  // What the tried call returned, kept to tell afterwards whether `try`
+  // wrapped that same value.
+  let returned: ValueWithTags | undefined;
+  const result = await __tryCall(
+    log,
+    async () => {
+      returned = await fn();
+      return returned[0];
+    },
+    opts,
+    lifted,
+  );
+  if (returned === undefined || returned[1] === undefined) {
+    return result;
+  }
+  if (isSuccess(result) && result !== returned[0] && result.value === returned[0]) {
+    setTagsAt(result, "value", returned[1]);
+  }
+  return result;
+}
+
 /** Unwrap a Result: return value on success, evaluate fallback on failure.
  * If the input is not a valid Result, returns it as-is. */
 export function __catchResult(result: any, fallback: () => any): any {
@@ -469,10 +514,39 @@ export function __catchResult(result: any, fallback: () => any): any {
   return fallback();
 }
 
-export async function __pipeBind(result: any, fn: (value: any) => any): Promise<any> {
+/**
+ * `__catchResult`, for a `catch` whose value is copied somewhere. It
+ * returns the value with its tags: those of the success's `value` field, or
+ * those `fallback` returns for the value it gives.
+ *
+ *     const key = readKey() catch saved     // `key` gets the tags of `saved`
+ */
+export async function __catchResultWithTags(
+  result: any,
+  fallback: () => ValueWithTags | Promise<ValueWithTags>,
+): Promise<ValueWithTags> {
+  if (!resultValueSchema.safeParse(result).success) {
+    return [result, undefined];
+  }
+  if (result.success) {
+    return [result.value, tagsAt(result, "value")];
+  }
+  return fallback();
+}
+
+export async function __pipeBind(
+  result: any,
+  // One stage of the pipe. It gets the piped value with its tags, and
+  // returns what it made with the tags of that.
+  fn: (value: any, valueTags: TagRecord | undefined) => Promise<ValueWithTags>,
+): Promise<any> {
   if (isFailure(result)) return result;
-  const value = isSuccess(result) ? result.value : result;
-  const output = await fn(value);
+  // The piped value is the `value` field of a success, or `result` itself,
+  // which was held in a variable the pipe cannot name and has no tags.
+  const piped = isSuccess(result);
+  const value = piped ? result.value : result;
+  const valueTags = piped && shadow.on ? tagsAt(result, "value") : undefined;
+  const [output, outputTags] = await fn(value, valueTags);
   // Propagate interrupts directly — they must bubble up to the node runner
   if (hasInterrupts(output)) {
     return output;
@@ -482,9 +556,13 @@ export async function __pipeBind(result: any, fn: (value: any) => any): Promise<
     output != null &&
     typeof output === "object" &&
     (output as any).__type === "resultType" &&
-    typeof output.success === "boolean"
+    typeof (output as any).success === "boolean"
   ) {
     return output;
   }
-  return success(output);
+  const made = success(output);
+  if (outputTags !== undefined) {
+    setTagsAt(made, "value", outputTags);
+  }
+  return made;
 }

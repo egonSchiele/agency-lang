@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -202,7 +202,7 @@ let __functionCompleted = false;
   __storeArguments(__stack, {
     items: items,
     block: block
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["items", "block"]);
   if (__overridden !== undefined) {
     items = __stack.args["items"];
@@ -231,13 +231,23 @@ await callHook(__run, {
       });
       await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.results = [];
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "results", undefined)
+        }
       });
-      await runner.loop(2, __run, async (__run) => (__stack.args.items), async (item, _, runner, __run) => {
+      await runner.loop(2, __run, async (__run) => (__stack.args.items), async (item, _, runner, __run, __round_2_2) => {
 await runner.step(0, __run, async (runner, __run) => {
-__stack.locals.result = await __call(__run, __stack.args.block, {
+const [__value, __valueTags] = await __callWithTags(__run, __stack.args.block, {
             type: "positional",
-            args: [item]
+            args: [item],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__round_2_2, "item")]
+            }) : (undefined))
           });
+__stack.locals.result = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "result", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.result)) {
             runner.halt(__stack.locals.result)
             return;
@@ -248,13 +258,22 @@ if (isAborted(__stack.locals.result)) {
           }
         });
 await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.results = await __callMethod(__run, __stack.locals.results, "concat", {
+const [__value, __valueTags] = await __callMethodWithTags(__run, __stack.locals.results, "concat", {
             type: "positional",
-            args: [[__stack.locals.result]]
+            args: [__literalTags([__stack.locals.result], (__shadow.on ? ((__made) => {
+              __setTagsAt(__made, 0, __tagsAt(__stack.locals, "result"))
+            }) : (undefined)))]
           });
+__stack.locals.results = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "results", __valueTags)
+          }
         });
       });
       await runner.step(3, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __tagsAt(__stack.locals, "results"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.results)
 return;
@@ -383,9 +402,12 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.items = [1, 2, 3];
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "items", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.doubled = await __call(__run, mapItems, {
+const [__value, __valueTags] = await __callWithTags(__run, mapItems, {
             type: "named",
             positionalArgs: [__stack.locals.items],
             namedArgs: {},
@@ -397,7 +419,7 @@ const __bframe___block_0 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_0", "inlineBlockParams.agency", __run.log);
-__storeArguments(__bstack, { "x": x,  });
+__storeArguments(__bstack, { "x": x,  }, [], __run.callRecord?.argTags);
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "inlineBlockParams.agency", scopeName: "__block_0", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {
@@ -429,8 +451,15 @@ throw __blockError;
 // this stack at the same time (StateStack.release).
 __bsetup.stateStack.release(__bstack);
 }
-            }, params: [{ name: "x", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry)
+            }, params: [{ name: "x", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry),
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "items")]
+            }) : (undefined))
           });
+__stack.locals.doubled = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "doubled", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.doubled)) {
             runner.halt({
               ...__state,

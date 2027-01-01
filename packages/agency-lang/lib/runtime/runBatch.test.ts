@@ -837,12 +837,12 @@ describe("runBatch — durable object-tag flag propagation", () => {
           // Runs inside the branch ALS frame → branch-local cloned store.
           const branchGlobals = getRuntimeContext().globals;
           expect(branchGlobals).not.toBe(ctx.globals);
-          branchGlobals.setTag({ secret: "s" }, "redact", true);
+          branchGlobals.markRedacted({ secret: "s" });
           return "ok";
         }),
       }),
     );
-    expect((ctx.globals as GlobalStore).hasDurableObjectTagFlag()).toBe(true);
+    expect((ctx.globals as GlobalStore).hasRedactedObjectFlag()).toBe(true);
   });
 
   it("propagates the flag even when the branch THROWS (parent may log the error payload)", async () => {
@@ -852,13 +852,13 @@ describe("runBatch — durable object-tag flag propagation", () => {
         runBatch({
           run,
           ...batchOpts(ctx, async () => {
-            getRuntimeContext().globals.setTag({ secret: "s" }, "redact", true);
+            getRuntimeContext().globals.markRedacted({ secret: "s" });
             throw new Error("branch failed");
           }),
         }),
       ),
     ).rejects.toThrow("branch failed");
-    expect((ctx.globals as GlobalStore).hasDurableObjectTagFlag()).toBe(true);
+    expect((ctx.globals as GlobalStore).hasRedactedObjectFlag()).toBe(true);
   });
 
   it("propagates the flag when the branch settles as INTERRUPTS (payload may reference a tagged object)", async () => {
@@ -867,13 +867,13 @@ describe("runBatch — durable object-tag flag propagation", () => {
       runBatch({
         run,
         ...batchOpts(ctx, async () => {
-          getRuntimeContext().globals.setTag({ secret: "s" }, "redact", true);
+          getRuntimeContext().globals.markRedacted({ secret: "s" });
           return [fakeInterrupt("t", 9)];
         }),
       }),
     );
     expect(result.kind).toBe("interrupts");
-    expect((ctx.globals as GlobalStore).hasDurableObjectTagFlag()).toBe(true);
+    expect((ctx.globals as GlobalStore).hasRedactedObjectFlag()).toBe(true);
   });
 
   it("does not set the parent flag when the branch tagged nothing durable", async () => {
@@ -882,12 +882,12 @@ describe("runBatch — durable object-tag flag propagation", () => {
       runBatch({
         run,
         ...batchOpts(ctx, async () => {
-          getRuntimeContext().globals.setTag("prim", "redact", true);
+          getRuntimeContext().globals.markRedacted("prim");
           return "ok";
         }),
       }),
     );
-    expect((ctx.globals as GlobalStore).hasDurableObjectTagFlag()).toBe(false);
+    expect((ctx.globals as GlobalStore).hasRedactedObjectFlag()).toBe(false);
   });
 });
 

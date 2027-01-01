@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -203,7 +203,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     n: n
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["n"]);
   if (__overridden !== undefined) {
     n = __stack.args["n"];
@@ -272,6 +272,9 @@ return;
 ]);
       await runner.step(4, __run, async (runner, __run) => {
 __stack.locals.i = 5;
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "i", undefined)
+        }
       });
       await runner.whileLoop(5, __run, async (__run) => __stack.locals.i * __stack.locals.i <= __stack.args.n, async (runner, __run) => {
 await runner.ifElse(0, __run, [
@@ -290,6 +293,9 @@ return;
 ]);
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.i = __stack.locals.i + 6;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "i", undefined)
+          }
         });
       });
       await runner.step(6, __run, async (runner, __run) => {
@@ -414,16 +420,29 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.sum = 2;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "sum", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.n = 3;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "n", undefined)
+          }
         });
         await runner.whileLoop(3, __run, async (__run) => __stack.locals.n < 2000000, async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __call(__run, isPrime, {
+const [__value, __valueTags] = await __callWithTags(__run, isPrime, {
               type: "positional",
-              args: [__stack.locals.n]
+              args: [__stack.locals.n],
+              tags: (__shadow.on ? ({
+                args: [__tagsAt(__stack.locals, "n")]
+              }) : (undefined))
             });
+__stack.locals.__hoist_0 = __value;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "__hoist_0", __valueTags)
+            }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
               runner.halt({
                 ...__state,
@@ -442,6 +461,9 @@ await runner.ifElse(1, __run, [
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.sum = __stack.locals.sum + __stack.locals.n;
+if (__shadow.on) {
+                    __setTagsAt(__stack.locals, "sum", undefined)
+                  }
                 });
     },
   },
@@ -449,6 +471,9 @@ __stack.locals.sum = __stack.locals.sum + __stack.locals.n;
 ]);
 await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.n = __stack.locals.n + 2;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "n", undefined)
+            }
           });
         });
         await runner.step(4, __run, async (runner, __run) => {

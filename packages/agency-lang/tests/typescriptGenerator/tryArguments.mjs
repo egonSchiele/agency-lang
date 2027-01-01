@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -318,7 +318,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     n: n
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["n"]);
   if (__overridden !== undefined) {
     n = __stack.args["n"];
@@ -344,6 +344,9 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __tagsAt(__stack.args, "n"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.args.n)
 return;
@@ -454,7 +457,7 @@ let __functionCompleted = false;
   __storeArguments(__stack, {
     a: a,
     b: b
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["a", "b"]);
   if (__overridden !== undefined) {
     a = __stack.args["a"];
@@ -618,7 +621,7 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(__run, one, {
+__stack.locals.__hoist_0 = await __tryCallWithTags(__run.log, async () => await __callWithTags(__run, one, {
           type: "positional",
           args: []
         }), {
@@ -629,6 +632,9 @@ __stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(_
           earlier: [],
           isArgument: true
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__hoist_0", undefined)
+        }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
           runner.halt(__stack.locals.__hoist_0)
           return;
@@ -640,7 +646,7 @@ if (isAborted(__stack.locals.__hoist_0)) {
       });
       await runner.step(2, __run, async (runner, __run) => {
 try {
-          __stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, wipe, {
+          __stack.locals.__hoist_1 = await __tryCallWithTags(__run.log, async () => await __callWithTags(__run, wipe, {
             type: "positional",
             args: [2]
           }), {
@@ -651,6 +657,9 @@ try {
             earlier: [__stack.locals.__hoist_0],
             isArgument: true
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_1", undefined)
+          }
 if (hasInterrupts(__stack.locals.__hoist_1)) {
             runner.halt(__stack.locals.__hoist_1)
             return;
@@ -669,9 +678,12 @@ __activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__se
       });
       await runner.step(3, __run, async (runner, __run) => {
 try {
-          __stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, wipeBoth, {
+          __stack.locals.r = await __tryCallWithTags(__run.log, async () => await __callWithTags(__run, wipeBoth, {
             type: "positional",
-            args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
+            args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals.__hoist_0, "value"), __tagsAt(__stack.locals.__hoist_1, "value")]
+            }) : (undefined))
           }), {
             checkpoint: __run.ctx.getResultCheckpoint(),
             functionName: "twoArguments",
@@ -680,6 +692,9 @@ try {
           }, {
             earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "r", undefined)
+          }
 if (hasInterrupts(__stack.locals.r)) {
             runner.halt(__stack.locals.r)
             return;
@@ -697,6 +712,9 @@ if (isAborted(__stack.locals.r)) {
 __activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__self.r) ? (__self.r.destructiveRan) : (true));
       });
       await runner.step(4, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __tagsAt(__stack.locals, "r"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.r)
 return;
@@ -811,13 +829,16 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(__run, one, {
+__stack.locals.__hoist_0 = await __tryCallWithTags(__run.log, async () => await __callWithTags(__run, one, {
             type: "positional",
             args: []
           }), undefined, {
             earlier: [],
             isArgument: true
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", undefined)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -831,13 +852,16 @@ if (isAborted(__stack.locals.__hoist_0)) {
         });
         await runner.step(2, __run, async (runner, __run) => {
 try {
-            __stack.locals.__hoist_1 = await __tryCall(__run.log, async () => await __call(__run, wipe, {
+            __stack.locals.__hoist_1 = await __tryCallWithTags(__run.log, async () => await __callWithTags(__run, wipe, {
               type: "positional",
               args: [2]
             }), undefined, {
               earlier: [__stack.locals.__hoist_0],
               isArgument: true
             });
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "__hoist_1", undefined)
+            }
 if (hasInterrupts(__stack.locals.__hoist_1)) {
               runner.halt({
                 ...__state,
@@ -858,12 +882,18 @@ __activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__se
         });
         await runner.step(3, __run, async (runner, __run) => {
 try {
-            __stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, wipeBoth, {
+            __stack.locals.r = await __tryCallWithTags(__run.log, async () => await __callWithTags(__run, wipeBoth, {
               type: "positional",
-              args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
+              args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value],
+              tags: (__shadow.on ? ({
+                args: [__tagsAt(__stack.locals.__hoist_0, "value"), __tagsAt(__stack.locals.__hoist_1, "value")]
+              }) : (undefined))
             }), undefined, {
               earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
             });
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "r", undefined)
+            }
 if (hasInterrupts(__stack.locals.r)) {
               runner.halt({
                 ...__state,

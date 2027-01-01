@@ -78,7 +78,13 @@ function collectRecentFrames(parent: CallFrame | null, name: string): string[] {
  * `maxCallDepth` once at the root of each lineage and inherited by nested calls
  * (so a deep recursion pays a single `agencyStore` lookup, not one per frame).
  */
-export function withCallDepth<T>(run: Run, name: string, fn: (run: Run) => T): T {
+export function withCallDepth<T>(
+  run: Run,
+  name: string,
+  fn: (run: Run) => T,
+  // What else the call's run is made with, such as the call's own record.
+  made: Partial<Run> = {},
+): T {
   const frame = run;
   const parent = frame.callDepth;
   const limit = parent ? parent.limit : (frame.ctx?.maxCallDepth ?? DEFAULT_MAX_CALL_DEPTH);
@@ -88,7 +94,7 @@ export function withCallDepth<T>(run: Run, name: string, fn: (run: Run) => T): T
   }
   return withChildRun(
     frame,
-    { callDepth: { name, depth, limit, parent } },
+    { ...made, callDepth: { name, depth, limit, parent } },
     `its call to ${name}()`,
     fn,
   );

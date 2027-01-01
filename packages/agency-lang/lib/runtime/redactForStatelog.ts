@@ -56,7 +56,7 @@ export function makeScrubReplacer(
  * never fires and costs nothing per value.
  */
 export function redactRule(globals: GlobalStore): ScrubRule {
-  if (!globals.hasAnyTags()) {
+  if (!globals.hasAnyRedaction()) {
     return () => undefined;
   }
   return (raw) => {

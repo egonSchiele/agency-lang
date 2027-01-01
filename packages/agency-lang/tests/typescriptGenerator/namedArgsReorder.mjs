@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -203,7 +203,7 @@ let __functionCompleted = false;
     name: name,
     greeting: (greeting === __UNSET ? (`Hello`) : (greeting)),
     punctuation: (punctuation === __UNSET ? (`!`) : (punctuation))
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["name", "greeting", "punctuation"]);
   if (__overridden !== undefined) {
     name = __stack.args["name"];
@@ -370,7 +370,7 @@ await callHook(__run, {
 //  Reordered named args
         });
         await runner.step(2, __run, async (runner, __run) => {
-__stack.locals.a = await __call(__run, greet, {
+const [__value, __valueTags] = await __callWithTags(__run, greet, {
             type: "named",
             positionalArgs: [],
             namedArgs: {
@@ -378,6 +378,10 @@ __stack.locals.a = await __call(__run, greet, {
               name: `world`
             }
           });
+__stack.locals.a = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "a", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.a)) {
             runner.halt({
               ...__state,
@@ -391,7 +395,7 @@ if (isAborted(__stack.locals.a)) {
 //  Skip middle param with named args
         });
         await runner.step(3, __run, async (runner, __run) => {
-__stack.locals.b = await __call(__run, greet, {
+const [__value, __valueTags] = await __callWithTags(__run, greet, {
             type: "named",
             positionalArgs: [],
             namedArgs: {
@@ -399,6 +403,10 @@ __stack.locals.b = await __call(__run, greet, {
               punctuation: `.`
             }
           });
+__stack.locals.b = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "b", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.b)) {
             runner.halt({
               ...__state,
@@ -412,13 +420,17 @@ if (isAborted(__stack.locals.b)) {
 //  Mixed positional + named
         });
         await runner.step(4, __run, async (runner, __run) => {
-__stack.locals.c = await __call(__run, greet, {
+const [__value, __valueTags] = await __callWithTags(__run, greet, {
             type: "named",
             positionalArgs: [`world`],
             namedArgs: {
               punctuation: `?`
             }
           });
+__stack.locals.c = __value;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "c", __valueTags)
+          }
 if (hasInterrupts(__stack.locals.c)) {
             runner.halt({
               ...__state,

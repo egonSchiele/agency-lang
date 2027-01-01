@@ -1,0 +1,44 @@
+{
+  "tests": [
+    {
+      "nodeName": "helperTagsItsOwnParameter",
+      "input": "",
+      "expectedOutput": "{\"city\":{},\"record\":{},\"returned\":{\"marked\":true}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "tagAnItemByIndex",
+      "input": "",
+      "expectedOutput": "{\"first\":{},\"second\":{\"byIndex\":true}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "tagReturnsTheValue",
+      "input": "",
+      "expectedOutput": "{\"city\":\"Rome\",\"tags\":{\"kind\":\"capital\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "droppedResultChangesNothing",
+      "input": "",
+      "expectedOutput": "{}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

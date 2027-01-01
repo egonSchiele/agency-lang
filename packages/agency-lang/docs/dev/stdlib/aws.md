@@ -170,7 +170,7 @@ carry a custom marker: `globals.markRedacted(value, label?)` and
 (the `JSON.stringify` replacer and `runner.ts`'s `safeStatelogValue`), so a custom
 label cannot leak through an equality check. Both points also scrub redacted
 strings **by containment** (`globals.redactContainedStrings`): a redacted string
-interpolated into a larger string is a new, untagged value, and without the
+interpolated into a larger string is a new value that is not on the list, and without the
 containment pass it would log verbatim. `_s3GetBinary` marks its returned
 base64 with `"[binary output truncated]"`. `std::tag`'s `redact(value, label?)`
 exposes the same to Agency.

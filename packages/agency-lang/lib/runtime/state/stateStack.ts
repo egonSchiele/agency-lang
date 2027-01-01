@@ -12,6 +12,12 @@ import {
 } from "../revivers/objectIds.js";
 import { isPromptFrame, RUNTIME_LOCALS } from "./runtimeRecords.js";
 import { deepClone } from "../utils.js";
+import {
+  restoreFieldTags,
+  storedFieldTags,
+  type FieldTags,
+  type TagRecord,
+} from "./shadowMetadata.js";
 import type { AbortCause } from "../errors.js";
 import { type Clock, realClock } from "../clock.js";
 import type { StatelogClient } from "../../statelogClient.js";
@@ -43,7 +49,7 @@ export type BranchState = {
 
   // cached result for completed fork threads.
   // wrapped in an object to distinguish "no result" from "result is undefined".
-  result?: { result: any };
+  result?: { result: any; tags?: TagRecord };
 
   // Live AbortController for per-branch cancellation (used by race mode to
   // abort losing branches when the winner resolves). NOT serialized — only
@@ -88,7 +94,7 @@ export type BranchStateJSON = {
   stack: StateStackJSON;
   interruptId?: string;
   interruptData?: any;
-  result?: { result: any };
+  result?: { result: any; tags?: TagRecord };
   globalsJSON?: GlobalStoreJSON;
   activeStack?: string[];
 };
@@ -246,9 +252,9 @@ export class State {
     }
   }
 
-  setResultOnBranch(key: string, result: any): void {
+  setResultOnBranch(key: string, result: any, tags?: TagRecord): void {
     const branch = this.getBranchOrThrow(key);
-    branch.result = { result };
+    branch.result = tags === undefined ? { result } : { result, tags };
   }
 
   setInterruptOnBranch(
@@ -348,6 +354,14 @@ export class State {
       scopeName: this.scopeName,
       moduleId: this.moduleId,
     };
+    const argTags = storedFieldTags(this.args);
+    if (argTags !== undefined) {
+      json.argTags = argTags;
+    }
+    const localTags = storedFieldTags(this.locals);
+    if (localTags !== undefined) {
+      json.localTags = localTags;
+    }
     if (this.scopedCallbacks && this.scopedCallbacks.length > 0) {
       json.scopedCallbacks = toTaggedJSON(this.scopedCallbacks);
     }
@@ -369,6 +383,9 @@ export class State {
         if (branch.interruptData) branchJson.interruptData = toTaggedJSON(branch.interruptData);
         if (branch.result !== undefined) {
           branchJson.result = { result: toTaggedJSON(branch.result.result, ids) };
+          if (branch.result.tags !== undefined) {
+            branchJson.result.tags = { ...branch.result.tags };
+          }
         }
         // A branch's own globals and its activeStack snapshot, so a resumed
         // branch sees its own state instead of a freshly-cloned parent's.
@@ -399,6 +416,8 @@ export class State {
     });
     state.scopeName = json.scopeName ?? null;
     state.moduleId = json.moduleId ?? null;
+    restoreFieldTags(state.args, json.argTags);
+    restoreFieldTags(state.locals, json.localTags);
     if (json.scopedCallbacks && json.scopedCallbacks.length > 0) {
       state.scopedCallbacks = json.scopedCallbacks.map((cb) => ({
         name: cb.name,
@@ -434,6 +453,10 @@ export class State {
 export type StateJSON = {
   args: Record<string, any>;
   locals: Record<string, any>;
+  /** The tags of the arguments and of the locals, by name, when any has
+   *  one (`shadowMetadata.ts`). */
+  argTags?: FieldTags;
+  localTags?: FieldTags;
   threads: ThreadStoreJSON | null;
   step: number;
   scopeName: string | null;

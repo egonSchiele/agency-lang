@@ -57,6 +57,16 @@ export function guardWrites(copies: GuardCopy[], change: GuardChange): Write[] {
   return writes;
 }
 
+/**
+ * An edit puts a new value in a variable, and a new value has no tags
+ * (state/shadowMetadata.ts). This is the write that removes the tags the
+ * old value left at `tagsPath`, when there are any.
+ */
+function clearedTags(json: unknown, tagsPath: string[], name: string): Write[] {
+  if (getAt(json, tagsPath) === undefined) return [];
+  return [{ jsonPath: tagsPath, value: undefined, applied: `cleared the tags of ${name}` }];
+}
+
 /** The writes `edit` means on `checkpoint`, stopped at `at`, or why it
  *  is refused. Each case picks a locator and a value; the layout of the
  *  JSON is the reader's business. */
@@ -130,24 +140,27 @@ export function resolve(
       const frame = resolveFrame(edit.frame, checkpoint, at);
       if (isRefusal(frame)) return frame;
       const field = edit.op === "setLocal" ? "locals" : "args";
+      const tagsField = edit.op === "setLocal" ? "localTags" : "argTags";
       return [
         {
           jsonPath: [...frame.jsonPath, field, edit.name],
           value: toTaggedJSON(edit.value),
           applied: `${edit.name} = ${JSON.stringify(edit.value)}`,
         },
+        ...clearedTags(json, [...frame.jsonPath, tagsField, edit.name], edit.name),
       ];
     }
     case "setGlobal": {
       const store = resolveModule(edit.module, edit.branchPath, checkpoint, at);
       if (isRefusal(store)) return store;
-      const module = store.jsonPath.at(-1);
+      const variable = `${store.module}.${edit.name}`;
       return [
         {
           jsonPath: [...store.jsonPath, edit.name],
           value: toTaggedJSON(edit.value),
-          applied: `${module}.${edit.name} = ${JSON.stringify(edit.value)}`,
+          applied: `${variable} = ${JSON.stringify(edit.value)}`,
         },
+        ...clearedTags(json, [...store.tagsPath, edit.name], variable),
       ];
     }
     case "setBranchResult": {

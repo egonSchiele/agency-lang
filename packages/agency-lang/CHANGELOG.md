@@ -1,58 +1,19 @@
-## Unreleased
+## Jan 1 2027 — v0.64.0
 
 ### Breaking
 
-- **TypeScript helpers can no longer raise an interrupt, call an Agency function, or call a model.** These are gone from `agency-lang/runtime`: `run.call`, `run.callWith`, `run.interrupt` / `agency.interrupt`, `agency.llm`, `agency.withResumableScope`, and `agency.withHandler`. So are the types `InterruptOpts`, `LlmOpts`, `ResumableScope`, and `ResumableScopeOpts`. A helper that paused could lose the question, so nobody was asked. Write the code that can pause in Agency.
+- **TypeScript helpers can no longer raise an interrupt, call an Agency function, or call a model.** A helper that paused could lose its question, so nobody was asked. Write that code in Agency, as the [guide](https://agency-lang.com/guide/ts-helpers.html) shows.
 
-  Before:
-
-  ```ts
-  export async function deleteOldFiles() {
-    const run = agency.current();
-    for (const path of await findOldFiles()) {
-      const answer = await run.interrupt({
-        effect: "files::delete",
-        message: `Delete ${path}?`,
-        data: { path },
-      });
-      if (answer.type === "approve") {
-        await removeFile(path);
-      }
-    }
-  }
-  ```
-
-  After:
-
-  ```ts
-  import { findOldFiles, removeFile } from "./files.js"
-
-  effect files::delete { path: string }
-
-  def deleteOne(path: string) {
-    interrupt files::delete("Delete ${path}?", { path: path })
-    removeFile(path)
-  }
-
-  def deleteOldFiles() {
-    for (path in findOldFiles()) {
-      const result = try deleteOne(path)
-    }
-  }
-  ```
-
-  `try` lets the loop go on after a file the user says no to.
-
-  | Before | Now |
-  | --- | --- |
-  | `agency.llm(...)` | `llm(...)` in Agency |
-  | `agency.withHandler(...)` | a `handle` block in Agency |
-  | `agency.withResumableScope(...)` | an Agency function. A statement that has finished does not run again on a resume. |
+  | Removed                                    | Use instead                                                             |
+  | ------------------------------------------ | ----------------------------------------------------------------------- |
+  | `run.interrupt`, `agency.interrupt`        | `interrupt` in Agency                                                   |
+  | `run.call`, `run.callWith`                 | call the function in Agency                                             |
+  | `agency.llm`                               | `llm` in Agency                                                         |
+  | `agency.withHandler`                       | a `handle` block in Agency                                              |
+  | `agency.withResumableScope`                | an Agency function                                                      |
   | `run.call(() => agency.thread.user(text))` | take `agency.thread.current()` before the `await`, or use `run.threads` |
 
-  v0.63.0 told you to rethrow `RunControlSignal` around `run.call`. That advice goes with the method. See the [guide](https://agency-lang.com/guide/ts-helpers.html).
-
-- You can't use a call as a condition if its interrupt can be rejected. A rejected call returns a failure, and a failure counts as true. This program deleted the files after you said no:
+- **You can't use a call as a condition if its interrupt can be rejected** (AG3032). A rejected call returns a failure, which counts as true, so this program deleted the files after you said no:
 
   ```ts
   // Before
@@ -66,11 +27,20 @@
   }
   ```
 
-  Agency now reports AG3032 for the first form. It covers `if`, `while`, `match` guards, `!`, `&&` and `||`. Functions that handle the rejection themselves still work as conditions. See the [guide](https://agency-lang.com/guide/interrupts.html).
+  The check covers `if`, `while`, `match` guards, `!`, `&&` and `||`, and includes standard library calls such as `gitIsRepo()`. See the [guide](https://agency-lang.com/guide/interrupts.html).
+
+### Security
+
+- **If an approval prompt fails, the action is now rejected.** Before, `cliPolicyHandler`, which `agency agent` uses, approved it, and could also save an "always approve" rule you never finished choosing.
+- Checkpoints can now be encrypted. Setting AGENCY_CHECKPOINT_ENCRYPTION_KEY to 64 hex digits now encrypts checkpoints with AES-256-GCM.
 
 ### Subprocesses
 
 - Cancelling a run now stops a program it started with `run`, `runFile`, `runCode` or `runFunction`. Before, the program carried on to its end. In `agency agent`, Esc now stops such a program too.
+
+### Models
+
+- smoltalk is updated to 0.24.3, which refreshes model prices, shutdown notices, and speed estimates.
 
 ## Dec 29 2026 — v0.63.0
 
@@ -91,11 +61,12 @@
 
   ```ts
   if (ready && confirmDelete()) {
-    deleteFiles()
+    deleteFiles();
   }
   ```
 
   Agency now asks first. The same fix covers `while` conditions, `for` lists, and calls like `holder.ask()`.
+
 - Two variables that hold the same list or object still share it after a resume. Before, each got its own copy.
 - Interrupts have a new `toolCallId` field. It tells you which tool call raised the interrupt.
 
@@ -144,6 +115,7 @@ This release fixes many cases where a paused run resumed with the wrong state or
 ### Interrupts and resuming
 
 Several bugs fixed:
+
 - When one step makes several calls, a resumed call no longer gets another call's saved state or approval.
 - A resumed function keeps the arguments it paused with. Before, a command approved for one folder could run in another.
 - A `while` loop no longer rechecks its condition again on a resume. `if` statements cache their conditions so they don't recheck on resume, but `while` and `for` did not. They do now.

@@ -50,6 +50,7 @@ import { checkMatchExhaustiveness } from "./matchExhaustiveness.js";
 import { computeMatchExprTypes } from "./matchExprTypes.js";
 import { checkDefiniteReturns } from "./definiteReturns.js";
 import { checkConflictingMarkers } from "./conflictingMarkers.js";
+import { checkSecrets } from "./secretChecks.js";
 import { checkPublicNodes } from "./publicNodes.js";
 import { checkParamDefaultOrder } from "./paramDefaultOrder.js";
 import { checkDecoratorDefs } from "./decoratorDefs.js";
@@ -199,6 +200,16 @@ export class TypeChecker {
       inferReturnTypeFor: (name, def) => inferReturnTypeFor(name, def, ctx),
     };
     return ctx;
+  }
+
+  /** The checks that read one top-level declaration at a time. */
+  private checkDeclarations(ctx: TypeCheckerContext): void {
+    // A function cannot be both destructive and idempotent.
+    checkConflictingMarkers(ctx);
+    // A secret is the result of a call, and takes no other secret (AG2027, AG2028).
+    checkSecrets(ctx);
+    // Only `tools` and `chat` may be public, with fixed parameters.
+    checkPublicNodes(ctx);
   }
 
   check(): TypeCheckResult {
@@ -415,10 +426,7 @@ export class TypeChecker {
     // on every path. Reads the per-scope terminal flow node from buildFlowGraphs.
     checkDefiniteReturns(scopes, ctx);
 
-    // A function cannot be both destructive and idempotent.
-    checkConflictingMarkers(ctx);
-    // Only `tools` and `chat` may be public, with fixed parameters.
-    checkPublicNodes(ctx);
+    this.checkDeclarations(ctx);
     checkCastPositions(ctx);
     checkUnwraps(scopes, ctx);
     // Where `async f()` cannot go (AG1026 to AG1033). Tree-only, like the

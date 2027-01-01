@@ -94,12 +94,23 @@ describe("secret declaration: what parses", () => {
 });
 
 describe("secret declaration: what is refused", () => {
-  it("refuses a value that is not a call", () => {
-    expect(parseFailure('secret KEY = "literal"\n')).toContain("must be the result of a call");
+  // A value that is not a call parses. The type checker reports it
+  // (AG2027, lib/typeChecker/secretChecks.test.ts).
+  it("parses a value that is not a call, for the type checker to report", () => {
+    expect(parse('secret KEY = "literal"\n')[0]).toMatchObject({
+      type: "assignment",
+      secret: true,
+      value: { type: "string" },
+    });
+    expect(parse("secret KEY = obj.read()\n")[0]).toMatchObject({
+      type: "assignment",
+      secret: true,
+    });
   });
 
-  it("refuses a method call", () => {
-    expect(parseFailure("secret KEY = obj.read()\n")).toContain("must be the result of a call");
+  it("does not read 'secret == x' or 'secret = 5' as a declaration", () => {
+    const nodes = parse("node main() {\n  let secret = 5\n  return secret == 5\n}\n");
+    expect(nodes[0]).toMatchObject({ type: "graphNode" });
   });
 
   it("refuses 'static secret'", () => {

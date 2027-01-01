@@ -4,6 +4,7 @@ import type { CompiledValue, ValueTags } from "./valueTags.js";
 import type { AgencyNode, AgencyProgram, FunctionCall } from "../../types.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { ts } from "../../ir/builders.js";
+import { DIAGNOSTICS, renderMessage } from "../../typeChecker/diagnostics.js";
 import { moduleIdFor } from "../../config/moduleId.js";
 
 /**
@@ -131,7 +132,6 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
   const globalInitTagged: { varName: string | null; node: TsNode }[] = [];
   const topLevelStatements: TsNode[] = [];
   const topLevelCallbackStatements: TsNode[] = [];
-  const secretNames: string[] = [];
   const secretRestoreStatements: TsNode[] = [];
 
   for (const node of program.nodes) {
@@ -165,17 +165,13 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
       // `secret KEY = f(args) [with handler]`. The handler wraps the first
       // run, arguments included, and each resume's call (secretEmitter.ts).
       const { stmt, handlerName } = globalAssign;
-      const passed = secretNames.find((name) => namesVariable(stmt.value, name));
-      if (passed !== undefined) {
-        throw new Error(
-          `The secret ${stmt.variableName} passes the secret ${passed} to its function. ` +
-            `A secret's arguments are saved in every checkpoint as plain text, so a secret cannot be one of them. ` +
-            `Read ${passed} inside the function instead.`,
-        );
-      }
-      secretNames.push(stmt.variableName);
       if (stmt.value.type !== "functionCall") {
-        throw new Error(`The secret ${stmt.variableName} must be the result of a call.`);
+        // AG2027 reports this. The throw is for a compile with the type
+        // checker off.
+        throw new Error(
+          `${DIAGNOSTICS.secretNotACall.code}: ` +
+            renderMessage(DIAGNOSTICS.secretNotACall.message, { name: stmt.variableName }),
+        );
       }
       const code = secretCode({
         moduleId: deps.moduleId,
@@ -464,21 +460,6 @@ export type AssembleSectionsOpts = {
  *   postprocess
  *   __sourceMap export
  */
-/** True when `node`, or anything inside it, reads the variable `name`. */
-function namesVariable(node: unknown, name: string): boolean {
-  if (Array.isArray(node)) {
-    return node.some((item) => namesVariable(item, name));
-  }
-  if (typeof node !== "object" || node === null) {
-    return false;
-  }
-  const record = node as Record<string, unknown>;
-  if (record.type === "variableName" && record.value === name) {
-    return true;
-  }
-  return Object.keys(record).some((key) => key !== "loc" && namesVariable(record[key], name));
-}
-
 export function assembleSections(opts: AssembleSectionsOpts): TsNode {
   const sections: TsNode[] = [];
 

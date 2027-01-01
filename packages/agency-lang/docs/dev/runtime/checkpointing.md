@@ -190,7 +190,7 @@ An older checkpoint cannot be resumed correctly, for three reasons:
 
 - **Its frames do not say which call they belong to.** A resume gives a saved frame only to the call that made it (`docs/misc/stateStack.md`), and an older frame has no `calledFrom` to compare.
 - **Its values may not be in tagged form.** An older checkpoint held live values, and a host that saved one with plain `JSON.stringify` kept a function's fields without the function. Those fields look the same as a record a model wrote.
-- **It may hold a secret as plain text.** From format 5, a global secret is left out of a checkpoint and read again on resume ([global-secrets.md](./global-secrets.md)).
+- **It may hold a secret as plain text.** From format 5, a checkpoint holds a reference where a global secret's value is, and the secret is read again on resume ([global-secrets.md](./global-secrets.md)).
 - **Its tags are keyed by value.** A checkpoint from before format 4 saved `std::tag` tags by value. Tags now belong to variables ([shadow-metadata.md](./shadow-metadata.md)), so a resume would drop them.
 - **Its objects have no IDs.** A checkpoint from before format 3 says nothing about which values were one object, so a resume would hand the program two lists where it had one.
 

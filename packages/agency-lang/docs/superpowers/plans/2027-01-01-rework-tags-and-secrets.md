@@ -15,7 +15,18 @@
 > | 7. A checkpoint edit gets the tags path from the helper | Done |
 > | Cleanup | Done |
 >
-> PR 2 (#1790, branch `global-secrets`): see the status table in that PR's description. It is the single source for PR 2, because this file is committed on PR 1's branch first.
+> PR 2 (#1790, branch `global-secrets`). This table is only in this branch's copy of the file:
+>
+> | Step | State |
+> |---|---|
+> | 10. The compiler stops rewriting the secret's call | Done |
+> | 8. Secrets are matched by whole value | Done |
+> | 12. The resume's copy of the globals is its own kind of store | Done. The fork case has a unit test only: a fork cannot run in top-level code |
+> | 13. One list of held secrets | Done |
+> | 14. Read secrets again in declaration order | Done. Unit test only: no Agency program can load two such files in the opposite order |
+> | 11. Parser and checks | Done: AG2027 and AG2028 |
+> | 15. Smaller items | Done. The ternary and the unused parameter went away with the mark |
+> | 16. Docs and PR descriptions | Done. The changelog is written at release time, so the notes for it are in the PR descriptions |
 
 # Rework tags and secrets before either PR merges
 

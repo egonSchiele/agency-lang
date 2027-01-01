@@ -147,3 +147,5 @@ Added January 1, 2027, after the investigation (`docs/superpowers/plans/2026-12-
 - **`static secret` is not built.** It is a parse error.
 - **A list cannot hold a secret**, and neither can `.partial()`.
 - **Two unrelated programs in one process** read each other's secrets at the start of a run. This is not fixed, by the owner's decision. The guide states the limit.
+
+> **Replaced, January 1, 2027.** A secret is no longer followed by a mark, and a list or `.partial()` can hold one. A checkpoint now saves a reference wherever a value is equal to a secret. `docs/dev/runtime/global-secrets.md` describes what the code does.

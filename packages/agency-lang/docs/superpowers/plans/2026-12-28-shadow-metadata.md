@@ -183,3 +183,5 @@ A skipped handler is a critical safety failure. Stop if restoration needs fewer 
 ## Status
 
 Added January 1, 2027. Both PRs are built. PR 1 is #1789. PR 2 is stacked on it. The investigation's results and the owner's five decisions are in `2026-12-28-shadow-metadata-investigation.md`, and the shipped design is in `docs/dev/runtime/global-secrets.md` and `docs/dev/runtime/shadow-metadata.md`. `static secret` was deferred: it is a parse error.
+
+> **Replaced, January 1, 2027.** A secret is no longer followed by a mark, and a list or `.partial()` can hold one. A checkpoint now saves a reference wherever a value is equal to a secret. `docs/dev/runtime/global-secrets.md` describes what the code does.

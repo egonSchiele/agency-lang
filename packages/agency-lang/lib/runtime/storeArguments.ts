@@ -1,4 +1,5 @@
 import type { State } from "./state/stateStack.js";
+import { storeWithTags, type TagRecord } from "./state/shadowMetadata.js";
 import { resumesWithSaved } from "./resumedValue.js";
 
 /**
@@ -34,13 +35,23 @@ export function __storeArguments(
   frame: State,
   passed: Record<string, unknown>,
   firstEntryOnly: string[] = [],
+  argTags: Record<string, TagRecord> | undefined = undefined,
 ): void {
   for (const name of Object.keys(passed)) {
     const value = passed[name];
     if (!Object.hasOwn(frame.args, name)) {
-      frame.args[name] = value;
+      // An argument arrives with the tags it had in the caller.
+      storeWithTags(frame.args, name, value, argTags?.[name]);
     } else if (!firstEntryOnly.includes(name) && !keepsSaved(frame, value, frame.args[name])) {
-      frame.args[name] = value;
+      // The slot was filled before this entry, and the value passed takes
+      // its place. On a resumed frame the two are equal, and the tags saved
+      // with the frame stay: the function may have changed them since the
+      // call. Anywhere else the new value brings its own tags.
+      if (frame.resumed) {
+        frame.args[name] = value;
+      } else {
+        storeWithTags(frame.args, name, value, argTags?.[name]);
+      }
     }
   }
 }

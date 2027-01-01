@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -201,7 +201,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     val: val
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["val"]);
   if (__overridden !== undefined) {
     val = __stack.args["val"];
@@ -388,14 +388,13 @@ await runner.ifElse(0, __run, [
     condition: async (__run) => __eq(__bstack.args.__arm_0, `arm_0`),
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__bstack.locals.x = await __call(__run, compute, {
+const [__value, __valueTags] = await __callWithTags(__run, compute, {
             type: "positional",
-            args: [5],
-            tags: __callTags
+            args: [5]
           });
+__bstack.locals.x = __value;
 if (__shadow.on) {
-            __setTagsAt(__bstack.locals, "x", __callTags?.result)
+            __setTagsAt(__bstack.locals, "x", __valueTags)
           }
 if (hasInterrupts(__bstack.locals.x)) {
             runner.halt(__bstack.locals.x)
@@ -457,14 +456,13 @@ await runner.ifElse(0, __run, [
     condition: async (__run) => __eq(__bstack.args.__arm_1, `arm_0`),
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__bstack.locals.y = await __call(__run, compute, {
+const [__value, __valueTags] = await __callWithTags(__run, compute, {
             type: "positional",
-            args: [10],
-            tags: __callTags
+            args: [10]
           });
+__bstack.locals.y = __value;
 if (__shadow.on) {
-            __setTagsAt(__bstack.locals, "y", __callTags?.result)
+            __setTagsAt(__bstack.locals, "y", __valueTags)
           }
 if (hasInterrupts(__bstack.locals.y)) {
             runner.halt(__bstack.locals.y)
@@ -544,7 +542,7 @@ await runner.ifElse(2, __run, [
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 if (__shadow.on) {
-                  __returnTags(__run.tagPass, __tagsAt(__bstack.locals.__arms_1, 1))
+                  __returnTags(__run.callRecord, __tagsAt(__bstack.locals.__arms_1, 1))
                 }
 runner.halt(__nn(__bstack.locals.__arms_1[1]))
 return;

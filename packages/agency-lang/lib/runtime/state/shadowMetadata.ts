@@ -38,17 +38,27 @@ type ShadowEntry = { fields: FieldTags; redact?: string | true };
 export type TagSubject = [container: object, key: string | number];
 
 /**
- * What one call carries between its caller and the function's frame. Each
- * call has its own, on the run the call is made under, so two calls that
- * return at the same moment cannot read each other's tags.
+ * The tags that cross one call. A call makes one of these with the run its
+ * body gets (`Run.callRecord`), so a body can only reach the record of the call
+ * it is the body of.
+ *
+ * Two things go through it, and nothing else:
+ * - `argTags` is filled before the body starts. The function's opening
+ *   lines store each argument in its frame together with its tags
+ *   (`__storeArguments`).
+ * - `returnTags` is written by the body's `return`. The call reads it when
+ *   the body has finished, and returns it beside the value
+ *   (`AgencyFunction.invokeWithTags`).
  */
-export type TagPass = {
-  /** The tags of each argument, by parameter name. Taken by the frame when
-   *  it is set up. */
-  args?: Record<string, TagRecord>;
-  /** The tags of the returned value, written by the function's `return`. */
-  result?: TagRecord;
+export type CallRecord = {
+  /** The tags of each argument, by parameter name. */
+  argTags?: Record<string, TagRecord>;
+  /** The tags of the returned value. */
+  returnTags?: TagRecord;
 };
+
+/** What a call gives back: its value, and the tags of that value. */
+export type ValueWithTags = [value: unknown, tags: TagRecord | undefined];
 
 /** True once any tag has been set or restored in this process. */
 export const shadow = { on: false };
@@ -218,30 +228,42 @@ export function hasShadowEntry(value: unknown): boolean {
   );
 }
 
-/** Give a new frame the tags of its arguments. A frame restored from a
- *  checkpoint keeps the tags it was saved with. Taken once, so code the
- *  function runs without a call of its own cannot take them again. */
-export function takeArgTags(
-  tagPass: TagPass | undefined,
-  frame: { args: Record<string, unknown>; resumed: boolean },
-): void {
-  const tags = tagPass?.args;
-  if (tagPass === undefined || tags === undefined) {
-    return;
+/**
+ * `total += price` in generated code: `value` is the assignment, which has
+ * run by the time this is called. The result is a new value, so the tags at
+ * the target are cleared.
+ */
+export function clearTagsOnAssign<T>(container: unknown, key: string | number, value: T): T {
+  if (shadow.on) {
+    setTagsAt(container, key, undefined);
   }
-  tagPass.args = undefined;
-  if (frame.resumed) {
-    return;
-  }
-  for (const name of Object.keys(tags)) {
-    setTagsAt(frame.args, name, tags[name]);
-  }
+  return value;
 }
 
-/** Record the tags of the value a function is returning. */
-export function returnTags(tagPass: TagPass | undefined, record: TagRecord | undefined): void {
-  if (tagPass !== undefined) {
-    tagPass.result = record === undefined ? undefined : copyOf(record);
+/**
+ * `key ??= fallback` in generated code. `take` says the target took
+ * `fallback`, and `tags` is the tags of `fallback`. Both are arguments that
+ * come before `value`, the assignment, so they were read before it ran.
+ * A target that kept its own value keeps its own tags.
+ */
+export function copyTagsOnAssign<T>(
+  take: unknown,
+  tags: TagRecord | undefined,
+  container: unknown,
+  key: string | number,
+  value: T,
+): T {
+  if (take) {
+    setTagsAt(container, key, tags);
+  }
+  return value;
+}
+
+/** Record the tags of the value a function is returning, for the call to
+ *  read when the body has finished. */
+export function returnTags(call: CallRecord | undefined, record: TagRecord | undefined): void {
+  if (call !== undefined) {
+    call.returnTags = record === undefined ? undefined : copyOf(record);
   }
 }
 

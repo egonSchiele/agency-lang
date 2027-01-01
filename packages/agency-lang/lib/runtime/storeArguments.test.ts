@@ -2,6 +2,13 @@ import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { AgencyFunction } from "./agencyFunction.js";
 import { State } from "./state/stateStack.js";
 import { __storeArguments } from "./storeArguments.js";
+import {
+  hasShadowEntry,
+  setTagsAt,
+  shadow,
+  tagsAt,
+  tagsAtForWrite,
+} from "./state/shadowMetadata.js";
 import { functionRefReviver, reviveNative, toTaggedJSON } from "./revivers/index.js";
 import { newObjectIds, newRestoreTable } from "./revivers/objectIds.js";
 
@@ -24,6 +31,50 @@ function agencyFunction(name: string): AgencyFunction {
     toolDefinition: null,
   });
 }
+
+describe("the tags of a call's arguments", () => {
+  beforeEach(() => {
+    shadow.on = true;
+  });
+
+  it("are stored with each argument on a new frame", () => {
+    const frame = new State();
+    __storeArguments(frame, { city: "Paris", year: 2026 }, [], { city: { source: "guide" } });
+    expect(tagsAt(frame.args, "city")).toEqual({ source: "guide" });
+    expect(tagsAt(frame.args, "year")).toBeUndefined();
+  });
+
+  it("are copied, so a tag set in the function does not reach the caller's record", () => {
+    const record = { source: "guide" };
+    const frame = new State();
+    __storeArguments(frame, { city: "Paris" }, [], { city: record });
+    tagsAtForWrite(frame.args, "city").checked = true;
+    expect(record).toEqual({ source: "guide" });
+  });
+
+  it("do not replace the tags saved with a resumed frame", () => {
+    // The function tagged its parameter before it paused. The caller
+    // passes the same value again on resume, with the tags it had there.
+    const frame = savedFrame({ city: "Paris" });
+    setTagsAt(frame.args, "city", { source: "saved" });
+    __storeArguments(frame, { city: "Paris" }, [], { city: { source: "caller" } });
+    expect(tagsAt(frame.args, "city")).toEqual({ source: "saved" });
+  });
+
+  it("are left out for a parameter the function fills itself after its first entry", () => {
+    const frame = new State({ args: { city: "Rome" } });
+    setTagsAt(frame.args, "city", { source: "checked" });
+    __storeArguments(frame, { city: "Paris" }, ["city"], { city: { source: "caller" } });
+    expect(frame.args.city).toBe("Rome");
+    expect(tagsAt(frame.args, "city")).toEqual({ source: "checked" });
+  });
+
+  it("are none when the call has none", () => {
+    const frame = new State();
+    __storeArguments(frame, { city: "Paris" });
+    expect(hasShadowEntry(frame.args)).toBe(false);
+  });
+});
 
 describe("__storeArguments", () => {
   it("stores what was passed on a new frame", () => {

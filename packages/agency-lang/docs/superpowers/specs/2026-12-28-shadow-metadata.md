@@ -1,5 +1,7 @@
 # Shadow metadata and global secrets
 
+> **Status, January 1, 2027.** This plan was built as PRs #1789 and #1790 and then reworked. The design of how tags are decided and how they cross a call, and of how `tag` works, is replaced by `2027-01-01-rework-tags-and-secrets.md`, beside this file. Read that plan and `docs/dev/runtime/shadow-metadata.md` for what the code does now. Neither PR is merged.
+
 Revised December 31, 2026 · [Implementation plan](../plans/2026-12-28-shadow-metadata.md) · Awaiting review
 
 An Agency program should be able to pause an authenticated request without saving the credential in its checkpoint. **Every secret has a module-level declaration that exists independently of the execution stack.** Agency saves the inputs to a per-run secret, calls its initializer again on restore, and puts the result back into every protected copy before execution continues.

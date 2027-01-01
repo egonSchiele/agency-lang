@@ -5,8 +5,8 @@ import {
   tagsAt,
   type TagRecord,
   type TagSubject,
+  type ValueWithTags,
 } from "./state/shadowMetadata.js";
-import type { CallTags } from "./agencyFunction.js";
 import { nanoid } from "nanoid";
 import type { GlobalStore } from "./state/globalStore.js";
 import { assertUsable, withChildRun, type Run } from "./asyncContext.js";
@@ -766,9 +766,9 @@ export class Runner {
     id: number,
     run: Run,
     input: any,
-    // `tags` goes into the descriptor of the stage's call: the tags of the
-    // piped value on the way in, and of the returned value on the way out.
-    fn: (value: any, run: Run, tags: CallTags | undefined) => any,
+    // One stage: it gets the piped value with its tags, and returns what it
+    // made with the tags of that (`__pipeBind`).
+    fn: (value: any, run: Run, valueTags: TagRecord | undefined) => Promise<ValueWithTags>,
     // Where the result is assigned. It is a new value, so the tags an
     // earlier value left there are cleared when the stage has run.
     target?: TagSubject,
@@ -783,11 +783,8 @@ export class Runner {
 
     this.ctx.coverageCollector?.hit(this.moduleId, this.scopeName, this.stepPath(id));
 
-    // The piped value is the `value` field of a success, or `input` itself,
-    // which was held in a variable the pipe cannot name and has no tags.
-    const tags: CallTags | undefined = shadow.on ? { args: [tagsAt(input, "value")] } : undefined;
     const stage = await this.stoppable(id, run, (stepRun) =>
-      __pipeBind(input, (value: any) => fn(value, stepRun, tags), tags),
+      __pipeBind(input, (value, valueTags) => fn(value, stepRun, valueTags)),
     );
     if (stage.stopped) return input;
     const result = stage.value;
@@ -1246,7 +1243,7 @@ export class Runner {
     // Second arg is the numeric index for arrays, or the value for records.
     // `round` is the record of the current round. The tags of `item` and
     // `second` are kept on its fields, which is where compiled code reads
-    // the tags of a loop's variables from (tagEmitter.ts).
+    // the tags of a loop's variables from (valueTags.ts).
     callback: (
       item: any,
       second: any,
@@ -1334,21 +1331,15 @@ export class Runner {
         const round = { item, second };
         if (shadow.on) {
           // A saved item keeps the tags it was saved with. A live one takes
-          // the tags of the place it was read from: a list's item, or a
-          // record's value.
-          const itemTags = useSaved
-            ? tagsAt(saved, "item")
-            : isRecord
-              ? undefined
-              : tagsAt(iterable, i);
-          const secondTags =
-            second === saved?.second && resuming
-              ? tagsAt(saved, "second")
-              : isRecord
-                ? tagsAt(items_, item)
-                : undefined;
-          setTagsAt(round, "item", itemTags);
-          setTagsAt(round, "second", secondTags);
+          // the tags of where it was read from. In a list that is the item,
+          // and the second variable is an index, which has none. In a
+          // record the first variable is a key, which has none, and the
+          // second is the value at that key.
+          const liveItemTags = isRecord ? undefined : tagsAt(iterable, i);
+          const liveSecondTags = isRecord ? tagsAt(items_, item) : undefined;
+          const secondIsSaved = resuming && second === saved?.second;
+          setTagsAt(round, "item", useSaved ? tagsAt(saved, "item") : liveItemTags);
+          setTagsAt(round, "second", secondIsSaved ? tagsAt(saved, "second") : liveSecondTags);
         }
         this.frame.locals[roundKey] = round;
         await this.runInScope(run, (stepRun) => callback(item, second, this, stepRun, round));

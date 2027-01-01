@@ -159,26 +159,22 @@ export class GlobalStore {
    * Cheap "is anything redacted?" check so statelog can skip installing a
    * redaction replacer entirely when nothing is (the common case).
    */
-  hasAnyTags(): boolean {
-    if (this.hasDurableObjectTagFlag()) return true;
+  hasAnyRedaction(): boolean {
+    if (this.hasRedactedObjectFlag()) return true;
     const map = this.redactions(false);
     return map !== undefined && map.size > 0;
   }
 
   /** True when an object has been redacted in this store or in a branch that
    * joined it. Serialized under __internal, so it survives clone/fromJSON. */
-  hasDurableObjectTagFlag(): boolean {
+  hasRedactedObjectFlag(): boolean {
     return this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.OBJECT_REDACTION_FLAG_KEY) === true;
   }
 
-  private setRedactedObjectFlag(): void {
-    this.setDurableObjectTagFlag();
-  }
-
-  /** Set the durable-object-tag presence flag. Monotonic (never reset —
+  /** Record that an object has been redacted. Monotonic (never reset —
    * over-approximating costs one redaction pass, under-approximating leaks);
    * OR'd into the parent store when a branch settles (see runBatch). */
-  setDurableObjectTagFlag(): void {
+  setRedactedObjectFlag(): void {
     this.set(GlobalStore.INTERNAL_MODULE, GlobalStore.OBJECT_REDACTION_FLAG_KEY, true);
   }
 

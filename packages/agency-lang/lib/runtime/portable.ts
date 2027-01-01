@@ -128,7 +128,7 @@ export type { McpTool, McpCallTool } from "./mcpTool.js";
 export { createTool } from "./createdTool.js";
 export type { CreatedTool, CreatedToolDefinition } from "./createdTool.js";
 export { invokeLearnedFunction } from "./learnedFunction.js";
-export { __call, __callMethod } from "./call.js";
+export { __call, __callMethod, __callWithTags, __callMethodWithTags } from "./call.js";
 
 export { callHook, registerGlobalHook } from "./hooks.js";
 export type { AgencyCallbacks, CallbackMap, CallbackReturn } from "./hooks.js";
@@ -266,7 +266,9 @@ export {
   markDestructiveWork,
   __pipeBind,
   __tryCall,
+  __tryCallWithTags,
   __catchResult,
+  __catchResultWithTags,
 } from "./result.js";
 export type { ResultValue, ResultSuccess, ResultFailure, SkippedFunction } from "./result.js";
 export { acceptsFailures } from "./failurePropagation.js";
@@ -284,6 +286,8 @@ export {
   copyFieldTags as __copyFieldTags,
   literalTags as __literalTags,
   returnTags as __returnTags,
+  clearTagsOnAssign as __clearTagsOnAssign,
+  copyTagsOnAssign as __copyTagsOnAssign,
 } from "./state/shadowMetadata.js";
 export { __rebindParameters, __releaseRebind } from "./rebind.js";
 export type { RebindSpec } from "./rebind.js";

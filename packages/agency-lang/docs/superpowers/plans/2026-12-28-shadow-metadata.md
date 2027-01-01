@@ -1,5 +1,7 @@
 # Implement shadow metadata and global secrets
 
+> **Status, January 1, 2027.** This plan was built as PRs #1789 and #1790 and then reworked. The design of how tags are decided and how they cross a call, and of how `tag` works, is replaced by `2027-01-01-rework-tags-and-secrets.md`, beside this file. Read that plan and `docs/dev/runtime/shadow-metadata.md` for what the code does now. Neither PR is merged.
+
 A checkpoint can expose an API key through a helper's arguments even if the approval question omits it. Track direct copies separately from their JavaScript values, then use that tracking to restore credentials from module-level declarations before the current node resumes.
 
 Revised December 31, 2026 · [Behavior and examples](../specs/2026-12-28-shadow-metadata.md) · **Awaiting owner review.** Paths are relative to `packages/agency-lang` in the task worktree. The adjacent review of January 1, 2027 covers this scope; its requests are included below.

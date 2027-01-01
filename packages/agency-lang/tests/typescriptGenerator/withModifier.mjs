@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -368,14 +368,13 @@ await callHook(__run, {
         });
         await runner.handle(1, __run, async (__run: __Run, __data: any) => approve(), async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__stack.locals.result = await __call(__run, foo, {
+const [__value, __valueTags] = await __callWithTags(__run, foo, {
               type: "positional",
-              args: [],
-              tags: __callTags
+              args: []
             });
+__stack.locals.result = __value;
 if (__shadow.on) {
-              __setTagsAt(__stack.locals, "result", __callTags?.result)
+              __setTagsAt(__stack.locals, "result", __valueTags)
             }
 if (hasInterrupts(__stack.locals.result)) {
               runner.halt({
@@ -391,14 +390,13 @@ if (isAborted(__stack.locals.result)) {
         });
         await runner.handle(2, __run, async (__run: __Run, __data: any) => reject(), async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__stack.locals.__hoist_0 = await __call(__run, foo, {
+const [__value, __valueTags] = await __callWithTags(__run, foo, {
               type: "positional",
-              args: [],
-              tags: __callTags
+              args: []
             });
+__stack.locals.__hoist_0 = __value;
 if (__shadow.on) {
-              __setTagsAt(__stack.locals, "__hoist_0", __callTags?.result)
+              __setTagsAt(__stack.locals, "__hoist_0", __valueTags)
             }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
               runner.halt({

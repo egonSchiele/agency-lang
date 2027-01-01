@@ -44,7 +44,6 @@ import {
 import { fireAgentEnd } from "./agentEnd.js";
 import { mintDebugRun } from "./debugRun.js";
 import { throwIfNodeResultAborted, throwIfValueAborted } from "./abortBoundary.js";
-import { takeArgTags } from "./state/shadowMetadata.js";
 import {
   tokenStatsOf,
   unwrapServedInvocationOutcome,
@@ -116,7 +115,6 @@ export function setupFunction(run: Run): {
   // code preserved this with `state.stateStack ?? state.ctx.stateStack`.
   const { stack: stateStack, threads } = run;
   const stack = stateStack.getNewState(nextCall(run.calls));
-  takeArgTags(run.tagPass, stack);
   return { stateStack, stack, step: stack.step, self: stack.locals, threads };
 }
 

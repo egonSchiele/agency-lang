@@ -1287,7 +1287,7 @@ describe("the tags of a call's arguments", () => {
     return new AgencyFunction({
       name: "testFn",
       module: "test.agency",
-      fn: async (run: Run) => ({ ...run.tagPass?.args }),
+      fn: async (run: Run) => ({ ...run.callRecord?.argTags }),
       params: [
         {
           name: "baseUrl",

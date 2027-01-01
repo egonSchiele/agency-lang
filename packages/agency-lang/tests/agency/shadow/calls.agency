@@ -1,0 +1,98 @@
+import { tag, getTags } from "std::tag"
+
+def identity(value: any): any {
+  return value
+}
+
+def twice(value: any): any {
+  return identity(value)
+}
+
+def fails(): Result<string> {
+  return failure("no key")
+}
+
+def readKey(): string {
+  const key: string = tag("sk-123", "source", "env")
+  return key
+}
+
+def countRest(first: string, ...rest: string[]): any {
+  return getTags(first)
+}
+
+def runBlock(city: string, work: (string) => any): any {
+  return work("Rome")
+}
+
+type Link = { name: string; next: Link | null }
+
+// `return identity(value)` hands the tags on through two calls.
+node returnThroughTwoCalls() {
+  let key = "sk-123"
+  key = tag(key, "source", "env")
+  const copy = twice(key)
+  return getTags(copy)
+}
+
+// `current = current.next`: the tags are read before the assignment, so
+// `current` gets the tags `next` had on the first link.
+node walkALinkedList() {
+  let last: Link = { name: "last", next: null }
+  let first: Link = { name: "first", next: last }
+  first.next = tag(first.next, "position", "second")
+  let current: any = first
+  current = current.next
+  return getTags(current)
+}
+
+// An unchecked cast is the same value.
+node uncheckedCast() {
+  let key: any = "sk-123"
+  key = tag(key, "source", "env")
+  const copy = key as string
+  return getTags(copy)
+}
+
+// A `catch` fallback is a copy of the fallback.
+node catchFallback() {
+  let saved = "sk-saved"
+  saved = tag(saved, "source", "disk")
+  const key = fails() catch saved
+  return getTags(key)
+}
+
+// `try f()` keeps the tags of what `f` returned, on the success's value.
+node tryKeepsTags() {
+  const outcome = try readKey()
+  const key = outcome catch "none"
+  return getTags(key)
+}
+
+// The arguments before a spread keep their tags.
+node spreadKeepsEarlierTags() {
+  let key = "sk-123"
+  key = tag(key, "source", "env")
+  const rest = ["a", "b"]
+  return countRest(key, ...rest)
+}
+
+// A block's parameter does not get the tags of the function's argument of
+// the same name.
+node blockDoesNotGetFunctionTags() {
+  let city = "Paris"
+  city = tag(city, "source", "guide")
+  const seen = runBlock(city) as (city) {
+    return getTags(city)
+  }
+  return seen
+}
+
+// Tags go through a pipe stage.
+node throughAPipe() {
+  let key = "sk-123"
+  key = tag(key, "source", "env")
+  const piped = success(key) |> identity
+  const value = piped catch "none"
+  return getTags(value)
+}

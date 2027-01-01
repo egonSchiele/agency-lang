@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -201,7 +201,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     x: x
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["x"]);
   if (__overridden !== undefined) {
     x = __stack.args["x"];
@@ -348,7 +348,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     x: x
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["x"]);
   if (__overridden !== undefined) {
     x = __stack.args["x"];
@@ -392,19 +392,23 @@ if (isAborted(__stack.locals.__hoist_0)) {
       await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.__pipe_0 = __stack.locals.__hoist_0;
       });
-      __stack.locals.__pipe_0 = await runner.pipe(3, __run, __stack.locals.__pipe_0, async (__pipeValue, __run, __pipeTags) => (async (__pipeArg) => await __call(__run, half, {
+      __stack.locals.__pipe_0 = await runner.pipe(3, __run, __stack.locals.__pipe_0, async (__pipeValue, __run, __pipeTags) => (async (__pipeArg, __pipeTags) => await __callWithTags(__run, half, {
         type: "positional",
         args: [__pipeArg],
-        tags: __pipeTags
-      }))(__pipeValue));
-      __stack.locals.__hoist_1 = await runner.pipe(4, __run, __stack.locals.__pipe_0, async (__pipeValue, __run, __pipeTags) => (async (__pipeArg) => await __call(__run, half, {
+        tags: (__shadow.on ? ({
+          args: [__pipeTags]
+        }) : (undefined))
+      }))(__pipeValue, __pipeTags));
+      __stack.locals.__hoist_1 = await runner.pipe(4, __run, __stack.locals.__pipe_0, async (__pipeValue, __run, __pipeTags) => (async (__pipeArg, __pipeTags) => await __callWithTags(__run, half, {
         type: "positional",
         args: [__pipeArg],
-        tags: __pipeTags
-      }))(__pipeValue), [__stack.locals, "__hoist_1"]);
+        tags: (__shadow.on ? ({
+          args: [__pipeTags]
+        }) : (undefined))
+      }))(__pipeValue, __pipeTags), [__stack.locals, "__hoist_1"]);
       await runner.step(5, __run, async (runner, __run) => {
 if (__shadow.on) {
-          __returnTags(__run.tagPass, __tagsAt(__stack.locals, "__hoist_1"))
+          __returnTags(__run.callRecord, __tagsAt(__stack.locals, "__hoist_1"))
         }
 __functionCompleted = true;
 runner.halt(__stack.locals.__hoist_1)
@@ -513,7 +517,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     result: result
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["result"]);
   if (__overridden !== undefined) {
     result = __stack.args["result"];
@@ -677,27 +681,31 @@ if (isAborted(__stack.locals.__hoist_0)) {
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.__pipe_1 = __stack.locals.__hoist_0;
         });
-        __stack.locals.__pipe_1 = await runner.pipe(3, __run, __stack.locals.__pipe_1, async (__pipeValue, __run, __pipeTags) => (async (__pipeArg) => await __call(__run, half, {
+        __stack.locals.__pipe_1 = await runner.pipe(3, __run, __stack.locals.__pipe_1, async (__pipeValue, __run, __pipeTags) => (async (__pipeArg, __pipeTags) => await __callWithTags(__run, half, {
           type: "positional",
           args: [__pipeArg],
-          tags: __pipeTags
-        }))(__pipeValue));
-        __stack.locals.__hoist_1 = await runner.pipe(4, __run, __stack.locals.__pipe_1, async (__pipeValue, __run, __pipeTags) => (async (__pipeArg) => await __call(__run, half, {
+          tags: (__shadow.on ? ({
+            args: [__pipeTags]
+          }) : (undefined))
+        }))(__pipeValue, __pipeTags));
+        __stack.locals.__hoist_1 = await runner.pipe(4, __run, __stack.locals.__pipe_1, async (__pipeValue, __run, __pipeTags) => (async (__pipeArg, __pipeTags) => await __callWithTags(__run, half, {
           type: "positional",
           args: [__pipeArg],
-          tags: __pipeTags
-        }))(__pipeValue), [__stack.locals, "__hoist_1"]);
+          tags: (__shadow.on ? ({
+            args: [__pipeTags]
+          }) : (undefined))
+        }))(__pipeValue, __pipeTags), [__stack.locals, "__hoist_1"]);
         await runner.step(5, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({
-            args: [__tagsAt(__stack.locals, "__hoist_1")]
-          }) : (undefined));
-__stack.locals.shown = await __call(__run, show, {
+const [__value, __valueTags] = await __callWithTags(__run, show, {
             type: "positional",
             args: [__stack.locals.__hoist_1],
-            tags: __callTags
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "__hoist_1")]
+            }) : (undefined))
           });
+__stack.locals.shown = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "shown", __callTags?.result)
+            __setTagsAt(__stack.locals, "shown", __valueTags)
           }
 if (hasInterrupts(__stack.locals.shown)) {
             runner.halt({

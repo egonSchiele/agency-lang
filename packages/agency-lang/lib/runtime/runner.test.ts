@@ -1775,9 +1775,9 @@ describe("a resumed step that stops again", () => {
           askFrame.locals.what = value;
           if (answered) {
             stack.release(askFrame);
-            return "answer";
+            return ["answer", undefined];
           }
-          return [interrupt({ message: "go on?", effect: "demo::ask" } as any)];
+          return [[interrupt({ message: "go on?", effect: "demo::ask" } as any)], undefined];
         });
         await runner.step(2, stepRun, async () => {});
       }),
@@ -1895,7 +1895,8 @@ describe("Runner — a call that pauses in part of a statement", () => {
     ],
     [
       "a stage of a pipe",
-      (runner, id, ask) => runner.pipe(id, testRun(), "input", (_value, run) => ask(run)),
+      (runner, id, ask) =>
+        runner.pipe(id, testRun(), "input", async (_value, run) => [await ask(run), undefined]),
     ],
   ];
 

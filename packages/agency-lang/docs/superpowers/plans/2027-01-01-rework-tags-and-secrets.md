@@ -1,5 +1,22 @@
 **String interpolation is out of scope.**
 
+> **Status of each step, as of the last commit on each branch.** The owner stopped work on this feature on January 1, 2027 and may come back to it much later. The PR descriptions of #1789 and #1790 are the handoff: they list what was hard, what surprised us, what is a hack, and what does not work yet.
+>
+> PR 1 (#1789, branch `tags-follow-variables`):
+>
+> | Step | State |
+> |---|---|
+> | 1. `tag` returns the value; the compiler forgets `std::tag` | Done |
+> | 2. One function builds every runtime call | Done |
+> | 3. Decide tags from the Agency syntax tree | Done |
+> | 4. Runtime writers store a value with its tags | Done |
+> | 5. A call never goes on without its argument tags | Done, with a shortcut: the tags are still bound in a second pass |
+> | 6. Tags cross a call as an argument and a return value | Done |
+> | 7. A checkpoint edit gets the tags path from the helper | Done |
+> | Cleanup | Done |
+>
+> PR 2 (#1790, branch `global-secrets`): see the status table in that PR's description. It is the single source for PR 2, because this file is committed on PR 1's branch first.
+
 # Rework tags and secrets before either PR merges
 
 Third version, January 1, 2027. It takes in your four decisions and the second review (`plan-for-review-review-2.md`, beside this file). Where the two disagree, your decisions win.

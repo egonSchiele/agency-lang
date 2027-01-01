@@ -1,5 +1,5 @@
 import * as path from "path";
-import { heldTags, splitCallTags, tagsOf } from "./tagEmitter.js";
+import type { CompiledValue, ValueTags } from "./valueTags.js";
 import type { AgencyNode, AgencyProgram } from "../../types.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { ts } from "../../ir/builders.js";
@@ -46,6 +46,11 @@ export function displayModuleId(abs: string): string {
 export type PartitionDeps = {
   processNode: (node: AgencyNode) => TsNode;
   processNodeInGlobalInit: (node: AgencyNode) => TsNode;
+  /** A top-level value compiled for a copy: the value with its tags.
+   *  `position` goes into the names of the constants it declares, because
+   *  all top-level code shares one scope. */
+  compileValueInGlobalInit: (node: AgencyNode, position: number) => CompiledValue;
+  tags: ValueTags;
   buildHandlerArrow: (handlerName: string) => TsNode;
   isTopLevelDeclaration: (node: AgencyNode) => boolean;
   moduleId: string;
@@ -151,7 +156,10 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
     const globalAssign = unwrapGlobalAssignment(node);
     if (globalAssign) {
       const { stmt, handlerName } = globalAssign;
-      const valueNode = deps.processNodeInGlobalInit(stmt.value);
+      // One global can be assigned twice at top level, so the names of the
+      // constants carry the statement's position.
+      const position = globalInitTagged.length;
+      const compiled = deps.compileValueInGlobalInit(stmt.value, position);
       // These statements are emitted inside `__initializeGlobals(__ctx)`
       // (see buildInitializeGlobalsFn below). The function's `__ctx`
       // parameter exposes the canonical store directly, so pass
@@ -163,20 +171,18 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
       const setNode = ts.globalSet(
         deps.moduleId,
         stmt.variableName,
-        valueNode,
+        compiled.value,
         ts.prop(ts.id("__ctx"), "globals"),
       );
       // The variable takes the tags of the value, as an assignment inside
-      // a function does (tagEmitter.ts).
-      const tagged = globalInitTags(
-        deps.moduleId,
-        stmt.variableName,
-        valueNode,
-        // One global can be assigned twice at top level, so the name of
-        // the constant carries the statement's position.
-        globalInitTagged.length,
+      // a function does (valueTags.ts).
+      const record = ts.raw(`__ctx.globals.moduleRecord(${JSON.stringify(deps.moduleId)})`);
+      const stored = deps.tags.storeLines(
+        { container: record, key: ts.str(stmt.variableName) },
+        compiled,
+        `__copyTags_${position}`,
       );
-      const setWithTags = ts.statements([...tagged.before, setNode, tagged.after]);
+      const setWithTags = ts.statements([...compiled.get, ...stored.before, setNode, stored.after]);
       globalInitTagged.push({
         varName: stmt.variableName,
         node: handlerName
@@ -422,32 +428,6 @@ export type AssembleSectionsOpts = {
  *   postprocess
  *   __sourceMap export
  */
-/**
- * The lines around a top-level `name = value` that give the global the
- * tags of `value`, or clear them. `value` is changed in place when it is a
- * call, so build the assignment after calling this.
- */
-function globalInitTags(
-  moduleId: string,
-  name: string,
-  value: TsNode,
-  position: number,
-): { before: TsNode[]; after: TsNode } {
-  const record = ts.raw(`__ctx.globals.moduleRecord(${JSON.stringify(moduleId)})`);
-  const write = (tags: TsNode) =>
-    ts.if(ts.raw("__shadow.on"), ts.call(ts.id("__setTagsAt"), [record, ts.str(name), tags]));
-  const call = splitCallTags(value, `__callTags_${position}`);
-  if (call !== null) {
-    return { before: [call.before], after: write(call.resultTags) };
-  }
-  const tags = tagsOf(value);
-  if (tags === null) {
-    return { before: [], after: write(ts.id("undefined")) };
-  }
-  const held = `__copyTags_${position}`;
-  return { before: [heldTags(held, tags)], after: write(ts.id(held)) };
-}
-
 export function assembleSections(opts: AssembleSectionsOpts): TsNode {
   const sections: TsNode[] = [];
 

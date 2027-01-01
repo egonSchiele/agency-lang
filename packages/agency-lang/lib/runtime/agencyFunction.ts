@@ -12,7 +12,14 @@ import {
   type Run,
 } from "./asyncContext.js";
 import { withCallDepth } from "./callDepth.js";
-import { setTagsAt, shadow, tagsAt, type TagPass, type TagRecord } from "./state/shadowMetadata.js";
+import {
+  setTagsAt,
+  shadow,
+  tagsAt,
+  type CallRecord,
+  type TagRecord,
+  type ValueWithTags,
+} from "./state/shadowMetadata.js";
 import { checkFailureArgs } from "./failurePropagation.js";
 import { normalizeForeignResult } from "./result.js";
 import { formatRequiredUnboundRuntimeError } from "./toolBlockDiagnostics.js";
@@ -103,24 +110,20 @@ type CallShape =
     };
 
 /**
- * The tags that travel with one call (`state/shadowMetadata.ts`). The caller
- * fills in what it knows about its arguments, and reads `result` when the
- * call is over. Generated code sets it only once some tag exists.
+ * The tags of a call's arguments (`state/shadowMetadata.ts`), written by the
+ * caller when it builds the call and never changed afterwards. Generated
+ * code sets it only once some tag exists.
  *
  *     const copy = helper(first)
  *
- * passes `{ args: [tags of first] }`, and `copy` gets `result`.
+ * passes `{ args: [tags of first] }`. The tags of what `helper` returned
+ * come back beside the value, from `__callWithTags`.
  */
 export type CallTags = {
   /** The tags of each positional argument, in order. */
   args?: (TagRecord | undefined)[];
   /** The tags of each named argument. */
   named?: Record<string, TagRecord | undefined>;
-  /** The tags of the value the call returned. Written by the call. */
-  result?: TagRecord;
-  /** For `return f(args)`: the returning function's own pass, which gets
-   *  the tags of what `f` returned, so its caller reads them. */
-  forward?: TagPass;
 };
 
 export type CallType = CallShape & { tags?: CallTags };
@@ -363,7 +366,14 @@ export class AgencyFunction {
     );
   }
 
+  /** Call the function and return its value. Code that copies the value
+   *  somewhere uses `invokeWithTags`, which also returns the value's tags. */
   async invoke(outerRun: Run, descriptor: CallType): Promise<unknown> {
+    const [value] = await this.invokeWithTags(outerRun, descriptor);
+    return value;
+  }
+
+  async invokeWithTags(outerRun: Run, descriptor: CallType): Promise<ValueWithTags> {
     // Guard every Agency call against runaway recursion. `invoke()` is the
     // single chokepoint all calls pass through, so counting logical nesting
     // here catches the async-recursion case that never trips V8's stack but
@@ -374,14 +384,23 @@ export class AgencyFunction {
     // The host is checked before anything else: a function the run's host
     // cannot serve returns the host's refusal here, and its body, with the
     // handlers the body would push, never begins. See capabilities.ts.
-    return withCallDepth(outerRun, this.name, (run) =>
-      enterCallable(run, this.name, this.capabilities, () => this.run(run, descriptor)),
+    //
+    // The call's record is made here, with the call's run, so the body can
+    // reach this call's record and no other (`CallRecord`).
+    const call: CallRecord = {};
+    const value = await withCallDepth(
+      outerRun,
+      this.name,
+      (run) =>
+        enterCallable(run, this.name, this.capabilities, () => this.run(run, descriptor, call)),
+      { callRecord: call },
     );
+    return [value, call.returnTags];
   }
 
   /** Argument resolution, failure propagation, and the body, under a run
    *  whose host has already been checked. */
-  private async run(run: Run, descriptor: CallType): Promise<unknown> {
+  private async run(run: Run, descriptor: CallType, call: CallRecord): Promise<unknown> {
     let args: unknown[];
     try {
       args = this._isBound
@@ -411,23 +430,17 @@ export class AgencyFunction {
         return propagated;
       }
     }
-    // Always set, so a call never sees the tags of the call around it.
-    const tagPass = shadow.on ? this.tagPassFor(descriptor, args) : undefined;
-    run.tagPass = tagPass;
-    // `_fn` may be imported TypeScript that built a Result by hand.
-    const result = normalizeForeignResult(await this._fn(run, ...args));
-    if (descriptor.tags !== undefined) {
-      descriptor.tags.result = tagPass?.result;
-      if (descriptor.tags.forward !== undefined) {
-        descriptor.tags.forward.result = tagPass?.result;
-      }
+    // Filled before the body starts. The body's opening lines store each
+    // argument in its frame with these tags.
+    if (shadow.on) {
+      call.argTags = this.argTagsFor(descriptor, args);
     }
-    return result;
+    // `_fn` may be imported TypeScript that built a Result by hand.
+    return normalizeForeignResult(await this._fn(run, ...args));
   }
 
   /**
-   * What this call carries to the function's frame: the tags of each
-   * argument by parameter name. A variadic parameter's tags go straight onto
+   * The tags of each argument of this call, by parameter name. A variadic parameter's tags go straight onto
    * the list that holds its values.
    *
    * The tags are bound to parameters by `resolveArgs`, the function that
@@ -439,18 +452,15 @@ export class AgencyFunction {
    * call fails: a call that went on without its tags would lose them with
    * no sign.
    */
-  private tagPassFor(descriptor: CallType, args: unknown[]): TagPass {
+  private argTagsFor(descriptor: CallType, args: unknown[]): Record<string, TagRecord> | undefined {
     const tags = descriptor.tags;
-    const tagPass: TagPass = {};
     if (tags === undefined || (tags.args === undefined && tags.named === undefined)) {
-      if (this._isBound) {
-        tagPass.args = this.argTagsByName([], args, true);
-      }
-      return tagPass;
+      // No argument of this call has a tag. A bound function's own
+      // arguments may: they were tagged when `.partial()` bound them.
+      return this._isBound ? this.argTagsByName([], args, true) : undefined;
     }
     const bound = this.resolveArgs(this.tagDescriptor(descriptor, tags));
-    tagPass.args = this.argTagsByName(bound, args, this._isBound);
-    return tagPass;
+    return this.argTagsByName(bound, args, this._isBound);
   }
 
   /** `descriptor` with each argument's tags where its value was. */

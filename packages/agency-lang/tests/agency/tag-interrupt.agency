@@ -12,8 +12,8 @@ def confirm() {
 }
 
 node objectTagSurvivesResume(): boolean {
-  const o = { id: 1 }
-  redact(o)
+  let o = { id: 1 }
+  o = redact(o)
   const r = confirm()
   // After resume, o is a REVIVED copy (new identity). The tag must be on it.
   const t = getTags(o)
@@ -21,16 +21,16 @@ node objectTagSurvivesResume(): boolean {
 }
 
 node arrayTagSurvivesResume(): boolean {
-  const arr = [1, 2, 3]
-  redact(arr)
+  let arr = [1, 2, 3]
+  arr = redact(arr)
   const r = confirm()
   const t = getTags(arr)
   return t["redact"] == true
 }
 
 node primitiveTagSurvivesResume(): boolean {
-  const key = "sk-resume-secret"
-  redact(key)
+  let key = "sk-resume-secret"
+  key = redact(key)
   const r = confirm()
   // The tag is on `key`. An equal string held nowhere has none.
   return getTags(key)["redact"] == true && getTags("sk-resume-secret")["redact"] != true

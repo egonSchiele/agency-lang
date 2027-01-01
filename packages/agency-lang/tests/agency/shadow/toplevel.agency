@@ -1,8 +1,8 @@
 import { tag, getTags } from "std::tag"
 
 // Top-level code copies tags like any other code.
-const ORIGINAL = "abc"
-tag(ORIGINAL, "kind", "credential")
+let ORIGINAL = "abc"
+ORIGINAL = tag(ORIGINAL, "kind", "credential")
 const COPY = ORIGINAL
 const RECORD = { field: COPY }
 const PLAIN = "abc"

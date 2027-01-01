@@ -46,8 +46,6 @@ export type TagPass = {
   /** The tags of each argument, by parameter name. Taken by the frame when
    *  it is set up. */
   args?: Record<string, TagRecord>;
-  /** Where the caller holds the first argument: see `CallTags.subject`. */
-  subject?: TagSubject;
   /** The tags of the returned value, written by the function's `return`. */
   result?: TagRecord;
 };

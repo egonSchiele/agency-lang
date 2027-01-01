@@ -12,14 +12,7 @@ import {
   type Run,
 } from "./asyncContext.js";
 import { withCallDepth } from "./callDepth.js";
-import {
-  setTagsAt,
-  shadow,
-  tagsAt,
-  type TagPass,
-  type TagRecord,
-  type TagSubject,
-} from "./state/shadowMetadata.js";
+import { setTagsAt, shadow, tagsAt, type TagPass, type TagRecord } from "./state/shadowMetadata.js";
 import { checkFailureArgs } from "./failurePropagation.js";
 import { normalizeForeignResult } from "./result.js";
 import { formatRequiredUnboundRuntimeError } from "./toolBlockDiagnostics.js";
@@ -123,9 +116,6 @@ export type CallTags = {
   args?: (TagRecord | undefined)[];
   /** The tags of each named argument. */
   named?: Record<string, TagRecord | undefined>;
-  /** Where the first argument is held in the caller. Set only for a call
-   *  to a function of `std::tag`, which changes the caller's variable. */
-  subject?: TagSubject;
   /** The tags of the value the call returned. Written by the call. */
   result?: TagRecord;
   /** For `return f(args)`: the returning function's own pass, which gets
@@ -422,10 +412,7 @@ export class AgencyFunction {
       }
     }
     // Always set, so a call never sees the tags of the call around it.
-    // A call to a function of `std::tag` carries its subject even before
-    // any tag exists: it may be the call that sets the first one.
-    const carriesTags = shadow.on || descriptor.tags?.subject !== undefined;
-    const tagPass = carriesTags ? this.tagPassFor(descriptor, args) : undefined;
+    const tagPass = shadow.on ? this.tagPassFor(descriptor, args) : undefined;
     run.tagPass = tagPass;
     // `_fn` may be imported TypeScript that built a Result by hand.
     const result = normalizeForeignResult(await this._fn(run, ...args));
@@ -444,7 +431,7 @@ export class AgencyFunction {
    *  holds its values. */
   private tagPassFor(descriptor: CallType, args: unknown[]): TagPass {
     const tags = descriptor.tags;
-    const tagPass: TagPass = { subject: tags?.subject };
+    const tagPass: TagPass = {};
     if (tags === undefined || (tags.args === undefined && tags.named === undefined)) {
       if (this._isBound) tagPass.args = this.argTagsByName([], args, true);
       return tagPass;

@@ -20,9 +20,9 @@ def pausesWithArgument(headers: any, key: string, same: string): any {
 let remembered = "start"
 
 node localsAndFields(): any {
-  const first = "Paris"
+  let first = "Paris"
   const second = "Paris"
-  tag(first, "source", "guide")
+  first = tag(first, "source", "guide")
   const headers: any = { Authorization: first, Accept: second }
   const alias = headers
   const list = [first, second]
@@ -43,16 +43,16 @@ node localsAndFields(): any {
 }
 
 node pausedInsideACall(): any {
-  const key = "abc"
+  let key = "abc"
   const same = "abc"
-  tag(key, "kind", "credential")
+  key = tag(key, "kind", "credential")
   const headers = { Authorization: key }
   return pausesWithArgument(headers, key, same)
 }
 
 node pausedInALoop(): any {
-  const key = "abc"
-  tag(key, "kind", "credential")
+  let key = "abc"
+  key = tag(key, "kind", "credential")
   const items = [key, "plain"]
   let seen: any[] = []
   for (item in items) {
@@ -63,8 +63,8 @@ node pausedInALoop(): any {
 }
 
 node pausedInABranch(): any {
-  const key = "abc"
-  tag(key, "kind", "credential")
+  let key = "abc"
+  key = tag(key, "kind", "credential")
   const results = fork(["finishes", "pauses"]) as name {
     const mine = key
     if (name == "pauses") {
@@ -76,10 +76,10 @@ node pausedInABranch(): any {
 }
 
 node redactTagSurvives(): any {
-  const record = { id: 1 }
-  redact(record)
-  const text = "sk-resume-secret"
-  redact(text, "[key]")
+  let record = { id: 1 }
+  record = redact(record)
+  let text = "sk-resume-secret"
+  text = redact(text, "[key]")
   const answer = confirm()
   return { record: getTags(record), text: getTags(text), literal: getTags("sk-resume-secret") }
 }

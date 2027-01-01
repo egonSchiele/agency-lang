@@ -375,14 +375,11 @@ describe("takeArgTags", () => {
   });
 
   it("leaves the rest of what the call carries alone", () => {
-    const holder = { first: "Paris" };
     const tagPass: TagPass = {
       args: { city: { source: "guide" } },
-      subject: [holder, "first"],
       result: { kept: true },
     };
     takeArgTags(tagPass, frameWith({ city: "Paris" }));
-    expect(tagPass.subject).toEqual([holder, "first"]);
     expect(tagPass.result).toEqual({ kept: true });
   });
 

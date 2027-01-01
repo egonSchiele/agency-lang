@@ -362,8 +362,6 @@ function withoutInnerWrappers(literal: TsNode): TsNode {
 export function callTags(opts: {
   positional: TsNode[];
   named: Record<string, TsNode>;
-  /** Set for a call to a function of `std::tag`: its first argument. */
-  subject?: TsNode;
 }): TsNode | null {
   const entries: Record<string, TsNode> = {};
   const hasSpread = opts.positional.some((arg) => arg.kind === "spread");
@@ -380,12 +378,6 @@ export function callTags(opts: {
   }
   if (Object.keys(named).length > 0) {
     entries.named = ts.obj(named);
-  }
-  const location = opts.subject === undefined ? null : tagLocation(opts.subject);
-  if (location !== null) {
-    // Not behind the guard: the first `tag()` of a run is what turns it on.
-    entries.subject = ts.arr([location.container, location.key]);
-    return ts.obj(entries);
   }
   if (Object.keys(entries).length === 0) {
     return null;

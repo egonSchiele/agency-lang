@@ -1,0 +1,19 @@
+import { tag, getTags } from "std::tag"
+
+// The first tag of a program, set inside a called function. The caller of
+// `mark` decides whether to collect tags before `mark` runs, so tag
+// following has to be on before the first `tag()` call, not because of it.
+//
+// Keep this the only test in the file. Another test that ran first would
+// turn tag following on and hide a failure here.
+
+def mark(value: string): string {
+  value = tag(value, "kind", "place")
+  return value
+}
+
+node firstTagSurvivesTheCall(): any {
+  const first = mark("Rome")
+  const second = mark("Paris")
+  return { first: getTags(first), second: getTags(second) }
+}

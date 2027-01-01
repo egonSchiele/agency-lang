@@ -33,24 +33,57 @@ function aim(run: Run, locals: object, name: string): void {
   run.tagPass = { subject: [locals, name] };
 }
 
-describe("std::tag TS helpers, with no variable to change", () => {
-  it("each call works on a location of its own", async () => {
-    await inRun(() => {
-      expect(_tag("secret", "color", "blue")).toEqual({ color: "blue" });
-      // The tag was on a location nothing else can reach, so an equal
-      // string has none.
-      expect(_getTags("secret")).toEqual({});
-      expect(_setTags("secret", { a: 1, b: 2 })).toEqual({ a: 1, b: 2 });
-      expect(_removeTag("secret", "a")).toEqual({});
-      expect(_removeAllTags("secret")).toEqual({});
+describe("the redact tag", () => {
+  it("tag(x, 'redact', true) hides the value in the logs, as redact(x) does", async () => {
+    await inRun((run) => {
+      const locals = { key: "sk-1" };
+      aim(run, locals, "key");
+      expect(_tag("sk-1", "redact", true)).toEqual({ redact: true });
+      expect(run.globals.isRedacted("sk-1")).toBe(true);
     });
   });
 
-  it("does not tag the object that was passed", async () => {
+  it("a string value of the tag is the label the logs show", async () => {
+    await inRun((run) => {
+      const locals = { key: "sk-1" };
+      aim(run, locals, "key");
+      _tag("sk-1", "redact", "[KEY]");
+      expect(run.globals.redactContainedStrings("sk-1")).toBe("[KEY]");
+    });
+  });
+
+  it("setTags() with a redact tag hides the value too", async () => {
+    await inRun((run) => {
+      const locals = { key: "sk-2" };
+      aim(run, locals, "key");
+      _setTags("sk-2", { source: "env", redact: true });
+      expect(run.globals.isRedacted("sk-2")).toBe(true);
+    });
+  });
+
+  it("another tag hides nothing", async () => {
+    await inRun((run) => {
+      const locals = { key: "sk-3" };
+      aim(run, locals, "key");
+      _tag("sk-3", "source", "env");
+      expect(run.globals.isRedacted("sk-3")).toBe(false);
+    });
+  });
+});
+
+describe("std::tag TS helpers, with no variable to change", () => {
+  it("a call that changes tags is an error, and names the function", async () => {
     await inRun(() => {
-      const order = { id: 1 };
-      expect(_tag(order, "source", "upload")).toEqual({ source: "upload" });
-      expect(_getTags(order)).toEqual({});
+      expect(() => _tag("secret", "color", "blue")).toThrow("tag() needs a variable");
+      expect(() => _setTags("secret", { a: 1 })).toThrow("setTags() needs a variable");
+      expect(() => _removeTag("secret", "a")).toThrow("removeTag() needs a variable");
+      expect(() => _removeAllTags("secret")).toThrow("removeAllTags() needs a variable");
+    });
+  });
+
+  it("getTags() reads an empty location", async () => {
+    await inRun(() => {
+      expect(_getTags("secret")).toEqual({});
     });
   });
 

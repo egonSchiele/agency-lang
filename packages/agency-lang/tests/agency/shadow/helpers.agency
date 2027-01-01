@@ -1,0 +1,52 @@
+import { tag, getTags } from "std::tag"
+
+// A tag belongs to the variable that was named. A helper's parameter and a
+// loop variable are variables of their own, so tagging one of them leaves
+// the caller's variable alone.
+
+def markText(value: string) {
+  tag(value, "marked", true)
+}
+
+def markRecord(record: any) {
+  tag(record, "marked", true)
+}
+
+// A helper that returns its parameter hands the tag back with the value.
+def marked(value: string): string {
+  tag(value, "marked", true)
+  return value
+}
+
+node helperTagsItsOwnParameter(): any {
+  const city = "Rome"
+  markText(city)
+  const record = { id: 1 }
+  markRecord(record)
+  const returned = marked(city)
+  return {
+    city: getTags(city),
+    record: getTags(record),
+    returned: getTags(returned)
+  }
+}
+
+node loopTagsItsOwnVariable(): any {
+  const items = ["first", "second"]
+  for (item in items) {
+    tag(item, "loop", true)
+  }
+  // Tag the item by its place in the list instead.
+  tag(items[1], "byIndex", true)
+  return { first: getTags(items[0]), second: getTags(items[1]) }
+}
+
+// A call that names no place has nothing to tag. It fails like any other
+// function, with a failure the caller can read.
+node tagNeedsAPlace(): any {
+  const outcome = tag("a literal", "kind", "text")
+  if (isFailure(outcome)) {
+    return "failed"
+  }
+  return outcome
+}

@@ -8,13 +8,14 @@ description: "Tag values and redact them in state logs."
 ```ts
 import { redact } from "std::tag"
 
-def hideSecret(apiKey: string) {
+def callApi(apiKey: string) {
   redact(apiKey)
+  return fetch("https://api.example.com", headers: { key: apiKey })
 }
 ```
 
-`redact` replaces a value with `[REDACTED]` in state logs.
-Pass a label to choose a different marker.
+`redact` replaces a value with `[REDACTED]` in state logs, wherever that value
+appears. Pass a label to choose a different marker.
 
 A tag belongs to a variable, a record field, or a list item, not to the value
 stored there. Two variables holding equal strings have separate tags. A copy
@@ -22,6 +23,10 @@ takes the tags with it: an assignment, a record or list literal, an argument,
 a returned variable. A computed value, such as an interpolated string, has
 no tags. List methods such as `sort` and `reverse` move values and leave
 the tags in place.
+
+A parameter and a loop variable are variables of their own. A helper that
+calls `tag(value, ...)` tags its own parameter, and the caller's variable is
+unchanged. Return the value from the helper to hand the tag back.
 
 Tags survive forks and checkpoint resume. Tags do not appear in ordinary JSON
 output. See the Tags and Redaction guide for the full rules.
@@ -47,7 +52,7 @@ Attach a tag to the variable, field, or list item passed as `value`,
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L28))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L33))
 
 ### setTags
 
@@ -67,7 +72,7 @@ Attach the entries of a tag object to the variable, field, or list item
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L36))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L41))
 
 ### getTags
 
@@ -88,7 +93,7 @@ The returned object is a shallow copy; nested tag values remain shared.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L45))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L50))
 
 ### redact
 
@@ -108,7 +113,7 @@ Hide a value in state logs and return its current tags. Every equal value
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L53))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L58))
 
 ### removeTag
 
@@ -127,7 +132,7 @@ Remove a single tag from a variable. Returns its remaining tags.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L64))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L69))
 
 ### removeAllTags
 
@@ -145,4 +150,4 @@ Remove all tags from a variable. Returns an empty object.
 
 **Returns:** `any`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L69))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/tag.agency#L74))

@@ -22,8 +22,26 @@ import { GlobalStore } from "../runtime/state/globalStore.js";
  * `tag("literal", ...)` or a model calling `tag` as a tool, gets a location
  * of its own, so it still returns the tags it set.
  */
+/** The location the caller named, for a function that only reads. A call
+ *  that names none (a literal, a computed value, a call made by a model)
+ *  reads an empty location. */
 function subjectOf(run: Run): TagSubject {
   return run.tagPass?.subject ?? [{}, "value"];
+}
+
+/** The location the caller named, for a function that changes its tags.
+ *  With no location there is nothing to change, and saying so beats
+ *  returning tags that were never stored. */
+function subjectToChange(run: Run, functionName: string): TagSubject {
+  const subject = run.tagPass?.subject;
+  if (subject === undefined) {
+    throw new Error(
+      `${functionName}() needs a variable, a record field or a list item as its first argument. ` +
+        `A tag belongs to the place a value is stored, and this call names no place: ` +
+        `its first argument is a literal, a computed value or a static, or the call was not written as ${functionName}(...) in Agency code.`,
+    );
+  }
+  return subject;
 }
 
 function snapshot([container, key]: TagSubject): Record<string, unknown> {
@@ -41,20 +59,36 @@ function assertNotReserved(key: string): void {
   }
 }
 
-/** Attach a tag to the caller's variable and return its current tags. */
-export function _tag(_value: unknown, key: string, val: unknown): Record<string, unknown> {
+/** The marker for a `redact` tag's value: a string is the label shown in
+ *  the logs, and anything else means the default marker. */
+function redactLabel(val: unknown): string | undefined {
+  return typeof val === "string" && val !== "" ? val : undefined;
+}
+
+/** Attach a tag to the caller's variable and return its current tags. The
+ *  `redact` tag also hides the value in the logs, so `tag(x, "redact", true)`
+ *  and `redact(x)` mean the same thing. */
+export function _tag(value: unknown, key: string, val: unknown): Record<string, unknown> {
   assertNotReserved(key);
-  const subject = subjectOf(getRuntimeContext());
+  const run = getRuntimeContext();
+  const subject = subjectToChange(run, "tag");
   tagsAtForWrite(subject[0], subject[1])[key] = val;
+  if (key === GlobalStore.REDACT_TAG) {
+    run.globals.markRedacted(value, redactLabel(val));
+  }
   return snapshot(subject);
 }
 
-/** Attach every key/value in `tags`, then return the current tags. */
-export function _setTags(_value: unknown, tags: Record<string, unknown>): Record<string, unknown> {
-  const subject = subjectOf(getRuntimeContext());
+/** Merge tags into the caller's variable and return its current tags. */
+export function _setTags(value: unknown, tags: Record<string, unknown>): Record<string, unknown> {
+  const run = getRuntimeContext();
+  const subject = subjectToChange(run, "setTags");
   Object.keys(tags).forEach(assertNotReserved);
   const record = tagsAtForWrite(subject[0], subject[1]);
   for (const key of Object.keys(tags)) record[key] = tags[key];
+  if (GlobalStore.REDACT_TAG in tags) {
+    run.globals.markRedacted(value, redactLabel(tags[GlobalStore.REDACT_TAG]));
+  }
   return snapshot(subject);
 }
 
@@ -80,7 +114,7 @@ export function _redact(value: unknown, label?: string | null): Record<string, u
 /** Remove a single tag and return the remaining tags. */
 export function _removeTag(_value: unknown, key: string): Record<string, unknown> {
   assertNotReserved(key);
-  const subject = subjectOf(getRuntimeContext());
+  const subject = subjectToChange(getRuntimeContext(), "removeTag");
   const record = tagsAt(subject[0], subject[1]);
   if (record !== undefined) {
     const { [key]: _removed, ...rest } = record;
@@ -91,7 +125,7 @@ export function _removeTag(_value: unknown, key: string): Record<string, unknown
 
 /** Remove all tags and return the (now empty) tags. */
 export function _removeAllTags(_value: unknown): Record<string, unknown> {
-  const subject = subjectOf(getRuntimeContext());
+  const subject = subjectToChange(getRuntimeContext(), "removeAllTags");
   const mark = secretMarkOf(tagsAt(subject[0], subject[1]));
   setTagsAt(subject[0], subject[1], mark === undefined ? undefined : secretTags(mark));
   return snapshot(subject);

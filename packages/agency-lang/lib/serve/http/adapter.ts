@@ -285,7 +285,10 @@ async function resumeInterrupts(
   let restored: Interrupt[];
   try {
     restored = await io.importBatch(interrupts as Interrupt[]);
-  } catch {
+  } catch (error) {
+    // The client gets no detail. The server's log does, since a changed
+    // key makes every paused run fail here.
+    logger.error(`resume: ${errorMessage(error)}`);
     return { status: 400, body: { error: "Invalid resume checkpoint" } };
   }
   // Edits are refused here, before the runtime, unless the host allows

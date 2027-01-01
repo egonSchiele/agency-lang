@@ -81,6 +81,10 @@ export const JOIN_GRACE_MS = 300;
 
 export type VisitRefusal = { refused: string };
 
+/** The run sent a stop whose checkpoint this process cannot read, such as
+ *  an encrypted one when the key is not set here. */
+export class UnreadableStop extends Error {}
+
 /** Join the session on `channel` as a CLI visit. Resolves once the run
  *  has said who is on it and either sent the pending request or gone
  *  quiet for the grace period; rejects with the run's refusal. */
@@ -130,7 +134,7 @@ class Inbox {
   queuedEdits: PendingPreview = { edits: [], applied: [] };
 
   private rendering = Promise.resolve();
-  private renderError?: Error;
+  private renderError?: UnreadableStop;
 
   constructor(private readonly channel: Channel) {
     channel.onMessage((raw) => {
@@ -156,7 +160,7 @@ class Inbox {
             channel.send({ type: "reply", id: message.id, result: undefined });
           })
           .catch((error: Error) => {
-            this.renderError = error;
+            this.renderError = new UnreadableStop(error.message);
             channel.send({ type: "reply", id: message.id, error: error.message });
           });
         return;

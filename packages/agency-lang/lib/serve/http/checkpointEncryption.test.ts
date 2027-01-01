@@ -4,6 +4,7 @@ import path from "node:path";
 import { compile } from "../../compiler/defaultSession.js";
 import { memoryHost } from "../../host/memoryHost.js";
 import { safeDeleteDirectoryWithin } from "../../utils.js";
+import { createLogger } from "../../logger.js";
 import { createServeHandler } from "../createServeHandler.js";
 import type { RouteResult } from "./adapter.js";
 
@@ -50,7 +51,9 @@ it("isolates concurrent hosts and preserves the outer handler across two encrypt
     const program = path.join(dir, "main.agency");
     fs.writeFileSync(program, source);
     compile({}, program);
+    const logged: string[] = [];
     const handler = await createServeHandler(path.join(dir, "main.js"), {
+      logger: { ...createLogger("error"), error: (message) => logged.push(message) },
       moduleId: program,
       exportedNodeNames: ["main"],
       version: "1",
@@ -63,6 +66,7 @@ it("isolates concurrent hosts and preserves the outer handler across two encrypt
     );
     const resume = (body: unknown) => handler("POST", "/resume", body, hosts[0]);
     expect((await resume(other)).status).toBe(400);
+    expect(logged).toEqual([expect.stringContaining("Unable to decrypt checkpoint")]);
     const item = first.interrupts[0];
     for (const checkpoint of [undefined, { stack: {} }, other.interrupts[0].checkpoint]) {
       const inconsistent = { ...item, interruptId: "another", checkpoint, checkpointId: 1 };

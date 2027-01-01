@@ -129,7 +129,12 @@ export def newSessionRecord(brainName: string): SessionRecord {
   continues from the saved point, so nothing placed after this call runs.
   Exits with the reason when the session can't be continued. */
 export def resumeSession(chosen: SessionRecord) {
-  const saved = readCheckpointFile(chosen.id)
+  const read = readCheckpointFile(chosen.id)
+  if (read is failure(reason)) {
+    print(color.red("Session ${chosen.id} can't be resumed. ${reason}"))
+    _exit(1)
+  }
+  const saved = read.value
   if (saved == null || !_isCheckpoint(saved)) {
     print(color.red("The file for session ${chosen.id} is missing or is not a checkpoint this agent can resume."))
     _exit(1)

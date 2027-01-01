@@ -2,7 +2,7 @@
 // real socket: the program is compiled into .agency-tmp and started with
 // node, as lib/cli/attach.test.ts does, and every command goes through
 // `debugSession` with the default command code and a collected stdout.
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { spawn, type ChildProcess } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
@@ -168,6 +168,27 @@ describe("agency debug session against a program in another process", () => {
     const exit = await new Promise<number | null>((resolve) => started.on("exit", resolve));
     expect(exit, childOutput).toBe(0);
   }, 40_000);
+
+  it("refuses a visit without the key, and keeps the hold for one that has it", async () => {
+    const name = "AGENCY_CHECKPOINT_ENCRYPTION_KEY";
+    vi.stubEnv(name, "ab".repeat(32));
+    try {
+      const pid = (await startChild()).pid!;
+      expect(await run({ name: "attach", pid })).toBe(0);
+
+      vi.stubEnv(name, undefined);
+      expect(await run({ name: "where" })).toBe(1);
+      expect(printed()).toContain(`Set ${name} to decrypt it`);
+
+      vi.stubEnv(name, "ab".repeat(32));
+      expect(await run({ name: "where" })).toBe(0);
+      expect(printed()).toContain("stopped in main");
+      expect(await run({ name: "detach" })).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+      child?.kill();
+    }
+  }, 30_000);
 
   it("detach releases the hold and the program runs on", async () => {
     const started = await startChild();

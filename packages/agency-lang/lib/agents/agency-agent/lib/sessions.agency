@@ -103,10 +103,11 @@ export def saveSession(record: SessionRecord, checkpoint: any): Result {
 }
 
 /** The saved checkpoint, parsed, or null when the file is missing or
-  malformed. */
+  malformed. A failure when the checkpoint can't be decrypted, or is
+  plaintext while encryption is on. */
 @capabilities(fileRead)
-export def readCheckpointFile(id: string): any {
-  return _readCheckpointFile(projectDir(), id)
+export def readCheckpointFile(id: string): Result {
+  return try _readCheckpointFile(projectDir(), id)
 }
 
 /** "just now", "5m ago", "3h ago", "2d ago". */

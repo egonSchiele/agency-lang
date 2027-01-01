@@ -32,6 +32,27 @@ node main(name: string = "before") {
 }
 `;
 
+// The agent's own save and resume of a session.
+const LOCKED_SESSION_SOURCE = `import { newSessionRecord, resumeSession } from "../dist/lib/agents/agency-agent/lib/resume.agency"
+import { SessionRecord, saveSession } from "../dist/lib/agents/agency-agent/lib/sessions.agency"
+
+def sessionRecord(): SessionRecord {
+  const record = newSessionRecord("test")
+  record.id = "locked"
+  return record
+}
+
+node save() {
+  const saved = saveSession(sessionRecord(), getCheckpoint(checkpoint()))
+  print("SAVED:\${isSuccess(saved)}")
+}
+
+node resume() {
+  resumeSession(sessionRecord())
+  print("AFTER_RESUME")
+}
+`;
+
 const REINTERRUPT_SOURCE = `effect test::gate { label: string }
 
 node main() {
@@ -193,6 +214,34 @@ describe.skipIf(!existsSync(CLI))("agency resume (end-to-end)", () => {
       const forced = await invoke(dir, [...resume, "--force"], env);
       expect(forced.code).not.toBe(0);
       expect(forced.stderr).toContain("Plaintext");
+    } finally {
+      removeTemp(dir);
+    }
+  }, 120_000);
+
+  it("exits with the reason when an agent session is locked", async () => {
+    const dir = mkdtempSync(path.join(process.cwd(), ".agency-resume-spawn-"));
+    try {
+      writeFileSync(path.join(dir, "session.agency"), LOCKED_SESSION_SOURCE);
+      const name = "AGENCY_CHECKPOINT_ENCRYPTION_KEY";
+      const home = { AGENCY_HOME: dir, AGENCY_AGENT_HOME: dir };
+      const key = { ...home, [name]: "ab".repeat(32) };
+      const saved = await invoke(dir, ["run", "session.agency:save"], key);
+      expect(saved.stdout, saved.stderr).toContain("SAVED:true");
+
+      const locked = await invoke(dir, ["run", "session.agency:resume"], {
+        ...home,
+        [name]: undefined,
+      });
+      expect(locked.code).toBe(1);
+      expect(locked.stdout).toContain(`Set ${name} to decrypt it`);
+      expect(locked.stdout).not.toContain("AFTER_RESUME");
+      expect(locked.stderr).not.toContain("    at ");
+
+      const wrong = { ...home, [name]: "cd".repeat(32) };
+      const refused = await invoke(dir, ["run", "session.agency:resume"], wrong);
+      expect(refused.code).toBe(1);
+      expect(refused.stdout).toContain("Unable to decrypt checkpoint");
     } finally {
       removeTemp(dir);
     }

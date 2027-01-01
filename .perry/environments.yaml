@@ -1,0 +1,26 @@
+version: 1
+environments:
+  default:
+    description: Build the Agency compiler, CLI and standard library
+    machine:
+      os: linux
+      requires: [node>=22.13, make]
+    env:
+      CI: "true"
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+    steps:
+      - name: Check Node and pnpm
+        run: |
+          node --version
+          command -v pnpm || corepack enable pnpm
+          pnpm --version
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+        timeout: 10m
+      - name: Build the compiler and standard library
+        directory: packages/agency-lang
+        run: make ci
+        timeout: 10m
+      - name: Check the compiler
+        directory: packages/agency-lang
+        run: pnpm run agency typecheck examples/helloWorld.agency

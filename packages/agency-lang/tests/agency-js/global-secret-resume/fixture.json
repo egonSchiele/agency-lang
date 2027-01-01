@@ -1,0 +1,69 @@
+{
+  "firstRun": {
+    "question": {
+      "effect": "provider::request",
+      "data": {
+        "url": "https://api.provider.test/v2/droplets"
+      }
+    },
+    "credentialReads": [
+      "account-a"
+    ],
+    "requestsBeforeApproval": 0,
+    "savedTextHoldsTheKey": false
+  },
+  "approved": {
+    "data": {
+      "reply": "created",
+      "copiesAgree": true,
+      "account": "account-b"
+    },
+    "credentialReads": [
+      "account-a"
+    ],
+    "requests": [
+      {
+        "url": "https://api.provider.test/v2/droplets",
+        "authorization": "Bearer sentinel-91c2-second-key"
+      }
+    ]
+  },
+  "rejected": {
+    "data": {
+      "reply": {
+        "rejected": true,
+        "error": "not now"
+      },
+      "copiesAgree": true,
+      "account": "account-b"
+    },
+    "credentialReads": [
+      "account-a"
+    ],
+    "requests": []
+  },
+  "keyGone": {
+    "error": "The secret KEY had a value when the program paused, and reading it again gave none. The read was rejected, was not answered, or found nothing. Nothing was restored, so the checkpoint can be resumed again.",
+    "credentialReads": [
+      "account-a"
+    ],
+    "requests": []
+  },
+  "credentialRefused": {
+    "error": "The secret KEY had a value when the program paused, and reading it again gave none. The read was rejected, was not answered, or found nothing. Nothing was restored, so the checkpoint can be resumed again.",
+    "credentialReads": [],
+    "requests": []
+  },
+  "stdlibFetch": {
+    "effect": "std::http::fetch",
+    "savedTextHoldsTheKey": false,
+    "reply": "two droplets",
+    "sentBeforeApproval": 0,
+    "sent": [
+      {
+        "url": "https://api.provider.test/v2/droplets",
+        "authorization": "Bearer sentinel-7f3a-first-key"
+      }
+    ]
+  }
+}

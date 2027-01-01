@@ -176,6 +176,45 @@ describe("resolve: setLocal, setArg, setGlobal", () => {
   });
 });
 
+describe("resolve: setGlobal and secrets", () => {
+  function withGlobalTags(tags: Record<string, unknown>): Checkpoint {
+    const json = agentShapedCheckpoint().toJSON() as any;
+    json.globals.tags = tags;
+    return new Checkpoint(json);
+  }
+
+  it("refuses to set a global that is a secret", () => {
+    const cp = withGlobalTags({ mod: { x: { __secret: { module: "mod", name: "x" } } } });
+    const refused = resolve({ op: "setGlobal", name: "x", value: "sk-other" }, cp, AT_ROUND);
+    expect(Array.isArray(refused)).toBe(false);
+    expect((refused as { refused: string }).refused).toContain("is a secret");
+    expect((refused as { refused: string }).refused).not.toContain("sk-other");
+  });
+
+  it("refuses to set one of the runtime's own globals", () => {
+    const cp = agentShapedCheckpoint();
+    const refused = resolve(
+      { op: "setGlobal", module: "__internal", name: "__secrets", value: {} },
+      cp,
+      AT_ROUND,
+    );
+    expect(Array.isArray(refused)).toBe(false);
+    expect(refused).toHaveProperty("refused");
+  });
+
+  it("sets a global that only holds a copy of a secret, and clears its mark", () => {
+    const cp = withGlobalTags({ mod: { x: { __secret: { module: "mod", name: "KEY" } } } });
+    expect(resolve({ op: "setGlobal", name: "x", value: 3 }, cp, AT_ROUND)).toEqual([
+      { jsonPath: ["globals", "store", "mod", "x"], value: 3, applied: "mod.x = 3" },
+      {
+        jsonPath: ["globals", "tags", "mod", "x"],
+        value: undefined,
+        applied: "cleared the tags of mod.x",
+      },
+    ]);
+  });
+});
+
 describe("values an edit writes", () => {
   const cp = agentShapedCheckpoint();
   const written = (value: unknown): unknown[] => {

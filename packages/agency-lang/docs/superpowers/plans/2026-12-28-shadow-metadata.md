@@ -177,3 +177,7 @@ A skipped handler is a critical safety failure. Stop if restoration needs fewer 
 4. `lib/runtime/{agencyFunction,asyncContext,node,crossModuleInitRegistry,resumeSetup,runBatch,rewind,resumableScope}.ts` and tests. Runner-owned copy operations may change; no special secret step.
 5. `lib/parsers/`, `lib/types/`, `lib/typeChecker/`, `lib/backends/agencyGenerator.ts` and compiler initialization checks.
 6. Tag and redaction code, stdlib source, migration notes and guides.
+
+## Status
+
+Added January 1, 2027. Both PRs are built. PR 1 is #1789. PR 2 is stacked on it. The investigation's results and the owner's five decisions are in `2026-12-28-shadow-metadata-investigation.md`, and the shipped design is in `docs/dev/runtime/global-secrets.md` and `docs/dev/runtime/shadow-metadata.md`. `static secret` was deferred: it is a parse error.

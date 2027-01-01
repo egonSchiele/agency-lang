@@ -13,6 +13,7 @@ import {
 } from "./asyncContext.js";
 import { withCallDepth } from "./callDepth.js";
 import {
+  secretMarkOf,
   setTagsAt,
   shadow,
   tagsAt,
@@ -554,6 +555,17 @@ export class AgencyFunction {
     tags: Record<string, TagRecord | undefined> = {},
   ): AgencyFunction {
     if (Object.keys(bindings).length === 0) return this;
+
+    // A bound value is saved with the function, with no variable to keep
+    // its mark, so a secret would be saved as plain text.
+    for (const name of Object.keys(tags)) {
+      const mark = secretMarkOf(tags[name]);
+      if (mark !== undefined) {
+        throw new Error(
+          `.partial() cannot bind the secret ${mark.name} to '${name}'. Pass it when the function is called.`,
+        );
+      }
+    }
 
     // Single pass: validate bindings against full param list. Variadic
     // binding via the named-array form (`.partial(rest: [1,2])`) is allowed;

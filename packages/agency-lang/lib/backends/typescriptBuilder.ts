@@ -650,6 +650,8 @@ export class TypeScriptBuilder {
       staticInitStatements: partition.staticInitStatements,
       globalInitStatements: partition.globalInitStatements,
       topLevelCallbackStatements: partition.topLevelCallbackStatements,
+      secretCallDeclarations: partition.secretCallDeclarations,
+      secretRestoreStatements: partition.secretRestoreStatements,
       generatedStatements: this.generatedStatements,
       alwaysScopeRegistrations: this.alwaysScopeRegistrations,
       postprocess: this.postprocess(),

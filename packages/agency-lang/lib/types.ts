@@ -260,6 +260,10 @@ export type Assignment = BaseNode & {
    *  chain the owning block is. 0 (or absent) = the current/innermost block. */
   blockDepth?: number;
   static?: boolean;
+  /** `secret NAME = f(args)`: a module-level global whose value is never
+   *  written to a checkpoint. `value` is a call to a named function. See
+   *  docs/dev/runtime/global-secrets.md. */
+  secret?: boolean;
   optimize?: boolean;
   declKind?: "let" | "const";
   value: Expression | MessageThread;

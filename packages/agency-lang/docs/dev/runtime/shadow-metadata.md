@@ -119,6 +119,10 @@ A checkpoint edit that sets a variable (`setLocal`, `setArg`, `setGlobal`) also 
 
 `redact(key)` sets a `redact` tag on `key`, and it also adds the value to the run's list of redacted values (`GlobalStore.markRedacted`). The statelog reads the list, not the tags: a log event holds values, and a value in a log has no variable to look up. So every equal string is hidden in the logs, and `tag(key, "redact", true)` on its own hides nothing.
 
+## Global secrets use the same copies
+
+A global secret marks each location it is copied to with a reserved entry in that location's tags, `__secret`. The functions of `std::tag` hide it. See [global-secrets.md](./global-secrets.md).
+
 ## Limits
 
 - **List methods do not move tags.** `sort`, `reverse`, `map`, `filter`, `push` of a tagged variable, and the rest are JavaScript methods. A tag stays at its index. The guide tells users not to reorder a list with tagged items.

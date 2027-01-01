@@ -1,9 +1,10 @@
 import { MessageJSON } from "smoltalk";
+import { withSecretsHidden } from "./shadowMetadata.js";
 import { signCheckpoint } from "../checkpointChecksum.js";
 import type { HostSettings } from "../../host/host.js";
 import { CheckpointError } from "../errors.js";
 import { collectModuleFingerprints } from "../referencedModules.js";
-import type { ModuleFingerprint } from "../moduleFingerprintRegistry.js";
+import { getModuleFingerprint, type ModuleFingerprint } from "../moduleFingerprintRegistry.js";
 import { toTaggedJSON } from "../revivers/index.js";
 import { deepClone } from "../utils.js";
 import type { RuntimeContext } from "./context.js";
@@ -30,8 +31,10 @@ export const RESULT_ENTRY_LABEL = "result-entry";
  *  ID (`revivers/objectIds.ts`), which an older version would hand to the
  *  program as a record of its own. Format 4 keeps tags beside variables and
  *  fields (`state/shadowMetadata.ts`): an older checkpoint keeps them by
- *  value, and would resume with every tag gone. */
-export const CHECKPOINT_FORMAT = 4;
+ *  value, and would resume with every tag gone. Format 5 leaves global
+ *  secrets out (`lib/runtime/secrets.ts`): an older checkpoint may hold one
+ *  as plain text. */
+export const CHECKPOINT_FORMAT = 5;
 
 let globalCheckpointCounter = 0;
 
@@ -894,15 +897,23 @@ export class Checkpoint implements SourceLocation {
     for (const refresh of ctx.beforeCheckpoint) {
       refresh();
     }
-    const stackJson = stateStack.toJSON(ctx.objectIds);
+    // A variable that holds a global secret is written as null, here and
+    // for the globals below (`withSecretsHidden`).
+    const stackJson = withSecretsHidden(() => stateStack.toJSON(ctx.objectIds));
     // Optional only for contexts built by hand in tests; a real context always
     // has a meter.
     const usage: RunUsage | undefined = ctx.invocationUsage?.snapshot();
     const moduleFingerprints = collectModuleFingerprints(stackJson);
+    // A resume calls each secret's function again with arguments saved
+    // here, so the file that declares it must be the same file.
+    for (const module of ctx.globals.modulesWithSecrets()) {
+      const fingerprint = getModuleFingerprint(module);
+      if (fingerprint !== undefined) moduleFingerprints[module] = fingerprint;
+    }
     const args: CheckpointArgs = {
       format: CHECKPOINT_FORMAT,
       stack: stackJson,
-      globals: ctx.globals.toTaggedJSON(ctx.objectIds),
+      globals: withSecretsHidden(() => ctx.globals.toTaggedJSON(ctx.objectIds)),
       nodeId,
       usage,
       traceId: ctx.runId ?? undefined,

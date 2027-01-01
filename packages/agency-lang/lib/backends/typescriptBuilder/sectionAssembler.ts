@@ -1,4 +1,5 @@
 import * as path from "path";
+import { secretCode } from "./secretEmitter.js";
 import { heldTags, splitCallTags, tagsOf } from "./tagEmitter.js";
 import type { AgencyNode, AgencyProgram } from "../../types.js";
 import type { TsNode } from "../../ir/tsIR.js";
@@ -96,6 +97,11 @@ export type ProgramPartition = {
    * either silently land on a foreign frame or not fire at all.
    */
   topLevelCallbackStatements: TsNode[];
+  /** One `const __secret_NAME = ...` per `secret` declaration, in source
+   *  order: the declaration's call (secretEmitter.ts). */
+  secretCallDeclarations: TsNode[];
+  /** The calls a resume makes to read each secret again, in source order. */
+  secretRestoreStatements: TsNode[];
 };
 
 /**
@@ -121,6 +127,9 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
   const globalInitTagged: { varName: string | null; node: TsNode }[] = [];
   const topLevelStatements: TsNode[] = [];
   const topLevelCallbackStatements: TsNode[] = [];
+  const secretNames: string[] = [];
+  const secretCallDeclarations: TsNode[] = [];
+  const secretRestoreStatements: TsNode[] = [];
 
   for (const node of program.nodes) {
     if (isTopLevelCallbackCall(node)) {
@@ -149,6 +158,31 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
     }
 
     const globalAssign = unwrapGlobalAssignment(node);
+    if (globalAssign?.stmt.secret) {
+      // `secret KEY = f(args) [with handler]`. The handler wraps the first
+      // run, arguments included, and each resume's call (secretEmitter.ts).
+      const { stmt, handlerName } = globalAssign;
+      const passed = secretNames.find((name) => namesVariable(stmt.value, name));
+      if (passed !== undefined) {
+        throw new Error(
+          `The secret ${stmt.variableName} passes the secret ${passed} to its function. ` +
+            `A secret's arguments are saved in every checkpoint as plain text, so a secret cannot be one of them. ` +
+            `Read ${passed} inside the function instead.`,
+        );
+      }
+      secretNames.push(stmt.variableName);
+      const code = secretCode({
+        moduleId: deps.moduleId,
+        name: stmt.variableName,
+        call: deps.processNodeInGlobalInit(stmt.value),
+      });
+      const handled = (body: TsNode) =>
+        handlerName ? ts.withHandler(deps.buildHandlerArrow(handlerName), body) : body;
+      secretCallDeclarations.push(code.callDeclaration);
+      secretRestoreStatements.push(handled(code.restore));
+      globalInitTagged.push({ varName: stmt.variableName, node: handled(code.declare) });
+      continue;
+    }
     if (globalAssign) {
       const { stmt, handlerName } = globalAssign;
       const valueNode = deps.processNodeInGlobalInit(stmt.value);
@@ -241,6 +275,8 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
     globalInitStatements: reorderTagged(globalInitTagged, deps.globalOrder),
     topLevelStatements,
     topLevelCallbackStatements,
+    secretCallDeclarations,
+    secretRestoreStatements,
   };
 }
 
@@ -367,6 +403,8 @@ export type AssembleSectionsOpts = {
   staticInitStatements: TsNode[];
   globalInitStatements: TsNode[];
   topLevelCallbackStatements: TsNode[];
+  secretCallDeclarations: TsNode[];
+  secretRestoreStatements: TsNode[];
   generatedStatements: TsNode[];
   /** `__registerAlwaysScope(...)` calls, one per tagged effect declaration. */
   alwaysScopeRegistrations: TsNode[];
@@ -422,6 +460,21 @@ export type AssembleSectionsOpts = {
  *   postprocess
  *   __sourceMap export
  */
+/** True when `node`, or anything inside it, reads the variable `name`. */
+function namesVariable(node: unknown, name: string): boolean {
+  if (Array.isArray(node)) {
+    return node.some((item) => namesVariable(item, name));
+  }
+  if (typeof node !== "object" || node === null) {
+    return false;
+  }
+  const record = node as Record<string, unknown>;
+  if (record.type === "variableName" && record.value === name) {
+    return true;
+  }
+  return Object.keys(record).some((key) => key !== "loc" && namesVariable(record[key], name));
+}
+
 /**
  * The lines around a top-level `name = value` that give the global the
  * tags of `value`, or clear them. `value` is changed in place when it is a
@@ -502,6 +555,25 @@ export function assembleSections(opts: AssembleSectionsOpts): TsNode {
     sections.push(
       ts.raw(
         `__registerStaticInit(${JSON.stringify(displayModuleId(registryId))}, __initializeStatic);`,
+      ),
+    );
+  }
+
+  // A file that declares secrets: each declaration's call, and the
+  // function a resume runs to make those calls again.
+  if (opts.secretRestoreStatements.length > 0) {
+    sections.push(...opts.secretCallDeclarations);
+    sections.push(
+      ts.functionDecl(
+        "__restoreSecrets",
+        [{ name: "__run" }],
+        ts.statements(opts.secretRestoreStatements),
+        { async: true },
+      ),
+    );
+    sections.push(
+      ts.raw(
+        `__registerSecretsRestore(${JSON.stringify(displayModuleId(registryId))}, __restoreSecrets);`,
       ),
     );
   }

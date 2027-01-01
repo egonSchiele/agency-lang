@@ -1,4 +1,5 @@
 import { BaseReviver } from "./baseReviver.js";
+import { fieldTagsOf, secretFields, secretsAreHidden } from "../state/shadowMetadata.js";
 import { SetReviver } from "./setReviver.js";
 import { MapReviver } from "./mapReviver.js";
 import { DateReviver } from "./dateReviver.js";
@@ -130,6 +131,19 @@ function replacerWithIds(ids: ObjectIds, rootHolder: object, name: string | unde
         `it contains itself. A checkpoint cannot hold an object, a Set, a Map or a function ` +
           `that contains itself.`,
       );
+    }
+
+    // Only a checkpoint write hides secrets, and only a value a list holds
+    // can have lost a mark to one of the list's methods.
+    if (secretsAreHidden() && open.some((entry) => Array.isArray(entry.object))) {
+      const secret = secretFields(fieldTagsOf(raw))[0];
+      if (secret !== undefined) {
+        throw cannotSave(
+          name,
+          `a list in it holds a record whose field ${JSON.stringify(secret.name)} is the secret ` +
+            `${secret.mark.name}. A list cannot hold a secret. Keep the record outside the list.`,
+        );
+      }
     }
 
     for (const reviver of revivers) {

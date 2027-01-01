@@ -1,0 +1,65 @@
+// A global secret across a pause and a resume in a new process
+// (docs/dev/runtime/global-secrets.md). The host provides the credential
+// and sends the request, as a provider pack's TypeScript would.
+
+import { fetch } from "std::http"
+
+// The host reads the credential for an account, and asks first.
+expected def readCredential(account: string): Result<string | null> raises <provider::credential>
+
+// The host sends the request. It asks nothing: `request` below asks, and
+// shows only the URL.
+expected def transmit(url: string, authorization: string | null): string
+
+effect provider::request { url: string }
+
+let config = { account: "account-a" }
+
+def bearer(account: string): string | null {
+  // A rejected read is a failure. It must not become part of the header.
+  const raw = readCredential(account) catch null
+  if (raw == null) {
+    return null
+  }
+  return "Bearer ${raw}"
+}
+
+secret KEY = bearer(config.account) with approve
+
+def withHeaders(key: string | null): any {
+  return { Authorization: key, Accept: "application/json" }
+}
+
+def request(url: string, headers: any): string {
+  interrupt provider::request("Send this request?", { url: url })
+  return transmit(url, headers.Authorization)
+}
+
+node main(): any {
+  // Changed after the secret was declared. A resume still reads account-a.
+  config.account = "account-b"
+  const headers = withHeaders(KEY)
+  const { Authorization } = headers
+  const alias = headers
+  goto send(alias, Authorization)
+}
+
+node send(headers: any, authorization: string | null): any {
+  const reply = request("https://api.provider.test/v2/droplets", headers)
+  return {
+    reply: reply,
+    copiesAgree: headers.Authorization == authorization && authorization == KEY,
+    account: config.account
+  }
+}
+
+// The same through the standard library's `fetch`, whose own interrupt
+// pauses with the headers in its arguments.
+node viaFetch(): any {
+  const headers = { Authorization: KEY }
+  const reply = fetch("https://api.provider.test", path: "/v2/droplets", headers: headers)
+  if (isFailure(reply)) {
+    return "failed: ${reply.error}"
+  }
+  return reply.value
+}

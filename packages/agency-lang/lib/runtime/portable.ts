@@ -105,6 +105,7 @@ export {
   __registerStaticInit,
   __registerGlobalsInit,
   __registerCallbacksInit,
+  __registerSecretsRestore,
   __awaitStaticInit,
   __awaitGlobalsInit,
 } from "./crossModuleInitRegistry.js";
@@ -285,6 +286,7 @@ export {
   literalTags as __literalTags,
   returnTags as __returnTags,
 } from "./state/shadowMetadata.js";
+export { declareSecret as __declareSecret, restoreSecret as __restoreSecret } from "./secrets.js";
 export { __rebindParameters, __releaseRebind } from "./rebind.js";
 export type { RebindSpec } from "./rebind.js";
 export type { CheckOutcome, ParamCheck, ParamChecks } from "./paramChecks.js";

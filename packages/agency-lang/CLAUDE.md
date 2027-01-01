@@ -257,6 +257,7 @@ Other process docs:
 - `docs/dev/runtime/concurrent-interrupts.md` — What happens when several concurrent execution paths interrupt at the same time.
 - `docs/dev/runtime/config.md` — Every `AgencyConfig` option, with types and defaults, and how config is resolved.
 - `docs/dev/runtime/cost-is-state.md` — Why a run's spend is saved in every checkpoint and set back on every restore, and what that means for `getCost()`.
+- `docs/dev/runtime/global-secrets.md` — `secret KEY = f(...)`: a global left out of checkpoints, read again on resume, and the rules that keep copies safe.
 - `docs/dev/runtime/globalstore.md` — Module-namespaced storage for top-level variables at runtime.
 - `docs/dev/runtime/interrupts.md` — How a program resumes in the middle of a block after an interrupt, using step counters, and why a handler never pauses.
 - `docs/dev/runtime/lock.md` — A per-run mutex for serializing access to shared resources such as the terminal prompt.

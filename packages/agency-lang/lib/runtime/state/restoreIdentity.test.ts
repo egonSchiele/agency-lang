@@ -264,7 +264,7 @@ describe("a restore keeps two names for one object as one object", () => {
     expect(restoredInner.locals.innerLocal).toBe(restoredOuter.locals.outerLocal);
   });
 
-  it("writes format 4", async () => {
-    expect(savedCheckpoint(await newRun()).format).toBe(4);
+  it("writes format 5", async () => {
+    expect(savedCheckpoint(await newRun()).format).toBe(5);
   });
 });

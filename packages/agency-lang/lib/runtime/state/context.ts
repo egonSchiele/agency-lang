@@ -1,4 +1,5 @@
 import path from "#path";
+import { withSecretsFilled, type SecretValues } from "./shadowMetadata.js";
 import { nanoid } from "nanoid";
 import { expandPath } from "../../stdlib/expandPath.js";
 import { SmolConfig } from "smoltalk";
@@ -16,7 +17,7 @@ import { reviveNative } from "../revivers/index.js";
 import { newObjectIds, newRestoreTable, type ObjectIds } from "../revivers/objectIds.js";
 import type { CoverageCollector } from "../coverageCollector.js";
 import { newCoverageCollector } from "#platform";
-import { AgencyCancelledError, makeAbortCause, readCause } from "../errors.js";
+import { AgencyCancelledError, CheckpointError, makeAbortCause, readCause } from "../errors.js";
 import type { AbortCause, PauseSignal } from "../errors.js";
 import type { Clock } from "../clock.js";
 import { defaultHost } from "#default-host";
@@ -954,7 +955,26 @@ export class RuntimeContext<T> {
     return undefined;
   }
 
-  restoreState(checkpoint: Checkpoint): void {
+  /**
+   * Replace the run's state with the checkpoint's. `secrets` holds the
+   * value of each global secret the checkpoint left out: the ones a resume
+   * read again, or the ones this run already holds for a `restore(cp)`.
+   * A checkpoint that holds a secret is refused without them, so no code
+   * ever runs with null where a secret was.
+   */
+  restoreState(checkpoint: Checkpoint, secrets?: SecretValues): void {
+    const present = GlobalStore.presentSecretsIn(checkpoint.globals);
+    const missing = present.find(({ module, name }) => secrets?.[module]?.[name] === undefined);
+    if (missing !== undefined) {
+      throw new CheckpointError(
+        `The checkpoint holds the secret ${missing.name} from ${missing.module}, ` +
+          `and this restore has no value for it.`,
+      );
+    }
+    withSecretsFilled(secrets ?? {}, () => this.restoreStateWith(checkpoint));
+  }
+
+  private restoreStateWith(checkpoint: Checkpoint): void {
     const currentTokenStats = this.globals.getTokenStats();
 
     // One table for every part, so two parts that stored one object get

@@ -13,7 +13,10 @@ import {
 import { isPromptFrame, RUNTIME_LOCALS } from "./runtimeRecords.js";
 import { deepClone } from "../utils.js";
 import {
+  fieldTagsOf,
+  fillSecrets,
   restoreFieldTags,
+  withoutSecrets,
   storedFieldTags,
   type FieldTags,
   type TagRecord,
@@ -347,8 +350,13 @@ export class State {
   toJSON(ids?: ObjectIds): StateJSON {
     const ownIds = isPromptFrame(this.scopeName, this.moduleId) ? undefined : ids;
     const json: StateJSON = {
-      args: toTaggedRecord(this.args, ownIds),
-      locals: toTaggedRecord(this.locals, ownIds, RUNTIME_LOCALS),
+      // A variable that holds a secret is written as null (`withoutSecrets`).
+      args: toTaggedRecord(withoutSecrets(this.args, fieldTagsOf(this.args)), ownIds),
+      locals: toTaggedRecord(
+        withoutSecrets(this.locals, fieldTagsOf(this.locals)),
+        ownIds,
+        RUNTIME_LOCALS,
+      ),
       threads: this.threads ? toTaggedJSON(this.threads) : null,
       step: this.step,
       scopeName: this.scopeName,
@@ -382,7 +390,12 @@ export class State {
         if (branch.interruptId) branchJson.interruptId = branch.interruptId;
         if (branch.interruptData) branchJson.interruptData = toTaggedJSON(branch.interruptData);
         if (branch.result !== undefined) {
-          branchJson.result = { result: toTaggedJSON(branch.result.result, ids) };
+          // A result that is a secret is written as null, like a variable.
+          const held = withoutSecrets(
+            { result: branch.result.result },
+            branch.result.tags === undefined ? undefined : { result: branch.result.tags },
+          );
+          branchJson.result = { result: toTaggedJSON(held.result, ids) };
           if (branch.result.tags !== undefined) {
             branchJson.result.tags = { ...branch.result.tags };
           }
@@ -435,13 +448,24 @@ export class State {
         };
         if (branch.interruptId) branchState.interruptId = branch.interruptId;
         if (branch.interruptData) branchState.interruptData = branch.interruptData;
-        if (branch.result !== undefined) branchState.result = branch.result;
+        if (branch.result !== undefined) {
+          branchState.result = branch.result;
+          // A result that was a secret gets its value back.
+          fillSecrets(branchState.result, { result: branch.result.tags });
+        }
         // Per-branch globals + activeStack snapshots captured by
         // `runInBranchAlsFrame` before the interrupt. On re-entry
         // the resumed branch restores them instead of cloning fresh
         // from the parent, so writes made before the interrupt are
         // preserved across the resume boundary.
-        if (branch.globalsJSON !== undefined) branchState.globalsJSON = branch.globalsJSON;
+        if (branch.globalsJSON !== undefined) {
+          branchState.globalsJSON = branch.globalsJSON;
+          // The branch's store is built from this later, outside the
+          // restore, so its secret globals are filled in here.
+          for (const moduleId of Object.keys(branch.globalsJSON.tags ?? {})) {
+            fillSecrets(branch.globalsJSON.store?.[moduleId], branch.globalsJSON.tags![moduleId]);
+          }
+        }
         if (branch.activeStack !== undefined) branchState.activeStack = branch.activeStack;
         state.branches[key] = branchState;
       }

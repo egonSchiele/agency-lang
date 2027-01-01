@@ -1,6 +1,9 @@
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import type { Run } from "../runtime/asyncContext.js";
 import {
+  SECRET_MARK,
+  secretMarkOf,
+  secretTags,
   setTagsAt,
   tagsAt,
   tagsAtForWrite,
@@ -26,11 +29,21 @@ function subjectOf(run: Run): TagSubject {
 function snapshot([container, key]: TagSubject): Record<string, unknown> {
   // Shallow on purpose: a tag whose value is itself an object is returned
   // by reference. Callers must not mutate nested tag values.
-  return { ...tagsAt(container, key) };
+  // The mark of a global secret is kept among the tags and is not one of
+  // them: a program cannot see, set or remove it.
+  const { [SECRET_MARK]: _mark, ...tags } = { ...tagsAt(container, key) };
+  return tags;
+}
+
+function assertNotReserved(key: string): void {
+  if (key === SECRET_MARK) {
+    throw new Error(`"${SECRET_MARK}" is reserved and cannot be used as a tag.`);
+  }
 }
 
 /** Attach a tag to the caller's variable and return its current tags. */
 export function _tag(_value: unknown, key: string, val: unknown): Record<string, unknown> {
+  assertNotReserved(key);
   const subject = subjectOf(getRuntimeContext());
   tagsAtForWrite(subject[0], subject[1])[key] = val;
   return snapshot(subject);
@@ -39,6 +52,7 @@ export function _tag(_value: unknown, key: string, val: unknown): Record<string,
 /** Attach every key/value in `tags`, then return the current tags. */
 export function _setTags(_value: unknown, tags: Record<string, unknown>): Record<string, unknown> {
   const subject = subjectOf(getRuntimeContext());
+  Object.keys(tags).forEach(assertNotReserved);
   const record = tagsAtForWrite(subject[0], subject[1]);
   for (const key of Object.keys(tags)) record[key] = tags[key];
   return snapshot(subject);
@@ -65,6 +79,7 @@ export function _redact(value: unknown, label?: string | null): Record<string, u
 
 /** Remove a single tag and return the remaining tags. */
 export function _removeTag(_value: unknown, key: string): Record<string, unknown> {
+  assertNotReserved(key);
   const subject = subjectOf(getRuntimeContext());
   const record = tagsAt(subject[0], subject[1]);
   if (record !== undefined) {
@@ -77,6 +92,7 @@ export function _removeTag(_value: unknown, key: string): Record<string, unknown
 /** Remove all tags and return the (now empty) tags. */
 export function _removeAllTags(_value: unknown): Record<string, unknown> {
   const subject = subjectOf(getRuntimeContext());
-  setTagsAt(subject[0], subject[1], undefined);
+  const mark = secretMarkOf(tagsAt(subject[0], subject[1]));
+  setTagsAt(subject[0], subject[1], mark === undefined ? undefined : secretTags(mark));
   return snapshot(subject);
 }

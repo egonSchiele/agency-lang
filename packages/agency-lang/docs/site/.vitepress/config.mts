@@ -176,6 +176,7 @@ export default defineConfig({
               link: "/guide/value-parameterized-types",
             },
             { text: "Tags and Redaction", link: "/guide/tags" },
+            { text: "Secrets", link: "/guide/secrets" },
             {
               text: "Decision Models",
               link: "/guide/decision-models",

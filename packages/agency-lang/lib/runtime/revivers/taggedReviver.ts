@@ -6,6 +6,7 @@ import {
   restoreFieldTags,
   setObjectRedaction,
   storedFieldTags,
+  withoutSecrets,
 } from "../state/shadowMetadata.js";
 import { builtHere } from "./objectIds.js";
 
@@ -28,9 +29,13 @@ export class TaggedReviver implements BaseReviver<object> {
     // `v` is a new object with nothing stored beside it, so recursing into
     // it cannot match this reviver again. Nested natives and nested tagged
     // values inside `v` recurse normally.
-    const v = builtHere(Array.isArray(value) ? [...value] : { ...value });
-    const tag: Record<string, unknown> = { __nativeType: this.nativeTypeName(), v };
     const fields = storedFieldTags(value);
+    // A field that holds a secret is written as null when this is a
+    // checkpoint (`withoutSecrets`). The copy is made either way.
+    const shown = withoutSecrets(value, fields);
+    const copy = shown !== value ? shown : Array.isArray(value) ? [...value] : { ...value };
+    const v = builtHere(copy);
+    const tag: Record<string, unknown> = { __nativeType: this.nativeTypeName(), v };
     if (fields !== undefined) {
       tag.fields = builtHere(fields);
       for (const name of Object.keys(fields)) builtHere(fields[name]);

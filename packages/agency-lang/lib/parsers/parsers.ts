@@ -5868,11 +5868,73 @@ const optimizeAssignmentParser: Parser<Assignment> = (input: string): ParserResu
   return success(out, result.rest);
 };
 
+/** `secret NAME =` or `secret NAME:`, and not `secret = 5` or
+ *  `secret == x`, where `secret` is an ordinary variable. */
+const SECRET_DECLARATION = /^secret[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*(?:=(?!=)|:)/;
+
+/** A failure that `or` and `many` do not backtrack past, and whose message
+ *  is the one the user sees. See bodyDeclarationParser for why the parse
+ *  state is set by hand. */
+function refuseSecret(message: string, input: string): ParserResult<never> {
+  const declined = committedFailure(message, input);
+  getParseState().committedFailure = declined;
+  return declined as ParserResult<never>;
+}
+
+/**
+ * `secret KEY = env("API_KEY")`: a global secret. It is an assignment with
+ * `secret: true`, so a trailing `with approve` and the checks on a
+ * module-level `const` apply to it unchanged.
+ *
+ * The value must be a call to a function by name. The call's arguments are
+ * saved in every checkpoint and the call is made again on every resume,
+ * which a block, a spread, or a method call cannot offer.
+ */
+const secretDeclarationParser: Parser<Assignment> = (input: string) => {
+  if (!SECRET_DECLARATION.test(input)) return failure("expected 'secret'", input);
+  const afterKeyword = input.replace(/^secret[ \t]+/, "");
+  const result = assignmentParser(afterKeyword);
+  if (!result.success) return result;
+  const assignment = result.result;
+  const value = assignment.value;
+  if (assignment.typeHint !== undefined) {
+    return refuseSecret(
+      "A secret takes no type. It is a string, or null when it is not set.",
+      input,
+    );
+  }
+  if (value.type !== "functionCall") {
+    return refuseSecret(
+      `A secret must be the result of a call to a function, as in 'secret ${assignment.variableName} = env("API_KEY")'.`,
+      input,
+    );
+  }
+  if (value.block !== undefined || value.arguments.some((arg) => arg.type === "splat")) {
+    return refuseSecret(
+      "The call of a secret takes plain arguments: no block and no '...' spread. Its arguments are saved and the call is made again when the program resumes.",
+      input,
+    );
+  }
+  // The declared type, so the checker refuses a function that returns
+  // anything else and narrows `KEY != null` as for any variable.
+  const secretType = variableTypeParser("string | null");
+  if (!secretType.success) return secretType;
+  return success(
+    { ...assignment, declKind: "const" as const, secret: true, typeHint: secretType.result },
+    result.rest,
+  );
+};
+
 // Parse "export" and "static" in any order before "let"/"const"
 export const modifiedAssignmentParser: Parser<Assignment> = withLoc((input: string) => {
   let rest = input;
   let isExported = false;
   let isStatic = false;
+
+  const secretResult = secretDeclarationParser(rest);
+  if (secretResult.success || SECRET_DECLARATION.test(rest)) {
+    return secretResult;
+  }
 
   const optimizeResult = optimizeAssignmentParser(rest);
   if (optimizeResult.success) {
@@ -5905,6 +5967,15 @@ export const modifiedAssignmentParser: Parser<Assignment> = withLoc((input: stri
 
   // If no modifiers found, this parser doesn't match
   if (!isExported && !isStatic) return failure("expected 'export', 'static', or 'optimize'", input);
+
+  if (SECRET_DECLARATION.test(rest)) {
+    return refuseSecret(
+      isStatic
+        ? "'static secret' is not supported. A secret is read again at the start of every run and on every resume, so declare it as 'secret NAME = ...'."
+        : "A secret cannot be exported. Export a function that uses it instead.",
+      input,
+    );
+  }
 
   const result = assignmentParser(rest);
   if (!result.success) return result;
@@ -6135,6 +6206,12 @@ const bodyOptimizeAssignmentParser: Parser<Assignment> = (input: string) => {
 };
 
 const bodyReservedModifierParser: Parser<never> = (input: string) => {
+  if (SECRET_DECLARATION.test(input)) {
+    return parseError(
+      "A secret can only be declared at the top level of a file, outside every node and function.",
+      fail("secret declaration in a body"),
+    )(input) as ParserResult<never>;
+  }
   const probe = seqC(
     or(str("static"), str("export")),
     spaces,

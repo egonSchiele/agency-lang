@@ -1,4 +1,6 @@
 import { type Checkpoint, messageLanding, pendingToolCalls } from "../checkpointStore.js";
+import { GlobalStore } from "../globalStore.js";
+import { secretMarkOf, type TagRecord } from "../shadowMetadata.js";
 import type { MessageLike } from "../checkpointStore.js";
 import type { GuardJSON } from "../../guard.js";
 import {
@@ -154,6 +156,21 @@ export function resolve(
       const store = resolveModule(edit.module, edit.branchPath, checkpoint, at);
       if (isRefusal(store)) return store;
       const module = store.jsonPath.at(-1);
+      // A secret's value is not in the checkpoint, and a resume reads it
+      // again. The records a resume reads it with are not the program's.
+      if (module === GlobalStore.INTERNAL_MODULE) {
+        return { refused: "the runtime's own globals cannot be edited" };
+      }
+      const mark = secretMarkOf(
+        getAt(json, [...store.jsonPath.slice(0, -2), "tags", module!, edit.name]) as
+          TagRecord | undefined,
+      );
+      // A global that only holds a copy of a secret can be set like any other.
+      if (mark !== undefined && mark.module === module && mark.name === edit.name) {
+        return {
+          refused: `${edit.name} is a secret: a resume reads it again, so an edit cannot set it`,
+        };
+      }
       return [
         {
           jsonPath: [...store.jsonPath, edit.name],

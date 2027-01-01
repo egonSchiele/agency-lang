@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { runInTestContext, type Run } from "../runtime/asyncContext.js";
 import { RuntimeContext } from "../runtime/state/context.js";
 import { ThreadStore } from "../runtime/state/threadStore.js";
-import { tagsAt } from "../runtime/state/shadowMetadata.js";
+import { secretMarkOf, secretTags, setTagsAt, tagsAt } from "../runtime/state/shadowMetadata.js";
 import { _tag, _setTags, _getTags, _redact, _removeTag, _removeAllTags } from "./tag.js";
 
 function makeCtx() {
@@ -169,6 +169,63 @@ describe("std::tag TS helpers, changing the caller's variable", () => {
       const tags = _getTags(locals.first);
       tags["a"] = 999;
       expect(_getTags(locals.first)).toEqual({ a: 1 });
+    });
+  });
+});
+
+describe("std::tag TS helpers, on a variable that holds a secret", () => {
+  const MARK = { module: "m", name: "KEY" };
+
+  function secretLocals(run: Run): { key: string } {
+    const locals = { key: "sk-1" };
+    setTagsAt(locals, "key", secretTags(MARK));
+    aim(run, locals, "key");
+    return locals;
+  }
+
+  it("getTags does not show the mark", async () => {
+    await inRun((run) => {
+      const locals = secretLocals(run);
+      expect(_getTags(locals.key)).toEqual({});
+      expect(secretMarkOf(tagsAt(locals, "key"))).toEqual(MARK);
+    });
+  });
+
+  it("tag adds a tag beside the mark, and getTags shows only the tag", async () => {
+    await inRun((run) => {
+      const locals = secretLocals(run);
+      expect(_tag(locals.key, "a", 1)).toEqual({ a: 1 });
+      expect(_getTags(locals.key)).toEqual({ a: 1 });
+      expect(secretMarkOf(tagsAt(locals, "key"))).toEqual(MARK);
+    });
+  });
+
+  it("removeAllTags removes the tags and leaves the mark in place", async () => {
+    await inRun((run) => {
+      const locals = secretLocals(run);
+      _tag(locals.key, "a", 1);
+      expect(_removeAllTags(locals.key)).toEqual({});
+      expect(_getTags(locals.key)).toEqual({});
+      expect(secretMarkOf(tagsAt(locals, "key"))).toEqual(MARK);
+    });
+  });
+
+  it("removeTag of an ordinary tag leaves the mark in place", async () => {
+    await inRun((run) => {
+      const locals = secretLocals(run);
+      _tag(locals.key, "a", 1);
+      expect(_removeTag(locals.key, "a")).toEqual({});
+      expect(secretMarkOf(tagsAt(locals, "key"))).toEqual(MARK);
+    });
+  });
+
+  it("the mark's name cannot be set or removed as a tag", async () => {
+    await inRun((run) => {
+      const locals = secretLocals(run);
+      expect(() => _tag(locals.key, "__secret", 1)).toThrow(/reserved/);
+      expect(() => _setTags(locals.key, { __secret: 1 })).toThrow(/reserved/);
+      expect(() => _removeTag(locals.key, "__secret")).toThrow(/reserved/);
+      expect(secretMarkOf(tagsAt(locals, "key"))).toEqual(MARK);
     });
   });
 });

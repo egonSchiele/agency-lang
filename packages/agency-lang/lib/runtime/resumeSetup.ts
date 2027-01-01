@@ -1,8 +1,10 @@
 import { runInBootstrapFrame } from "./asyncContext.js";
+import type { SecretValues } from "./state/shadowMetadata.js";
 import type { HostSettings } from "../host/host.js";
 import {
   __initAllRegisteredCallbacks,
   __initAllRegisteredStatics,
+  __restoreAllRegisteredSecrets,
 } from "./crossModuleInitRegistry.js";
 import { composeCallbacks, type AgencyCallbacks } from "./hooks.js";
 import {
@@ -198,7 +200,10 @@ export function applyRestoreSignal(
       globals: !!signal.options?.globals,
     },
   });
-  execCtx.restoreState(cp);
+  // The run already holds its secrets, so a restore inside it reads none
+  // again. `restoreFor` has checked that the checkpoint is this run's.
+  const present = GlobalStore.presentSecretsIn(cp.globals);
+  execCtx.restoreState(cp, execCtx.globals.secretValuesFor(present));
   applyRestoreOverrides(execCtx, cp, signal.options);
   execCtx.stateStack.nodesTraversed = [cp.nodeId];
   return cp.nodeId;
@@ -227,7 +232,7 @@ export function applyRestoreSignal(
 async function initStaticsForResume(
   execCtx: RuntimeContext<GraphState>,
   checkpoint: Checkpoint,
-): Promise<void> {
+): Promise<SecretValues> {
   const runGlobals = execCtx.globals;
   const staticGlobals = GlobalStore.fromJSON(reviveNative(checkpoint.globals, newRestoreTable()));
   staticGlobals.restoreTokenStats(runGlobals.getTokenStats());
@@ -237,10 +242,51 @@ async function initStaticsForResume(
   execCtx.globals = staticGlobals;
   try {
     await runInBootstrapFrame(execCtx, (run) => __initAllRegisteredStatics(run));
+    return await readSecretsAgain(execCtx, checkpoint, staticGlobals);
   } finally {
     execCtx.globals = runGlobals;
     while (stack.guards.length > guardCount) stack.popGuard();
   }
+}
+
+/**
+ * Call each global secret's function again, with the arguments the
+ * checkpoint saved, and return what they gave. The checkpoint holds null
+ * where each secret was (lib/runtime/secrets.ts).
+ *
+ * This runs where the static initializers just ran, for the same reasons:
+ * the stack is empty, so the calls push their own frames, and the run's
+ * policy and each declaration's own `with` handler are in place. The
+ * paused program's frames and the answer to its question are not loaded
+ * yet, so a failure here leaves nothing half restored.
+ *
+ * The values stay in memory. They are handed to `restoreState` and never
+ * saved.
+ */
+async function readSecretsAgain(
+  execCtx: RuntimeContext<GraphState>,
+  checkpoint: Checkpoint,
+  copyOfGlobals: GlobalStore,
+): Promise<SecretValues> {
+  const present = GlobalStore.presentSecretsIn(checkpoint.globals);
+  if (present.length === 0) {
+    return {};
+  }
+  copyOfGlobals.beginRepeatPass();
+  let values: SecretValues;
+  try {
+    await runInBootstrapFrame(execCtx, (run) => __restoreAllRegisteredSecrets(run));
+  } finally {
+    values = copyOfGlobals.endRepeatPass();
+  }
+  const unread = present.find(({ module, name }) => values[module]?.[name] === undefined);
+  if (unread !== undefined) {
+    throw new CheckpointError(
+      `The checkpoint holds the secret ${unread.name} from ${unread.module}, ` +
+        `and no loaded file declares it. Nothing was restored.`,
+    );
+  }
+  return values;
 }
 
 export async function restoreForResume(
@@ -269,9 +315,9 @@ export async function restoreForResume(
   });
   request.afterCheckpointRestored?.();
 
-  await initStaticsForResume(execCtx, checkpoint);
+  const secrets = await initStaticsForResume(execCtx, checkpoint);
   await runInBootstrapFrame(execCtx, (run) => __initAllRegisteredCallbacks(run));
-  execCtx.restoreState(checkpoint);
+  execCtx.restoreState(checkpoint, secrets);
   // A resume the attached debugger did not issue comes from outside, and
   // is a run of its own to the debugger: two resumes of one checkpoint
   // must not share a key (`debugRun.ts`).

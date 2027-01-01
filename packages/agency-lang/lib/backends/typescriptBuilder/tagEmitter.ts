@@ -403,7 +403,7 @@ function awaitedCallTo(value: TsNode, names: string[]): TsCall | null {
 }
 
 /** The descriptor of a call to an Agency function: `{ type, args, … }`. */
-function descriptorOf(value: TsNode): TsObjectLiteral | null {
+export function descriptorOf(value: TsNode): TsObjectLiteral | null {
   const call = awaitedCallTo(value, ["__call", "__callMethod"]);
   if (call === null) {
     return null;

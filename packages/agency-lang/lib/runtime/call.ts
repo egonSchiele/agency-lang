@@ -1,3 +1,4 @@
+import { secretMarkOf, SecretInListError } from "./state/shadowMetadata.js";
 import { AgencyFunction } from "./agencyFunction.js";
 import type { CallType } from "./agencyFunction.js";
 import { assertUsable, callPlain, type Run } from "./asyncContext.js";
@@ -185,6 +186,15 @@ async function callMethodForOutcome(
   const abortedArg = findAbortedArg(descriptor);
   if (abortedArg !== undefined) {
     return abortedArg.droppedAtArgPosition(run.log);
+  }
+
+  // `list.push(KEY)`: the method stores the value and not its mark, so the
+  // secret would be saved as plain text.
+  if (Array.isArray(obj) && descriptor.tags?.args !== undefined) {
+    for (const tags of descriptor.tags.args) {
+      const mark = secretMarkOf(tags);
+      if (mark !== undefined) throw new SecretInListError(mark);
+    }
   }
 
   // AgencyFunction methods: .partial() and .describe() are handled directly

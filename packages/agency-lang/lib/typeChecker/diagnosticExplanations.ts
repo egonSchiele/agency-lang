@@ -802,6 +802,38 @@ This is the same problem as writing \`interrupt\` directly in the initializer, o
 
 **How to fix:** use a global (\`const\` or \`let\` without \`static\`) if you need a mutable value.`,
 
+  secretNotACall: `A \`secret\` declaration gives the function that reads the secret and the arguments to call it with. Agency saves the arguments in every checkpoint and calls the function again when the program resumes, so the secret's value is never saved. A literal, a variable, or a method call gives it nothing to call again.
+
+\`\`\`agency
+secret KEY = "sk-live-123"        // AG2027
+secret KEY = config.read()        // AG2027
+\`\`\`
+
+**How to fix:** write a function that returns the secret, and call it.
+
+\`\`\`agency
+secret KEY = env("API_KEY") with approve
+\`\`\``,
+
+  secretPassedToSecret: `The arguments of a secret's function are saved in every checkpoint as plain text, so that a resume can call the function again. A secret passed as an argument would be saved with them.
+
+\`\`\`agency
+secret ACCOUNT = env("ACCOUNT") with approve
+secret KEY = readKey(ACCOUNT) with approve      // AG2028
+\`\`\`
+
+**How to fix:** read the first secret inside the function.
+
+\`\`\`agency
+def readAccountKey(): string | null {
+  return readKey(ACCOUNT)
+}
+
+secret KEY = readAccountKey() with approve
+\`\`\`
+
+This check is part of the type checker. With the type checker off, the run stops at the declaration when the argument is equal to a secret's value.`,
+
   conflictingMarkers: `A function was marked both \`destructive\` and \`idempotent\`, but those markers contradict each other: destructive means a retry can cause additional effects, while idempotent means a retry is safe to repeat. A function cannot be both.
 
 **How to fix:** keep the one marker that describes the function and remove the other.`,

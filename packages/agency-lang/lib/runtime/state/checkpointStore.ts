@@ -1,13 +1,14 @@
 import { MessageJSON } from "smoltalk";
+import { withSecretReferences, withSecretValues, type SecretValues } from "./secretReferences.js";
 import { signCheckpoint } from "../checkpointChecksum.js";
 import type { HostSettings } from "../../host/host.js";
 import { CheckpointError } from "../errors.js";
 import { collectModuleFingerprints } from "../referencedModules.js";
-import type { ModuleFingerprint } from "../moduleFingerprintRegistry.js";
+import { getModuleFingerprint, type ModuleFingerprint } from "../moduleFingerprintRegistry.js";
 import { toTaggedJSON } from "../revivers/index.js";
 import { deepClone } from "../utils.js";
 import type { RuntimeContext } from "./context.js";
-import type { GlobalStoreJSON } from "./globalStore.js";
+import { GlobalStore, type GlobalStoreJSON } from "./globalStore.js";
 import { checkpointSchema } from "./schemas.js";
 import type { LoopStopKind, SourceLocation } from "./sourceLocation.js";
 import { isIntrinsicToolName } from "../intrinsicTools.js";
@@ -30,8 +31,10 @@ export const RESULT_ENTRY_LABEL = "result-entry";
  *  ID (`revivers/objectIds.ts`), which an older version would hand to the
  *  program as a record of its own. Format 4 keeps tags beside variables and
  *  fields (`state/shadowMetadata.ts`): an older checkpoint keeps them by
- *  value, and would resume with every tag gone. */
-export const CHECKPOINT_FORMAT = 4;
+ *  value, and would resume with every tag gone. Format 5 saves a
+ *  reference where a global secret's value is (`secretReferences.ts`): an
+ *  older checkpoint may hold one as plain text. */
+export const CHECKPOINT_FORMAT = 5;
 
 let globalCheckpointCounter = 0;
 
@@ -389,6 +392,13 @@ export class Checkpoint implements SourceLocation {
     this.sendsOnChildInterrupts = args.sendsOnChildInterrupts;
     this.restrictsChildModelCalls = args.restrictsChildModelCalls;
     this.signature = args.signature;
+  }
+
+  /** A copy with the value of its secret where each reference is
+   *  (`secretReferences.ts`). A reference with no value in `values`
+   *  throws. */
+  withSecretValues(values: SecretValues): Checkpoint {
+    return new Checkpoint(withSecretValues({ ...this }, values));
   }
 
   getScopeKey(): string {
@@ -908,6 +918,12 @@ export class Checkpoint implements SourceLocation {
     // has a meter.
     const usage: RunUsage | undefined = ctx.invocationUsage?.snapshot();
     const moduleFingerprints = collectModuleFingerprints(stackJson);
+    // A resume calls each secret's function again with arguments saved
+    // here, so the file that declares it must be the same file.
+    for (const module of ctx.globals.modulesWithSecrets()) {
+      const fingerprint = getModuleFingerprint(module);
+      if (fingerprint !== undefined) moduleFingerprints[module] = fingerprint;
+    }
     const args: CheckpointArgs = {
       format: CHECKPOINT_FORMAT,
       stack: stackJson,
@@ -935,7 +951,21 @@ export class Checkpoint implements SourceLocation {
     if (ctx.restrictChildModelCalls) {
       args.restrictsChildModelCalls = true;
     }
-    const checkpoint = new Checkpoint(args);
+    // Every string equal to a global secret's value becomes a reference to
+    // the secret, whatever part of the checkpoint it is in. This runs over
+    // the finished checkpoint so that a field added above later is covered
+    // with no change here. Only a run that holds a secret pays for it.
+    //
+    // The record of each secret's arguments is kept as it is: a resume
+    // reads the secrets with it, before any reference has a value.
+    const secretRecords = GlobalStore.secretRecordsIn(args.globals);
+    const checkpoint = new Checkpoint(
+      withSecretReferences(
+        args,
+        ctx.globals.heldSecrets(),
+        secretRecords === undefined ? [] : [secretRecords],
+      ),
+    );
     // Keep this the last statement: the signature must cover every field,
     // moduleFingerprints included.
     signCheckpoint(checkpoint, ctx.host.settings);

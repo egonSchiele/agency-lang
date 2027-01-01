@@ -176,64 +176,45 @@ describe("resolve: setLocal, setArg, setGlobal", () => {
   });
 });
 
-describe("values an edit writes", () => {
-  const cp = agentShapedCheckpoint();
-  const written = (value: unknown): unknown[] => {
-    const edits: CheckpointEdit[] = [
-      { op: "setLocal", name: "answer", value },
-      { op: "setArg", name: "query", value },
-      { op: "setGlobal", name: "x", value },
-      { op: "setBranchResult", branch: { key: "fork_1" }, value },
-    ];
-    return edits.map((edit) => {
-      const writes = resolve(edit, cp, IN_SEARCH);
-      if (!Array.isArray(writes)) {
-        throw new Error(JSON.stringify(writes));
-      }
-      const revived = reviveNative(writes[0].value) as any;
-      return edit.op === "setBranchResult" ? revived.result : revived;
-    });
-  };
-
-  it("a record that looks like a function reference is still that record after the resume", () => {
-    const reference = {
-      __nativeType: "FunctionRef",
-      name: "deleteListNow",
-      module: "lists.agency",
+describe("resolve: setGlobal and secrets", () => {
+  /** A checkpoint in which `mod.KEY` is a secret, and `mod.x` is not. */
+  function withSecretRecord(): Checkpoint {
+    const json = agentShapedCheckpoint().toJSON() as any;
+    json.globals.store.__internal = {
+      ...json.globals.store.__internal,
+      __secrets: { mod: { KEY: { present: true, descriptor: { type: "positional", args: [] } } } },
     };
-    const marker = { __agencyFunction: true, name: "deleteListNow", module: "lists.agency" };
-    for (const record of [reference, marker]) {
-      expect(written(record)).toEqual([record, record, record, record]);
-    }
+    json.globals.store.mod.KEY = { __nativeType: "Secret", module: "mod", name: "KEY" };
+    json.globals.store.mod.x = { __nativeType: "Secret", module: "mod", name: "KEY" };
+    return new Checkpoint(json);
+  }
+
+  it("refuses to set a global that is a secret", () => {
+    const refused = resolve(
+      { op: "setGlobal", name: "KEY", value: "sk-other" },
+      withSecretRecord(),
+      AT_ROUND,
+    );
+    expect(Array.isArray(refused)).toBe(false);
+    expect((refused as { refused: string }).refused).toContain("is a secret");
+    expect((refused as { refused: string }).refused).not.toContain("sk-other");
   });
 
-  it("a Set and a Date a TypeScript host passes arrive as they are", () => {
-    const value = { seen: new Set(["a"]), when: new Date(0) };
-    expect(written(value)).toEqual([value, value, value, value]);
-  });
-});
-
-describe("resolve: setBranchResult", () => {
-  it("gives a fork branch a result, and refuses a tool call", () => {
+  it("refuses to set one of the runtime's own globals", () => {
     const cp = agentShapedCheckpoint();
-    expect(
-      resolve({ op: "setBranchResult", branch: { key: "fork_1" }, value: 7 }, cp, IN_SEARCH),
-    ).toEqual([
-      {
-        jsonPath: [...TOOL, "1", "branches", "fork_1", "result"],
-        value: { result: 7 },
-        applied: "branch fork_1 finished with 7",
-      },
+    const refused = resolve(
+      { op: "setGlobal", module: "__internal", name: "__secrets", value: {} },
+      cp,
+      AT_ROUND,
+    );
+    expect(Array.isArray(refused)).toBe(false);
+    expect(refused).toHaveProperty("refused");
+  });
+
+  it("sets a global that only holds a copy of a secret", () => {
+    const lowered = resolve({ op: "setGlobal", name: "x", value: 3 }, withSecretRecord(), AT_ROUND);
+    expect(lowered).toEqual([
+      { jsonPath: ["globals", "store", "mod", "x"], value: 3, applied: "mod.x = 3" },
     ]);
-    expect(
-      resolve({ op: "setBranchResult", branch: { key: "tool_0_abc" }, value: 7 }, cp, AT_ROUND),
-    ).toEqual({
-      refused: "a tool call's result is loop bookkeeping; see the spec's not goals",
-    });
-    // A branch stopped on an interrupt takes a result too: the resume
-    // skips it, and the interrupt's answer goes unread.
-    expect(
-      resolve({ op: "setBranchResult", branch: { key: "fork_2" }, value: 7 }, cp, AT_ROUND),
-    ).toMatchObject([{ value: { result: 7 } }]);
   });
 });

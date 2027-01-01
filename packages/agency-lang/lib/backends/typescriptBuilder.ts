@@ -657,6 +657,7 @@ export class TypeScriptBuilder {
       processNode: (n) => this.processNode(n),
       processNodeInGlobalInit: (n) => this.processNodeInGlobalInit(n),
       compileValueInGlobalInit: (n, position) => this.compileValueInGlobalInit(n, position),
+      secretCallInGlobalInit: (n) => this.secretCallInGlobalInit(n),
       tags: this.tags,
       buildHandlerArrow: (h) => this.buildHandlerArrow(h),
       isTopLevelDeclaration: (n) => this.names.isTopLevelDeclaration(n),
@@ -679,6 +680,7 @@ export class TypeScriptBuilder {
       staticInitStatements: partition.staticInitStatements,
       globalInitStatements: partition.globalInitStatements,
       topLevelCallbackStatements: partition.topLevelCallbackStatements,
+      secretRestoreStatements: partition.secretRestoreStatements,
       generatedStatements: this.generatedStatements,
       alwaysScopeRegistrations: this.alwaysScopeRegistrations,
       postprocess: this.postprocess(),
@@ -3381,14 +3383,7 @@ export class TypeScriptBuilder {
     options?: { stateStack?: TsNode; withTags?: boolean },
   ): TsNode {
     const descriptor = this.buildCallDescriptor(node);
-
-    const calleeBlockFrameVar =
-      node.scope === "block" || node.scope === "blockArgs"
-        ? this.scopes.blockFrameVar(node.blockDepth ?? 0)
-        : undefined;
-    const callee = node.scope
-      ? ts.scopedVar(functionName, node.scope, this.moduleId, calleeBlockFrameVar)
-      : ts.id(functionName);
+    const callee = this.dispatchCallee(node, functionName);
 
     const callExpr = ts.runtimeCall({ callee, descriptor, withTags: options?.withTags });
 
@@ -3414,6 +3409,46 @@ export class TypeScriptBuilder {
     }
 
     return shouldAwait ? ts.await(callExpr) : callExpr;
+  }
+
+  /** The function a dispatch call calls: a name, or a variable that holds
+   *  a function. */
+  private dispatchCallee(node: FunctionCall, functionName: string): TsNode {
+    const calleeBlockFrameVar =
+      node.scope === "block" || node.scope === "blockArgs"
+        ? this.scopes.blockFrameVar(node.blockDepth ?? 0)
+        : undefined;
+    return node.scope
+      ? ts.scopedVar(functionName, node.scope, this.moduleId, calleeBlockFrameVar)
+      : ts.id(functionName);
+  }
+
+  /**
+   * The two parts of the call in `secret KEY = env(config.name)`: the
+   * function, and the record of its arguments. The runtime is given both
+   * and makes the call itself, so it can save the arguments and call with
+   * the saved copy (lib/runtime/secrets.ts).
+   *
+   * The record has no tags. It is saved in the checkpoint and used again
+   * on every resume, and a tag on an argument would not be.
+   */
+  private secretCallInGlobalInit(node: FunctionCall): { callee: TsNode; descriptor: TsNode } {
+    if (this.callKind(node) !== "dispatch") {
+      throw new Error(
+        `A secret must be the result of a call to an Agency function or an imported function. ` +
+          `${node.functionName} is not one.`,
+      );
+    }
+    this.insideGlobalInit = true;
+    try {
+      this.functionsUsed.add(node.functionName);
+      return {
+        callee: this.dispatchCallee(node, mapFunctionName(node.functionName)),
+        descriptor: this.buildCallDescriptor(node, { argTags: false }),
+      };
+    } finally {
+      this.insideGlobalInit = false;
+    }
   }
 
   /**
@@ -3451,7 +3486,10 @@ export class TypeScriptBuilder {
    * Build a CallType descriptor TsNode for an Agency function call.
    * Determines whether to emit positional or named call type based on arguments.
    */
-  private buildCallDescriptor(node: Pick<FunctionCall, "arguments" | "block">): TsNode {
+  private buildCallDescriptor(
+    node: Pick<FunctionCall, "arguments" | "block">,
+    options: { argTags: boolean } = { argTags: true },
+  ): TsNode {
     const args = node.arguments;
     const hasNamedArgs = args.some((a) => a.type === "namedArgument");
 
@@ -3487,7 +3525,7 @@ export class TypeScriptBuilder {
       if (node.block) {
         descriptor.blockArg = this.processBlockArgument(node);
       }
-      const tags = this.tags.callTags(args);
+      const tags = options.argTags ? this.tags.callTags(args) : null;
       if (tags !== null) {
         descriptor.tags = tags;
       }
@@ -3510,7 +3548,7 @@ export class TypeScriptBuilder {
       type: ts.str("positional"),
       args: ts.arr(argNodes),
     };
-    const tags = this.tags.callTags(positionalArgs);
+    const tags = options.argTags ? this.tags.callTags(positionalArgs) : null;
     if (tags !== null) {
       descriptor.tags = tags;
     }

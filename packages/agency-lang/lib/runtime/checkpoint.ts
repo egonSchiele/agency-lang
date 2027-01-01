@@ -1,3 +1,5 @@
+import { GlobalStore } from "./state/globalStore.js";
+import { verifyCheckpointChecksum } from "./checkpointChecksum.js";
 import { CheckpointError, RestoreSignal } from "./errors.js";
 import type { RestoreOptions } from "./errors.js";
 import { currentRun, type Run } from "./asyncContext.js";
@@ -46,6 +48,38 @@ export function restore(
   restoreFor(currentRun(), checkpointIdOrCheckpoint, options);
 }
 
+/**
+ * A checkpoint that holds a global secret is restored with the secrets this
+ * run already has, and no secret is read again. That is right only when
+ * the checkpoint came from this run. Two things prove it:
+ *
+ * - the run's own list holds this checkpoint, with the same contents, or
+ * - the checkpoint has a valid signature and names this run.
+ *
+ * Anything else is refused here, before a restore is counted or a later
+ * checkpoint is deleted. A checkpoint with no secret is not checked.
+ */
+function assertSecretsAreThisRuns(ctx: Run["ctx"], cp: Checkpoint): void {
+  if (GlobalStore.presentSecretsIn(cp.globals).length === 0) {
+    return;
+  }
+  const own = ctx.checkpoints.get(cp.id);
+  const isOwn =
+    own !== undefined &&
+    (own === cp || JSON.stringify(own.toJSON()) === JSON.stringify(cp.toJSON()));
+  const isSignedForThisRun =
+    cp.traceId !== undefined &&
+    cp.traceId !== null &&
+    cp.traceId === ctx.runId &&
+    verifyCheckpointChecksum(cp, ctx.host.settings);
+  if (!isOwn && !isSignedForThisRun) {
+    throw new CheckpointError(
+      "restore() was given a checkpoint that holds a secret and was not made by this run. " +
+        "Resume it from outside the program instead, so its secrets are read again.",
+    );
+  }
+}
+
 /** `restore` for a run the caller already holds. Generated code wraps this
  *  one as an AgencyFunction, whose body is handed the run first. */
 export function restoreFor(
@@ -68,6 +102,8 @@ export function restoreFor(
     if (!revived) throw new CheckpointError("Invalid checkpoint object passed to restore()");
     cp = revived;
   }
+
+  assertSecretsAreThisRuns(ctx, cp);
 
   const location = cp.getLocation();
 

@@ -1001,6 +1001,14 @@ export class AgencyGenerator {
       : node.typeHint
         ? `${node.variableName}${chainStr}: ${this.renderTypeSource(node.typeHint)}${bangSuffix}`
         : `${node.variableName}${chainStr}`;
+    // `secret KEY = env("API_KEY")`: the parser gave it `const` and the type
+    // `string | null`, and neither is written in the source.
+    if (node.secret) {
+      const call = this.processNode(node.value).trim();
+      return (
+        this.formatDocComment(node) + tags + this.indentStr(`secret ${node.variableName} = ${call}`)
+      );
+    }
     const exportPrefix = node.exported ? "export " : "";
     const optimizePrefix = node.optimize ? "optimize " : "";
     const staticPrefix = node.static ? "static " : "";

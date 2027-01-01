@@ -356,3 +356,47 @@ node main() {
   const result: Result<Count> = try countToThree()
 }
 ```
+
+<a id="ag2027"></a>
+
+## AG2027 — The secret '&#123;name&#125;' must be the result of a call to a function, as in `secret &#123;name&#125; = env("API_KEY")`.
+
+*Default severity: error.*
+
+A `secret` declaration gives the function that reads the secret and the arguments to call it with. Agency saves the arguments in every checkpoint and calls the function again when the program resumes, so the secret's value is never saved. A literal, a variable, or a method call gives it nothing to call again.
+
+```agency
+secret KEY = "sk-live-123"        // AG2027
+secret KEY = config.read()        // AG2027
+```
+
+**How to fix:** write a function that returns the secret, and call it.
+
+```agency
+secret KEY = env("API_KEY") with approve
+```
+
+<a id="ag2028"></a>
+
+## AG2028 — The secret '&#123;name&#125;' passes the secret '&#123;passed&#125;' to its function. A secret's arguments are saved in every checkpoint as plain text, so a secret cannot be one of them. Read '&#123;passed&#125;' inside the function instead.
+
+*Default severity: error.*
+
+The arguments of a secret's function are saved in every checkpoint as plain text, so that a resume can call the function again. A secret passed as an argument would be saved with them.
+
+```agency
+secret ACCOUNT = env("ACCOUNT") with approve
+secret KEY = readKey(ACCOUNT) with approve      // AG2028
+```
+
+**How to fix:** read the first secret inside the function.
+
+```agency
+def readAccountKey(): string | null {
+  return readKey(ACCOUNT)
+}
+
+secret KEY = readAccountKey() with approve
+```
+
+This check is part of the type checker. With the type checker off, the run stops at the declaration when the argument is equal to a secret's value.

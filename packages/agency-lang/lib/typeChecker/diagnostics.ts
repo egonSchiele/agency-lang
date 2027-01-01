@@ -1078,6 +1078,18 @@ export const DIAGNOSTICS = {
     message:
       "`try llm(...)` always returns text, so it does not fit '{expected}'. Put the `llm()` call in a function that returns '{success}', and use `try` on that function.",
   },
+  secretNotACall: {
+    code: "AG2027",
+    severity: "error",
+    message:
+      "The secret '{name}' must be the result of a call to a function, as in `secret {name} = env(\"API_KEY\")`.",
+  },
+  secretPassedToSecret: {
+    code: "AG2028",
+    severity: "error",
+    message:
+      "The secret '{name}' passes the secret '{passed}' to its function. A secret's arguments are saved in every checkpoint as plain text, so a secret cannot be one of them. Read '{passed}' inside the function instead.",
+  },
 } as const;
 
 export type DiagnosticName = keyof typeof DIAGNOSTICS;

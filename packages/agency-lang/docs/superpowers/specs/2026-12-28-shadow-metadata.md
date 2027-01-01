@@ -135,3 +135,17 @@ Protection starts when the outer call returns. Earlier initializer frames, logs 
 Explicit partials add ceremony and retain mutable objects by reference. Arbitrary initializer expressions require deciding which subexpressions repeat. Node declarations would require lifetime rules and possibly historical handler reconstruction. Defer those until a concrete use case warrants them. Wrappers would require secret-aware consumers. Global declarations and saved inputs avoid all four costs.
 
 Before building, verify bootstrap ordering for late imports, branch copies, in-process restores and handler scope. A missing mark can expose a credential; a wrong mark can replace public data. Measure the cost of ordinary unmarked calls and assignments. Explain the changed equal-value tag behavior and checkpoint compatibility before release.
+
+## What was built, and where it differs from the text above
+
+Added January 1, 2027, after the investigation (`docs/superpowers/plans/2026-12-28-shadow-metadata-investigation.md`) and the build. The developer doc `docs/dev/runtime/global-secrets.md` describes the shipped design. Where it and this spec disagree, the developer doc is right.
+
+- **The repeat call runs before the checkpoint is restored**, on the copy of the globals that static initializers already use. Its results stay in memory and are handed to the restore. Nothing is "resolved" into the saved state first.
+- **`restore(cp)` inside a run** accepts a checkpoint that holds a secret only when the run's own list holds it with the same contents, or it has a valid signature and this run's `traceId`.
+- **A secret's function that returns anything but a string or null** stops the run at the declaration.
+- **A secret's function that reads a secret not read yet** stops the resume with an error. The pass runs in declaration order.
+- **`static secret` is not built.** It is a parse error.
+- **A list cannot hold a secret**, and neither can `.partial()`.
+- **Two unrelated programs in one process** read each other's secrets at the start of a run. This is not fixed, by the owner's decision. The guide states the limit.
+
+> **Replaced, January 1, 2027.** A secret is no longer followed by a mark, and a list or `.partial()` can hold one. A checkpoint now saves a reference wherever a value is equal to a secret. `docs/dev/runtime/global-secrets.md` describes what the code does.

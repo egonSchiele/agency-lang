@@ -213,7 +213,7 @@ Check these when changing anything here.
 5. **A checkpoint of a program with no tags has no tag fields.**
 6. **A call's record is made with the call's run and never assigned afterwards.** Nothing takes tags out of it, and nothing writes to another call's record.
 7. **`__call` and `__callWithTags` stay two lines.** `throwIfStopped`, then `stopOnInterrupts` around the outcome. A `return` of its own in either is a call that can lose an interrupt (`lib/runtime/call.ts`).
-8. **Every route has a test in `tests/agency/shadow/`.** Global secrets (`global-secrets.md`) ride on these routes.
+8. **Every route has a test in `tests/agency/shadow/`.**
 
 ## Adding a way to copy a value
 
@@ -226,6 +226,10 @@ A new statement or expression that moves a value from one location to another ne
 5. If the value crosses a runtime function (as loops, `match` and fork do), pass the tags through that function as an argument or a returned pair. Do not store them on the value.
 6. Add a case to the matching file in `tests/agency/shadow/`, and a case to `resume.agency` if the value can be held across a pause.
 7. Run `make fixtures` and read the diff of one fixture to see the lines.
+
+## Global secrets do not use tags
+
+An earlier version of global secrets kept a mark in the tags of every location a secret was copied to. That was replaced in January 2027: a secret is now found in a finished checkpoint by its value. `std::tag` and the code in this doc know nothing about secrets. See [global-secrets.md](./global-secrets.md).
 
 ## Limits
 

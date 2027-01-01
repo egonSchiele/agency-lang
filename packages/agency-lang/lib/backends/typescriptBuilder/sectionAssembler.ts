@@ -1,8 +1,10 @@
 import * as path from "path";
+import { secretCode } from "./secretEmitter.js";
 import type { CompiledValue, ValueTags } from "./valueTags.js";
-import type { AgencyNode, AgencyProgram } from "../../types.js";
+import type { AgencyNode, AgencyProgram, FunctionCall } from "../../types.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { ts } from "../../ir/builders.js";
+import { DIAGNOSTICS, renderMessage } from "../../typeChecker/diagnostics.js";
 import { moduleIdFor } from "../../config/moduleId.js";
 
 /**
@@ -50,6 +52,8 @@ export type PartitionDeps = {
    *  `position` goes into the names of the constants it declares, because
    *  all top-level code shares one scope. */
   compileValueInGlobalInit: (node: AgencyNode, position: number) => CompiledValue;
+  /** The function and the arguments record of a secret's call. */
+  secretCallInGlobalInit: (node: FunctionCall) => { callee: TsNode; descriptor: TsNode };
   tags: ValueTags;
   buildHandlerArrow: (handlerName: string) => TsNode;
   isTopLevelDeclaration: (node: AgencyNode) => boolean;
@@ -101,6 +105,8 @@ export type ProgramPartition = {
    * either silently land on a foreign frame or not fire at all.
    */
   topLevelCallbackStatements: TsNode[];
+  /** The calls a resume makes to read each secret again, in source order. */
+  secretRestoreStatements: TsNode[];
 };
 
 /**
@@ -126,6 +132,7 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
   const globalInitTagged: { varName: string | null; node: TsNode }[] = [];
   const topLevelStatements: TsNode[] = [];
   const topLevelCallbackStatements: TsNode[] = [];
+  const secretRestoreStatements: TsNode[] = [];
 
   for (const node of program.nodes) {
     if (isTopLevelCallbackCall(node)) {
@@ -154,6 +161,29 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
     }
 
     const globalAssign = unwrapGlobalAssignment(node);
+    if (globalAssign?.stmt.secret) {
+      // `secret KEY = f(args) [with handler]`. The handler wraps the first
+      // run, arguments included, and each resume's call (secretEmitter.ts).
+      const { stmt, handlerName } = globalAssign;
+      if (stmt.value.type !== "functionCall") {
+        // AG2027 reports this. The throw is for a compile with the type
+        // checker off.
+        throw new Error(
+          `${DIAGNOSTICS.secretNotACall.code}: ` +
+            renderMessage(DIAGNOSTICS.secretNotACall.message, { name: stmt.variableName }),
+        );
+      }
+      const code = secretCode({
+        moduleId: deps.moduleId,
+        name: stmt.variableName,
+        ...deps.secretCallInGlobalInit(stmt.value),
+      });
+      const handled = (body: TsNode) =>
+        handlerName ? ts.withHandler(deps.buildHandlerArrow(handlerName), body) : body;
+      secretRestoreStatements.push(handled(code.restore));
+      globalInitTagged.push({ varName: stmt.variableName, node: handled(code.declare) });
+      continue;
+    }
     if (globalAssign) {
       const { stmt, handlerName } = globalAssign;
       // One global can be assigned twice at top level, so the names of the
@@ -247,6 +277,7 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
     globalInitStatements: reorderTagged(globalInitTagged, deps.globalOrder),
     topLevelStatements,
     topLevelCallbackStatements,
+    secretRestoreStatements,
   };
 }
 
@@ -373,6 +404,7 @@ export type AssembleSectionsOpts = {
   staticInitStatements: TsNode[];
   globalInitStatements: TsNode[];
   topLevelCallbackStatements: TsNode[];
+  secretRestoreStatements: TsNode[];
   generatedStatements: TsNode[];
   /** `__registerAlwaysScope(...)` calls, one per tagged effect declaration. */
   alwaysScopeRegistrations: TsNode[];
@@ -482,6 +514,24 @@ export function assembleSections(opts: AssembleSectionsOpts): TsNode {
     sections.push(
       ts.raw(
         `__registerStaticInit(${JSON.stringify(displayModuleId(registryId))}, __initializeStatic);`,
+      ),
+    );
+  }
+
+  // A file that declares secrets: the function a resume runs to read
+  // each of them again.
+  if (opts.secretRestoreStatements.length > 0) {
+    sections.push(
+      ts.functionDecl(
+        "__restoreSecrets",
+        [{ name: "__run" }],
+        ts.statements(opts.secretRestoreStatements),
+        { async: true },
+      ),
+    );
+    sections.push(
+      ts.raw(
+        `__registerSecretsRestore(${JSON.stringify(displayModuleId(registryId))}, __restoreSecrets);`,
       ),
     );
   }

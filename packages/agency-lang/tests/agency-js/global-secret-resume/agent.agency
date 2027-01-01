@@ -1,0 +1,124 @@
+// A global secret across a pause and a resume in a new process
+// (docs/dev/runtime/global-secrets.md). The host provides the credential
+// and sends the request, as a provider pack's TypeScript would.
+
+import { fetch } from "std::http"
+import { userMessage } from "std::thread"
+import { sameValue } from "./keys.mjs"
+
+// The host reads the credential for an account, and asks first.
+expected def readCredential(account: string): Result<string | null> raises <provider::credential>
+
+// The host sends the request. It asks nothing: `request` below asks, and
+// shows only the URL.
+expected def transmit(url: string, authorization: string | null): string
+
+effect provider::request { url: string }
+
+let config = { account: "account-a" }
+
+def bearer(account: string): string | null {
+  // A rejected read is a failure. It must not become part of the header.
+  const raw = readCredential(account) catch null
+  if (raw == null) {
+    return null
+  }
+  return "Bearer ${raw}"
+}
+
+secret KEY = bearer(config.account) with approve
+
+def withHeaders(key: string | null): any {
+  return { Authorization: key, Accept: "application/json" }
+}
+
+def request(url: string, headers: any): string {
+  interrupt provider::request("Send this request?", { url: url })
+  return transmit(url, headers.Authorization)
+}
+
+node main(): any {
+  // Changed after the secret was declared. A resume still reads account-a.
+  config.account = "account-b"
+  const headers = withHeaders(KEY)
+  const { Authorization } = headers
+  const alias = headers
+  goto send(alias, Authorization)
+}
+
+node send(headers: any, authorization: string | null): any {
+  const reply = request("https://api.provider.test/v2/droplets", headers)
+  return {
+    reply: reply,
+    copiesAgree: headers.Authorization == authorization && authorization == KEY,
+    account: config.account
+  }
+}
+
+// The same through the standard library's `fetch`, whose own interrupt
+// pauses with the headers in its arguments.
+node viaFetch(): any {
+  const headers = { Authorization: KEY }
+  const reply = fetch("https://api.provider.test", path: "/v2/droplets", headers: headers)
+  if (isFailure(reply)) {
+    return "failed: ${reply.error}"
+  }
+  return reply.value
+}
+
+// A copy that came back from TypeScript is the same string, so it is saved
+// as a reference like any other copy.
+node viaTypescript(): any {
+  const copy = sameValue(KEY)
+  const headers = { Authorization: copy }
+  return request("https://api.provider.test/v2/droplets", headers)
+}
+
+effect provider::step { step: string }
+
+// Every kind of place a checkpoint keeps a value in, each holding the
+// secret when the program pauses inside the fork.
+node everywhere(): any {
+  const local = KEY
+  const headers = { Authorization: KEY }
+  let items: any[] = [KEY]
+  items.push(KEY)
+  userMessage(KEY)
+  const results = fork(["finishes", "pauses"]) as which {
+    const mine = KEY
+    if (which == "pauses") {
+      interrupt provider::step("Go on?", { step: which })
+    }
+    return mine
+  }
+  return {
+    local: local,
+    field: headers.Authorization,
+    first: items[0],
+    pushed: items[1],
+    finished: results[0],
+    paused: results[1],
+    key: KEY
+  }
+}
+
+effect provider::show { key: string | null }
+
+// The data of a question is the program's to write. Inside the checkpoint
+// it is a reference. Beside the checkpoint, where the person who answers
+// reads it, it is the text.
+node keyInTheQuestion(): any {
+  const results = fork(["asks"]) as which {
+    interrupt provider::show("Show this key?", { key: KEY })
+    return which
+  }
+  return results[0]
+}
+
+// Only a whole string is matched. A string that contains the secret is
+// saved as it is.
+node insideALongerString(): any {
+  const label = "key is ${KEY}"
+  interrupt provider::step("Go on?", { step: "label" })
+  return label == "key is ${KEY}"
+}

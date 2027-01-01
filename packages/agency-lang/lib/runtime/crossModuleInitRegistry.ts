@@ -39,6 +39,7 @@ type InitFn = (run: Run) => Promise<unknown>;
 const staticInits: Record<string, InitFn> = {};
 const globalsInits: Record<string, InitFn> = {};
 const callbackInits: Record<string, InitFn> = {};
+const secretRestores: Record<string, InitFn> = {};
 
 /**
  * Register a module's `__initializeStatic` function under its absolute
@@ -65,6 +66,21 @@ export function __registerGlobalsInit(moduleId: string, fn: InitFn): void {
  */
 export function __registerCallbacksInit(moduleId: string, fn: InitFn): void {
   callbackInits[moduleId] = fn;
+}
+
+/** A module that declares a global secret registers the function that
+ *  reads its secrets again on a resume (lib/runtime/secrets.ts). */
+export function __registerSecretsRestore(moduleId: string, fn: InitFn): void {
+  secretRestores[moduleId] = fn;
+}
+
+/** Read the secrets of each module in `moduleIds` again, in that order. A
+ *  module that is not loaded is passed over: the caller reports a secret
+ *  that nothing read (`readSecretsAgain`). */
+export async function __restoreRegisteredSecrets(run: Run, moduleIds: string[]): Promise<void> {
+  for (const moduleId of moduleIds) {
+    await secretRestores[moduleId]?.(run);
+  }
 }
 
 /**

@@ -1,4 +1,5 @@
 import { type Checkpoint, messageLanding, pendingToolCalls } from "../checkpointStore.js";
+import { GlobalStore } from "../globalStore.js";
 import type { MessageLike } from "../checkpointStore.js";
 import type { GuardJSON } from "../../guard.js";
 import {
@@ -153,6 +154,26 @@ export function resolve(
     case "setGlobal": {
       const store = resolveModule(edit.module, edit.branchPath, checkpoint, at);
       if (isRefusal(store)) return store;
+      const module = store.jsonPath.at(-1);
+      // A secret's value is not in the checkpoint, and a resume reads it
+      // again. The records a resume reads it with are not the program's.
+      if (module === GlobalStore.INTERNAL_MODULE) {
+        return { refused: "the runtime's own globals cannot be edited" };
+      }
+      // A global that only holds a copy of a secret can be set like any
+      // other. The secret's own global is the one its record names. A
+      // branch's copy of the globals has its own copy of the records.
+      const records = getAt(json, [
+        ...store.jsonPath.slice(0, -1),
+        GlobalStore.INTERNAL_MODULE,
+        "__secrets",
+        module!,
+      ]) as Record<string, unknown> | undefined;
+      if (records !== undefined && Object.hasOwn(records, edit.name)) {
+        return {
+          refused: `${edit.name} is a secret: a resume reads it again, so an edit cannot set it`,
+        };
+      }
       const variable = `${store.module}.${edit.name}`;
       return [
         {

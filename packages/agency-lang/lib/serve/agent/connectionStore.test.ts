@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { makeCheckpoint } from "../../runtime/checkpointTestHelpers.js";
 import { memoryHost } from "../../host/memoryHost.js";
 import { FakeClock } from "../../runtime/clock.js";
 import { PAUSED_RUN_LIMIT, fileConnectionStore, isConnectionId } from "./connectionStore.js";
@@ -180,6 +181,25 @@ describe("the connection store", () => {
         },
       ],
       pausedAt,
+    });
+
+    it("encrypts the checkpoint inside the stored run", async () => {
+      const { host, store } = setup();
+      host.state.variables.AGENCY_CHECKPOINT_ENCRYPTION_KEY = "ab".repeat(32);
+      const made = await store.create(perry, "key-hash");
+      const run = pausedRun("int-1", 10);
+      const checkpoint = makeCheckpoint({ token: "test-credential" });
+      await store.savePausedRun(made.id, {
+        ...run,
+        interrupts: [{ ...run.interrupts[0], checkpoint }],
+      });
+      const bytes = Object.values(host.state.files)
+        .map((file) => new TextDecoder().decode(file))
+        .join("");
+      expect(bytes).toContain("encryptedCheckpoint");
+      expect(bytes).not.toContain("test-credential");
+      const restored = await store.takePausedRun(made.id, run.id);
+      expect(restored?.interrupts[0].checkpoint?.toJSON()).toEqual(checkpoint.toJSON());
     });
 
     it("keeps a paused run, and gives it back once", async () => {

@@ -122,6 +122,24 @@ agency debugger foo.agency --checkpoint <checkpoint-file>
 ```
 
 Note that you have to additionally give the source file.
+
+## Encrypting checkpoints
+
+With `AGENCY_CHECKPOINT_ENCRYPTION_KEY` set to 64 hexadecimal characters (32 random bytes), Agency encrypts saved checkpoints, including those in `agency agent` sessions, debugger transfers, paused agent connections and HTTP interrupt responses. Keep this key separate from `AGENCY_CHECKPOINT_KEY`. You need the same encryption key to read the checkpoint later.
+
+In TypeScript, use these functions explicitly. Both require a key. If your run uses a custom host, pass `host.settings` as the second argument to each function.
+
+```ts
+import { exportCheckpoint, importCheckpoint } from "agency-lang";
+
+const text = JSON.stringify(await exportCheckpoint(checkpoint));
+const restored = await importCheckpoint(JSON.parse(text));
+```
+
+`JSON.stringify(checkpoint)` alone still produces plaintext. Callbacks, private parent-child communication, logs, separate interrupt data, session summaries and program output are not encrypted. Do not print secrets. File tracing is unavailable while encryption is enabled.
+
+Agency refuses plaintext input when configured. To migrate a trusted plaintext checkpoint offline, check its origin and any signature first, then pass the parsed checkpoint to `exportCheckpoint` and store the encrypted result. Encryption does not change older checkpoint formats or verify the optional signature.
+
 ## Verifying checkpoint integrity
 
 You can verify that a checkpoint has not been tampered with. If you set the AGENCY_CHECKPOINT_KEY environment variable, Agency will embed a checksum into every checkpoint.

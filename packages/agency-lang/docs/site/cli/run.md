@@ -152,6 +152,16 @@ cat history.json | agency run --detach out.log --messages - assistant.agency
 
 `agency resume` does not take `--messages`. A resumed program's threads come from its checkpoint.
 
+## Encrypting checkpoints
+
+Set `AGENCY_CHECKPOINT_ENCRYPTION_KEY` before starting Agency. Use a separate random key, not your signing key. To generate one for the current shell:
+
+```bash
+export AGENCY_CHECKPOINT_ENCRYPTION_KEY=$(openssl rand -hex 32)
+```
+
+Keep a copy in a secure place. You need **the same key** to resume or debug a saved checkpoint. Losing the key means losing access. With encryption enabled, Agency refuses plaintext checkpoints and file tracing. `--force` cannot bypass decryption. For existing checkpoints and the TypeScript API, see [Checkpointing](../guide/checkpointing.md#encrypting-checkpoints).
+
 ## Resuming a checkpoint
 
 Use the checkpoint JSON and the same Agency source file:

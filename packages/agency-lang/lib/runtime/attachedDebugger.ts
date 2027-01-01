@@ -9,6 +9,7 @@
 // no debugger. The design is
 // docs/superpowers/specs/2026-10-20-attach-to-a-running-program.md.
 
+import type { HostSettings } from "../host/host.js";
 import type { DebuggerState } from "../debugger/debuggerState.js";
 import type { AgencyCallbacks } from "./hooks.js";
 import type { InvocationOptions } from "./invocationOptions.js";
@@ -36,6 +37,8 @@ import type { GraphState, RunNodeCoreResult } from "./types.js";
  *  budget, callbacks, and cancel signal would be gone after the first
  *  step. */
 export type LegOptions = {
+  /** Effective settings for debugger I/O, never part of a resume request. */
+  settings?: HostSettings;
   invocation?: InvocationOptions;
   callbacks?: AgencyCallbacks;
   abortSignal?: AbortSignal;
@@ -246,7 +249,10 @@ export async function settleStops(
     const thisRun = debugRunOfStack(stops[0]?.checkpoint?.stack);
     let ran: AttachedRunResult;
     try {
-      ran = await attached.run(current.value, leg);
+      ran = await attached.run(current.value, {
+        ...leg,
+        settings: (leg.invocation?.host ?? ctx.host).settings,
+      });
     } catch (error) {
       letGoOfDebugRun(ctx, thisRun);
       throw error;

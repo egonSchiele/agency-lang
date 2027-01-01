@@ -432,7 +432,11 @@ async function runNodeCore({
   // target file so this run starts with a clean slate. FileSink opens in
   // append mode, so subsequent per-execCtx writers within this same run
   // accumulate into the same file naturally.
-  const tracePath = resolveTraceFilePath(ctx.traceConfig, resolved.runId);
+  const tracePath = resolveTraceFilePath(
+    ctx.traceConfig,
+    resolved.runId,
+    (invocation?.host ?? ctx.host).settings,
+  );
   if (tracePath) {
     const { files } = invocation?.host ?? ctx.host;
     const located = await files.wholePath(tracePath);

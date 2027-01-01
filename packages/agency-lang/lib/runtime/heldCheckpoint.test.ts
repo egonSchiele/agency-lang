@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AGENCY_MAX_COST, AGENCY_MAX_TIME, AGENCY_ONLY, AGENCY_RUN_POLICY } from "@/constants.js";
 import { memoryHost } from "@/host/memoryHost.js";
+import { importCheckpoint } from "./checkpointIO.js";
 import { signCheckpoint, verifyCheckpointChecksum } from "./checkpointChecksum.js";
 import { removeHeldCheckpoint, resumeCommand, saveHeldCheckpoint } from "./heldCheckpoint.js";
 import { interrupt } from "./interrupts.js";
@@ -43,6 +44,15 @@ describe("a held checkpoint's file", () => {
       policy: null,
     });
     expect(Checkpoint.fromJSON(JSON.parse(text(h, files.checkpoint)))?.traceId).toBe("trace-9");
+  });
+
+  it("protects held state with the saving host's key", async () => {
+    const machine = host({ AGENCY_CHECKPOINT_ENCRYPTION_KEY: "ab".repeat(32) });
+    const files = await saveHeldCheckpoint([held("trace", { key: "hidden-token" })], machine);
+    const saved = text(machine, files.checkpoint);
+    expect(saved).not.toContain("hidden-token");
+    const restored = await importCheckpoint(JSON.parse(saved), machine.settings);
+    expect(JSON.stringify(restored)).toContain("hidden-token");
   });
 
   // A surfaced checkpoint has been through the copy `createReturnObject`

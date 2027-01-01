@@ -11,7 +11,7 @@ import * as path from "path";
 import * as os from "os";
 
 const RUN_ID = "test-run-id";
-const files = nodeHost().files;
+const { files, settings } = nodeHost();
 
 function readTrace(filePath: string) {
   return fs
@@ -279,6 +279,7 @@ describe("TraceWriter.create cross-segment dedup", () => {
 
   it("first writer on an empty file emits a header and chunks normally", async () => {
     const w = await TraceWriter.create({
+      settings,
       runId: RUN_ID,
       files,
       traceConfig: { traceFile: tracePath, program: "test.agency" },
@@ -294,6 +295,7 @@ describe("TraceWriter.create cross-segment dedup", () => {
 
   it("second writer on a file that already has a header does not emit a duplicate header", async () => {
     const w1 = await TraceWriter.create({
+      settings,
       runId: RUN_ID,
       files,
       traceConfig: { traceFile: tracePath, program: "test.agency" },
@@ -302,6 +304,7 @@ describe("TraceWriter.create cross-segment dedup", () => {
     await w1!.pause();
 
     const w2 = await TraceWriter.create({
+      settings,
       runId: RUN_ID,
       files,
       traceConfig: { traceFile: tracePath, program: "test.agency" },
@@ -315,6 +318,7 @@ describe("TraceWriter.create cross-segment dedup", () => {
 
   it("second writer dedups chunks already on disk", async () => {
     const w1 = await TraceWriter.create({
+      settings,
       runId: RUN_ID,
       files,
       traceConfig: { traceFile: tracePath, program: "test.agency" },
@@ -329,6 +333,7 @@ describe("TraceWriter.create cross-segment dedup", () => {
     // Second writer writes IDENTICAL checkpoint contents — every chunk hash
     // should already be in the on-disk set, so no new chunks emitted.
     const w2 = await TraceWriter.create({
+      settings,
       runId: RUN_ID,
       files,
       traceConfig: { traceFile: tracePath, program: "test.agency" },
@@ -348,6 +353,7 @@ describe("TraceWriter.create cross-segment dedup", () => {
     fs.writeFileSync(tracePath, "garbage that is not json\n");
 
     const w = await TraceWriter.create({
+      settings,
       runId: RUN_ID,
       files,
       traceConfig: { traceFile: tracePath, program: "test.agency" },

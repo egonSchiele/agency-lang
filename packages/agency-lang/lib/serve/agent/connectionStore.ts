@@ -6,6 +6,7 @@ import path from "path";
 import type { MessageJSON } from "smoltalk";
 import { z } from "zod";
 import type { Host, Root } from "../../host/host.js";
+import { checkpointIO } from "../../runtime/checkpointIO.js";
 import { agencyHomeDir } from "../../runtime/agencyHome.js";
 import type { Interrupt } from "../../runtime/interrupts.js";
 import type { InterruptResponse } from "../../runtime/interruptResponse.js";
@@ -375,13 +376,16 @@ function pausedRunsIn(place: { host: Host; connectionsDir: string; limit: number
 
   /** What a paused run's file holds, or null when it is not one. */
   async function readPaused(root: Root, file: string): Promise<StoredPausedRun | null> {
+    const io = checkpointIO(host.settings);
+    let run: StoredPausedRun;
     try {
-      return JSON.parse(await host.files.readText(root, file)) as StoredPausedRun;
+      run = JSON.parse(await host.files.readText(root, file)) as StoredPausedRun;
     } catch {
       // Gone since it was listed, or not what this code wrote. Either
       // way no run can resume from it.
       return null;
     }
+    return { ...run, interrupts: await io.importBatch(run.interrupts) };
   }
 
   /** Removes the files that takes which never finished left behind:
@@ -404,12 +408,13 @@ function pausedRunsIn(place: { host: Host; connectionsDir: string; limit: number
 
   return {
     async savePausedRun(connectionId, run) {
+      const interrupts = await checkpointIO(host.settings).exportBatch(run.interrupts);
       const root = await pausedRoot(connectionId, true);
       if (root === null || !PAUSED_ID.test(run.id) || run.call.type === "scopes") {
         throw new Error(`The paused run ${run.id} of ${connectionId} cannot be kept.`);
       }
       const file = `${run.pausedAt}-${run.call.type}-${run.id}.json`;
-      await host.files.writeText(root, file, JSON.stringify(run));
+      await host.files.writeText(root, file, JSON.stringify({ ...run, interrupts }));
       const files = await pausedFiles(root);
       for (const oldest of files.slice(0, Math.max(0, files.length - limit))) {
         await host.files.remove(root, oldest.file);

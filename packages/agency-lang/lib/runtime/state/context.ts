@@ -712,6 +712,7 @@ export class RuntimeContext<T> {
       runId,
       traceConfig: this.traceConfig,
       files: execCtx.host.files,
+      settings: execCtx.host.settings,
     });
     execCtx.traceConfig = this.traceConfig;
     execCtx.runId = runId;

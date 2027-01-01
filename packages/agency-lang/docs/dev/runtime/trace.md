@@ -37,7 +37,7 @@ The builder emits `debugStep()` calls at every step boundary. That instrumentati
 
 The builder also emits a `traceConfig` field on the generated `RuntimeContext`, carrying `program`, `traceDir`, and `traceFile` from the compile-time config. Generated code exports `__setTraceFile`, so a host can repoint the trace file before the next `runNode` call.
 
-`createExecutionContext` in `lib/runtime/state/context.ts` builds the writer for the run with `TraceWriter.create({ runId, traceConfig })`. That returns `null` when no sink is configured, which is how tracing stays off.
+`createExecutionContext` in `lib/runtime/state/context.ts` builds the writer for the run with `TraceWriter.create({ runId, traceConfig, files, settings })`. That returns `null` when no sink is configured, which is how tracing stays off.
 
 At runtime, `debugStep()` builds a `Checkpoint` with `Checkpoint.fromContext()` and hands it to `ctx.writeCheckpointToTraceWriter()`, which does nothing when there is no writer. This is independent of the debugger, so both can be active at once.
 
@@ -95,7 +95,7 @@ reader.sources      // Record<string, string>, from a bundle
 reader.staticState  // Record<string, unknown> | null
 ```
 
-Prefer `TraceWriter.create({ runId, traceConfig, files })`, which picks the sinks and does the on-disk scan for you.
+Prefer `TraceWriter.create({ runId, traceConfig, files, settings })`, which picks the sinks and does the on-disk scan for you.
 
 ## Key files
 

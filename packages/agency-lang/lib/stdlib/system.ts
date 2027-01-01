@@ -1,4 +1,4 @@
-import { PROTECTED_VARIABLES, SIGNING_KEY_VARIABLES } from "../constants.js";
+import { PROTECTED_VARIABLES, HOST_KEY_VARIABLES } from "../constants.js";
 import { abortableExec } from "./abortable.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
 import { modelCallsAreRestricted, REFUSED_SET_ENV } from "../runtime/childModelCalls.js";
@@ -20,7 +20,7 @@ export function _cwd(): string {
 /** Whether `env` may give a program this variable. Asked before the
  *  interrupt, so nobody approves a read that then gives nothing. */
 export function _mayReadEnv(name: string): boolean {
-  return !SIGNING_KEY_VARIABLES.includes(name.toUpperCase());
+  return !HOST_KEY_VARIABLES.includes(name.toUpperCase());
 }
 
 // Through `host.env`, not `host.settings`: this hands any variable to the

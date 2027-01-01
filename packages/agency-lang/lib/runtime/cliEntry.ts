@@ -10,6 +10,7 @@ import {
 } from "../constants.js";
 import { capOutput } from "./outputCap.js";
 import { takeLaunchSettings } from "./launchSettings.js";
+import { checkpointIO } from "./checkpointIO.js";
 import { verifyCheckpointChecksum } from "./checkpointChecksum.js";
 import { CheckpointFormatError } from "./errors.js";
 import { exitProcessNow } from "./exitProcess.js";
@@ -116,17 +117,13 @@ export async function runCliEntry<T>(args: CliEntryArgs<T>): Promise<T> {
     return startEntryNode(args);
   }
 
-  let raw: unknown;
+  let checkpoint: Checkpoint;
   try {
-    raw = JSON.parse(readFileSync(filename, "utf8"));
+    checkpoint = await checkpointIO().readText(readFileSync(filename, "utf8"));
   } catch (error) {
     throw new Error(`Could not read checkpoint file "${filename}": ${String(error)}`);
   }
 
-  const checkpoint = Checkpoint.fromJSON(raw);
-  if (!checkpoint) {
-    throw new Error(`Checkpoint file "${filename}" does not contain a valid Agency checkpoint`);
-  }
   // Before the signature check, which such a checkpoint may also fail. The
   // program did not crash, so print the reason alone: a thrown error
   // would get the crash banner and a stack trace.

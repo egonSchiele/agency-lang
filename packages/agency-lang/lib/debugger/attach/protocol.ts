@@ -15,8 +15,8 @@
 // it is the detach; a CLI visit's session is held by the run between
 // visits.
 //
-// A checkpoint crosses as plain JSON, with its values in the tagged form it
-// stores, and is read with `Checkpoint.fromJSON`.
+// Checkpoint I/O exports the tagged JSON and decrypts it when necessary
+// before `Checkpoint.fromJSON` reads it.
 import { checkpointEditsSchema } from "../../runtime/state/checkpointPatch/index.js";
 import { z } from "zod";
 

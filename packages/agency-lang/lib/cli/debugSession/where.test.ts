@@ -42,7 +42,10 @@ async function stops(): Promise<{ checkpoint: Checkpoint; stop: DebugStopData }[
       await super.render(checkpoint, stop);
       // As the CLI gets it: over the wire and rebuilt.
       if (checkpoint && stop) {
-        seen.push({ checkpoint: checkpointFromWire(checkpointToWire(checkpoint))!, stop });
+        seen.push({
+          checkpoint: await checkpointFromWire(await checkpointToWire(checkpoint)),
+          stop,
+        });
       }
     }
   })([{ type: "step" }, { type: "step" }, { type: "continue" }] as DebuggerCommand[]);

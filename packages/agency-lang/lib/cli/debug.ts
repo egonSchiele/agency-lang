@@ -10,7 +10,8 @@ import { DebuggerUI } from "@/debugger/ui.js";
 import { Screen, TerminalInput, TerminalOutput } from "@/tui/index.js";
 import { TraceReader } from "@/runtime/trace/traceReader.js";
 import type { TraceHeader } from "@/runtime/trace/types.js";
-import { Checkpoint } from "@/runtime/state/checkpointStore.js";
+import { checkpointIO } from "@/runtime/checkpointIO.js";
+import type { Checkpoint } from "@/runtime/state/checkpointStore.js";
 import { createDebugInterrupt } from "@/runtime/interrupts.js";
 import type { InvocationOptions } from "@/runtime/invocationOptions.js";
 import { turnOnAgencyOnly } from "@/runtime/agencyOnly.js";
@@ -114,13 +115,11 @@ export async function debug(
       console.error(`Error: Checkpoint file not found: ${options.checkpoint}`);
       process.exit(1);
     }
-    const json = JSON.parse(fs.readFileSync(options.checkpoint, "utf-8"));
-    const cp = Checkpoint.fromJSON(json);
-    if (!cp) {
-      console.error("Error: Invalid checkpoint file.");
-      process.exit(1);
-    }
-    traceCheckpoints = [cp];
+    traceCheckpoints = [
+      await checkpointIO(options.invocation?.host?.settings).readText(
+        fs.readFileSync(options.checkpoint, "utf-8"),
+      ),
+    ];
   }
   let absOutput: string;
 
@@ -276,24 +275,21 @@ export async function debug(
 
   // Prompt for node arguments if the node has parameters
   let args: unknown[] = [];
-  if (selectedNode.parameters.length > 0) {
+  if (!traceCheckpoints && selectedNode.parameters.length > 0) {
     args = await driver.promptForNodeArgs(selectedNode.parameters);
   }
 
   if (traceCheckpoints) {
-    if (!traceHeader) {
-      console.error("Error: Trace checkpoints found but no header information.");
-      process.exit(1);
-    }
-
-    if (!traceHeader.runId) {
+    if (!options.checkpoint && !traceHeader?.runId) {
       console.error("Error: Trace header missing runId.");
       process.exit(1);
     }
 
     // Trace mode: start at the last checkpoint as if the program just finished
     const lastCp = traceCheckpoints[traceCheckpoints.length - 1];
-    const interrupt = createDebugInterrupt(undefined, lastCp.id, lastCp, traceHeader.runId);
+    // A standalone checkpoint has no trace header.
+    const runId = traceHeader?.runId ?? lastCp.traceId ?? crypto.randomUUID();
+    const interrupt = createDebugInterrupt(undefined, lastCp.id, lastCp, runId);
     await driver.run({ data: interrupt });
   } else {
     // Normal mode: run the node, it will pause at the first debugStep()

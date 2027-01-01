@@ -1,5 +1,6 @@
 import path from "#path";
-import type { HostFiles } from "../../host/host.js";
+import { assertFileTracingAllowed } from "../checkpointIO.js";
+import type { HostFiles, HostSettings } from "../../host/host.js";
 import { VERSION } from "../../stdlib/version.js";
 import type { Checkpoint } from "../state/checkpointStore.js";
 import { ContentAddressableStore } from "./contentAddressableStore.js";
@@ -19,9 +20,20 @@ import { CHECKPOINT_SCHEMA } from "./types.js";
  *   any shared state.
  * - Neither set: returns null (no file output; callback-only or disabled).
  */
-export function resolveTraceFilePath(traceConfig: TraceConfig, runId: string): string | null {
-  if (traceConfig.traceFile) return traceConfig.traceFile;
-  if (traceConfig.traceDir) return path.join(traceConfig.traceDir, `${runId}.agencytrace`);
+export function resolveTraceFilePath(
+  traceConfig: TraceConfig,
+  runId: string,
+  settings: HostSettings,
+): string | null {
+  if (traceConfig.traceFile || traceConfig.traceDir) {
+    assertFileTracingAllowed(settings);
+  }
+  if (traceConfig.traceFile) {
+    return traceConfig.traceFile;
+  }
+  if (traceConfig.traceDir) {
+    return path.join(traceConfig.traceDir, `${runId}.agencytrace`);
+  }
   return null;
 }
 
@@ -142,13 +154,15 @@ export class TraceWriter {
     runId,
     traceConfig,
     files,
+    settings,
   }: {
     runId: string;
     traceConfig: TraceConfig;
     files: HostFiles;
+    settings: HostSettings;
   }): Promise<TraceWriter | null> {
     const sinks: TraceSink[] = [];
-    const filePath = resolveTraceFilePath(traceConfig, runId);
+    const filePath = resolveTraceFilePath(traceConfig, runId, settings);
     if (filePath) {
       sinks.push(await FileSink.open(files, filePath));
     }

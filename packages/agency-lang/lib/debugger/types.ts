@@ -3,6 +3,7 @@ import type { InterruptResponse } from "../runtime/interrupts.js";
 import type { BusyEntry, DebugStopData } from "../runtime/debugger.js";
 
 export type { BusyEntry } from "../runtime/debugger.js";
+import type { HostSettings } from "../host/host.js";
 import type { Checkpoint } from "../runtime/state/checkpointStore.js";
 import type { CheckpointEdit } from "../runtime/state/checkpointPatch/index.js";
 import type { PendingPreview } from "./edits/rows.js";
@@ -88,12 +89,17 @@ export type DebuggerIO = {
   /** Show `checkpoint`, at `stop` when the stop happened somewhere other
    *  than the checkpoint's own location (a stop inside a tool call, whose
    *  checkpoint is the shared one stamped at the join). */
-  render(checkpoint?: Checkpoint, stop?: DebugStopData, interruptId?: string): Promise<void>;
+  render(
+    checkpoint?: Checkpoint,
+    stop?: DebugStopData,
+    interruptId?: string,
+    settings?: HostSettings,
+  ): Promise<void>;
   waitForCommand(): Promise<DebuggerCommand>;
-  showRewindSelector(checkpoints: Checkpoint[]): Promise<number | null>;
+  showRewindSelector(checkpoints: Checkpoint[], settings?: HostSettings): Promise<number | null>;
   /** Ask how to answer a guard trip; see `showGuardTripForm`. */
   answerGuardTrip(data: GuardTripData): Promise<InterruptResponse>;
-  showCheckpointsPanel(checkpoints: Checkpoint[]): Promise<void>;
+  showCheckpointsPanel(checkpoints: Checkpoint[], settings?: HostSettings): Promise<void>;
   promptForNodeArgs(parameters: FunctionParameter[]): Promise<unknown[]>;
   promptForInput(prompt: string): Promise<string>;
   appendStdout(text: string): void;

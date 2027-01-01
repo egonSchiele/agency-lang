@@ -1,3 +1,5 @@
+import { exportCheckpoint } from "../runtime/checkpointIO.js";
+import { memoryHost } from "../host/memoryHost.js";
 import { execFile } from "node:child_process";
 import {
   existsSync,
@@ -160,6 +162,42 @@ async function invoke(dir: string, args: string[], env?: NodeJS.ProcessEnv) {
 }
 
 describe.skipIf(!existsSync(CLI))("agency resume (end-to-end)", () => {
+  it("resumes encrypted state in a child and refuses trace files before truncating or appending", async () => {
+    const dir = mkdtempSync(path.join(process.cwd(), ".agency-resume-spawn-"));
+    try {
+      const env = { AGENCY_CHECKPOINT_ENCRYPTION_KEY: "ab".repeat(32) };
+      writeFileSync(path.join(dir, "agent.agency"), SOURCE);
+      const fresh = await invoke(dir, ["run", "agent.agency"], env);
+      expect(fresh.code, fresh.stderr).toBe(0);
+      const checkpoint = JSON.parse(checkpointFrom(fresh.stdout));
+      const saved = await exportCheckpoint(checkpoint, memoryHost({ variables: env }).settings);
+      const filename = path.join(dir, "checkpoint.json");
+      writeFileSync(filename, JSON.stringify(saved));
+      const resume = ["resume", "checkpoint.json", "agent.agency"];
+      const resumed = await invoke(dir, resume, env);
+      expect(resumed.code, resumed.stderr).toBe(0);
+      expect(resumed.stdout).toContain("VALUES:sad:before:old");
+      const trace = path.join(dir, "existing.trace");
+      writeFileSync(trace, "sentinel");
+      const traced = ["--trace-file", trace];
+      for (const args of [
+        ["run", ...traced, "agent.agency"],
+        [...resume, ...traced],
+      ]) {
+        const refused = await invoke(dir, args, env);
+        expect(refused.code, args[0]).not.toBe(0);
+        expect(refused.stderr).toContain("encrypted traces");
+        expect(readFileSync(trace, "utf8")).toBe("sentinel");
+      }
+      writeFileSync(filename, JSON.stringify(checkpoint));
+      const forced = await invoke(dir, [...resume, "--force"], env);
+      expect(forced.code).not.toBe(0);
+      expect(forced.stderr).toContain("Plaintext");
+    } finally {
+      removeTemp(dir);
+    }
+  }, 120_000);
+
   it("resumes with all override buckets, program argv, and a complete trace", async () => {
     const dir = mkdtempSync(path.join(process.cwd(), ".agency-resume-spawn-"));
     try {

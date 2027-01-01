@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import {
@@ -180,6 +180,35 @@ describe("reading a saved conversation", () => {
     expect(_readTranscript(saved, "t9")).toEqual([]);
     expect(_readTranscript(saved, "")).toEqual([]);
   });
+
+  it("keeps the transcript encrypted and refuses to reinterpret a locked checkpoint", () =>
+    withDir(async (dir) => {
+      const key = "AGENCY_CHECKPOINT_ENCRYPTION_KEY";
+      vi.stubEnv(key, "ab".repeat(32));
+      try {
+        const meta = { ...record("terminal", 10), conversationThread: "t3" };
+        expect(await _saveSession(dir, meta, saved)).toBe("");
+        const file = path.join(dir, "terminal.json");
+        const text = fs.readFileSync(file, "utf8");
+        expect(text).not.toContain("hello");
+        expect(text).toContain("encryptedCheckpoint");
+        await _saveSession(
+          dir,
+          { ...meta, id: "app", runFormat: "savedRun" },
+          { pause: [{ checkpoint: saved }] },
+        );
+        expect(await _searchSessions(dir, "hello", "", 10)).toHaveLength(2);
+        vi.stubEnv(key, undefined);
+        await expect(_readCheckpointFile(dir, meta.id)).rejects.toThrow(key);
+        const unlocked = await _searchSessions(dir, "hello", "", 10);
+        expect(unlocked.map((hit) => hit.sessionId)).toEqual(["app"]);
+        vi.stubEnv(key, "cd".repeat(32));
+        await expect(_readCheckpointFile(dir, meta.id)).rejects.toThrow("decrypt");
+        expect(fs.readFileSync(file, "utf8")).toBe(text);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }));
 
   // A search covers the sessions of both front-ends, since both save into
   // one folder. A saved run holds its checkpoint inside its pause.

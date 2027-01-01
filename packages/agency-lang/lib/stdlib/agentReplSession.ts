@@ -12,7 +12,7 @@ import { getModuleFingerprint } from "../runtime/moduleFingerprintRegistry.js";
 import { processSlot } from "../runtime/processSlot.js";
 import { withResumableScope } from "../runtime/resumableScope.js";
 import { Checkpoint, CHECKPOINT_FORMAT } from "../runtime/state/checkpointStore.js";
-import { _saveSession, reportHerdrSession, type SessionRecord } from "./agentSessions.js";
+import { saveSession, reportHerdrSession, type SessionRecord } from "./agentSessions.js";
 import { printAgentTrace } from "./agentToolTrace.js";
 import { _setReplResubmit } from "./cli.js";
 import { _setDefersUndecided } from "./policy.js";
@@ -64,7 +64,7 @@ function call(run: Run, fn: unknown, ...args: unknown[]): Promise<unknown> {
 
 async function save(run: Run, target: SaveTarget, checkpoint: unknown): Promise<void> {
   if (!target) return;
-  const error = await _saveSession(target.dir, target.record, checkpoint);
+  const error = await saveSession(run.ctx.host, target.dir, target.record, checkpoint);
   if (error) {
     printAgentTrace(run.ctx.host, { kind: "sessionSaveFailure", message: error });
   } else {

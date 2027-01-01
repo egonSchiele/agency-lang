@@ -24,6 +24,14 @@ two strings of the same length, so the time taken says nothing about where
 they differ). A missing signature returns false, so a caller cannot dodge
 verification by stripping the field.
 
+## Encryption at external boundaries
+
+Use `checkpointIO(host.settings)` from `lib/runtime/checkpointIO.ts` for Agency-owned storage and transport, with the effective invocation host. It reads `AGENCY_CHECKPOINT_ENCRYPTION_KEY` once per binding. Only an absent key permits legacy plaintext. The public TypeScript pair always requires encryption. Nothing changes in `Checkpoint.toJSON()`, signature checks, handler registration or restoration.
+
+The envelope version names the checkpoint purpose and AES-256-GCM algorithm. Web Crypto authenticates that name as additional data. Each export uses a new 12-byte random nonce and stores it and the ciphertext (including the 16-byte tag) in base64. A paused batch shares one export. Import authenticates before parsing checkpoint JSON. The optional signature remains inside the envelope.
+
+Private child IPC and callbacks stay in memory. File traces are refused before opening the sink or truncating a trace. This feature does not encrypt logs, session metadata, interrupt descriptions or user output.
+
 ## Where verification is enforced
 
 Checkpoint creation signs but does not refuse: editing checkpoints is a

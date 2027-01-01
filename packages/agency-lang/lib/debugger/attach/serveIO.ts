@@ -3,7 +3,8 @@
 // in a test, and sends the reply. The three messages that are not
 // methods go to the `events` callbacks.
 import type { PendingPreview } from "../edits/rows.js";
-import { Checkpoint } from "../../runtime/state/checkpointStore.js";
+import { checkpointIO } from "../../runtime/checkpointIO.js";
+import type { Checkpoint } from "../../runtime/state/checkpointStore.js";
 import { isBusyEntry } from "../../runtime/waits.js";
 import { RequestWithdrawn, type BusyEntry, type DebuggerIO } from "../types.js";
 import type { Channel } from "./channel.js";
@@ -21,18 +22,15 @@ export type ServeEvents = {
 /** A checkpoint as the run sent it. Its values stay in the tagged form a
  *  checkpoint stores: the debugger's process loads no program, so it has no
  *  functions to revive them to. */
-export function checkpointFromWire(wire: unknown): Checkpoint | undefined {
-  if (wire === undefined || wire === null) {
-    return undefined;
-  }
-  return Checkpoint.fromJSON(wire) ?? undefined;
+export async function checkpointFromWire(wire: unknown): Promise<Checkpoint> {
+  return checkpointIO().read(wire);
 }
 
-function checkpointsFromWire(wire: unknown): Checkpoint[] {
+export async function checkpointsFromWire(wire: unknown): Promise<Checkpoint[]> {
   if (!Array.isArray(wire)) {
-    return [];
+    throw new Error("Expected a checkpoint list.");
   }
-  return wire.map(checkpointFromWire).filter((cp): cp is Checkpoint => cp !== undefined);
+  return Promise.all(wire.map(checkpointFromWire));
 }
 
 /** Answer the run's requests with `io` until the channel closes. Returns
@@ -44,18 +42,27 @@ export function serveDebuggerIO(channel: Channel, io: DebuggerIO, events: ServeE
   // The one message the UI sends unprompted: the person asked the
   // running program to stop at its next statement.
   io.onPause(() => channel.send({ type: "pause" }));
+  // A reconnect can deliver the previous render and a pending command
+  // together. Finish decoding the stop before asking for its command.
+  let rendering = Promise.resolve();
   const answer = async (id: number, method: string, args: unknown[]): Promise<unknown> => {
+    if (method === "render") {
+      rendering = rendering.then(async () => {
+        const checkpoint = args[0] == null ? undefined : await checkpointFromWire(args[0]);
+        await io.render(checkpoint, args[1] as never, args[2] as never);
+      });
+      return rendering;
+    }
+    await rendering;
     switch (method) {
-      case "render":
-        return await io.render(checkpointFromWire(args[0]), args[1] as never, args[2] as never);
       case "waitForCommand":
         return await io.waitForCommand();
       case "showRewindSelector":
-        return await io.showRewindSelector(checkpointsFromWire(args[0]));
+        return await io.showRewindSelector(await checkpointsFromWire(args[0]));
       case "answerGuardTrip":
         return await io.answerGuardTrip(args[0] as never);
       case "showCheckpointsPanel":
-        return await io.showCheckpointsPanel(checkpointsFromWire(args[0]));
+        return await io.showCheckpointsPanel(await checkpointsFromWire(args[0]));
       case "promptForNodeArgs":
         return await io.promptForNodeArgs(args[0] as never);
       case "promptForInput":

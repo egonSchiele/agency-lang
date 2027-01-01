@@ -47,7 +47,7 @@ import {
 } from "./commands.js";
 import { shownPath } from "./readers.js";
 import { resolveTarget, sessionWords, type ProbedProgram } from "./target.js";
-import { openVisit, probeStatus, type Visit } from "./visit.js";
+import { openVisit, probeStatus, UnreadableStop, type Visit } from "./visit.js";
 
 export type SessionCliCommand = SessionCommand | { name: "list" } | { name: "attach"; pid: number };
 
@@ -236,15 +236,22 @@ async function withVisit(
   deps: SessionCliDeps,
   body: (visit: Visit) => Promise<CommandResult> | CommandResult,
 ): Promise<CommandResult> {
-  const opened = await openVisitWithRetry(record, sock, deps);
-  if ("refused" in opened) {
-    return refused(opened.refused);
-  }
-  const { channel, visit } = opened;
   try {
-    return await body(visit);
-  } finally {
-    visit.close();
+    const opened = await openVisitWithRetry(record, sock, deps);
+    if ("refused" in opened) {
+      return refused(opened.refused);
+    }
+    const { visit } = opened;
+    try {
+      return await body(visit);
+    } finally {
+      visit.close();
+    }
+  } catch (error) {
+    if (error instanceof UnreadableStop) {
+      return refused(error.message);
+    }
+    throw error;
   }
 }
 
@@ -269,7 +276,14 @@ async function openVisitWithRetry(
     } catch (error) {
       return { refused: (error as Error).message };
     }
-    const visit = await openVisit(channel);
+    let visit: Awaited<ReturnType<typeof openVisit>>;
+    try {
+      visit = await openVisit(channel);
+    } catch (error) {
+      // An open channel would count as a visit and keep the next one out.
+      channel.close();
+      throw error;
+    }
     if (!("refused" in visit)) {
       return { channel, visit };
     }

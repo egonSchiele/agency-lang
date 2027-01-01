@@ -6,7 +6,13 @@ import type {
   ServedExportedNode,
 } from "../types.js";
 import { errorMessage, toArgs, parseJsonBody } from "../util.js";
-import { validateResumeBatch } from "../../runtime/interrupts.js";
+import { checkpointIO } from "../../runtime/checkpointIO.js";
+import { isPaused } from "../../runtime/pause.js";
+import {
+  validateResumeBatch,
+  hasInterrupts as isInterruptBatch,
+  type Interrupt,
+} from "../../runtime/interrupts.js";
 import {
   checkpointEditsSchema,
   type CheckpointEdit,
@@ -108,8 +114,24 @@ function notFound(error: string): RouteResult {
   return { status: 404, body: { error } };
 }
 
-function interruptResult(data: unknown): RouteResult {
-  return { ...ok({ interrupts: data, state: JSON.stringify(data) }), interrupted: true };
+type CheckpointIO = ReturnType<typeof checkpointIO>;
+
+async function renderData(
+  data: unknown,
+  io: CheckpointIO,
+  hasInterrupts?: (value: unknown) => boolean,
+): Promise<RouteResult> {
+  if (isInterruptBatch(data)) {
+    const interrupts = await io.exportBatch(data);
+    if (hasInterrupts?.(data)) {
+      return { ...ok({ interrupts, state: JSON.stringify(interrupts) }), interrupted: true };
+    }
+    return ok(interrupts);
+  }
+  if (isPaused(data)) {
+    return ok({ ...data, checkpoint: await io.exportCheckpoint(data.checkpoint) });
+  }
+  return ok(data);
 }
 
 /**
@@ -177,15 +199,19 @@ function withUsage(base: RouteResult, outcome: ServedInvocationOutcome<unknown>)
  *  runs the existing 402/generic classification on the ORIGINAL error (identity
  *  preserved, so `readCause` still recognizes a guard trip). Usage is attached
  *  once, here, for every branch. */
-function routeResultFor(
+async function routeResultFor(
   outcome: ServedInvocationOutcome<unknown>,
-  opts: { renderReturned: (value: unknown) => RouteResult; logger: Logger; what: string },
-): RouteResult {
-  const base =
-    outcome.status === "returned"
-      ? opts.renderReturned(outcome.value)
-      : errorResult(outcome.error, opts.logger, opts.what);
-  return withUsage(base, outcome);
+  opts: { renderReturned: (value: unknown) => Promise<RouteResult>; logger: Logger; what: string },
+): Promise<RouteResult> {
+  try {
+    const base =
+      outcome.status === "returned"
+        ? await opts.renderReturned(outcome.value)
+        : errorResult(outcome.error, opts.logger, opts.what);
+    return withUsage(base, outcome);
+  } catch (error) {
+    return withUsage(errorResult(error, opts.logger, opts.what), outcome);
+  }
 }
 
 async function callFunction(
@@ -193,6 +219,7 @@ async function callFunction(
   body: unknown,
   logger: Logger,
   invocation: InvocationOptions | undefined,
+  io: CheckpointIO,
 ): Promise<RouteResult> {
   let outcome: ServedInvocationOutcome<unknown>;
   try {
@@ -202,7 +229,11 @@ async function callFunction(
     // agent errors into a threw-outcome), so there is no usage to report.
     return errorResult(err, logger, `function ${fn.name}`);
   }
-  return routeResultFor(outcome, { renderReturned: ok, logger, what: `function ${fn.name}` });
+  return routeResultFor(outcome, {
+    renderReturned: (data) => renderData(data, io),
+    logger,
+    what: `function ${fn.name}`,
+  });
 }
 
 async function callNode(
@@ -211,6 +242,7 @@ async function callNode(
   hasInterrupts: (data: unknown) => boolean,
   logger: Logger,
   invocation: InvocationOptions | undefined,
+  io: CheckpointIO,
 ): Promise<RouteResult> {
   let outcome: ServedInvocationOutcome<unknown>;
   try {
@@ -221,7 +253,7 @@ async function callNode(
     return errorResult(err, logger, `node ${node.name}`);
   }
   return routeResultFor(outcome, {
-    renderReturned: (data) => (hasInterrupts(data) ? interruptResult(data) : ok(data)),
+    renderReturned: (data) => renderData(data, io, hasInterrupts),
     logger,
     what: `node ${node.name}`,
   });
@@ -234,6 +266,7 @@ async function resumeInterrupts(
   body: unknown,
   logger: Logger,
   invocation: InvocationOptions | undefined,
+  io: CheckpointIO,
 ): Promise<RouteResult> {
   if (body == null || typeof body !== "object" || Array.isArray(body)) {
     return { status: 400, body: { error: "Request body must be a JSON object" } };
@@ -248,6 +281,15 @@ async function resumeInterrupts(
     // Reject before any runtime code runs: a malformed response must never
     // reach the resume path, where an unknown type continues past the interrupt.
     return { status: 400, body: { error: validationError } };
+  }
+  let restored: Interrupt[];
+  try {
+    restored = await io.importBatch(interrupts as Interrupt[]);
+  } catch (error) {
+    // The client gets no detail. The server's log does, since a changed
+    // key makes every paused run fail here.
+    logger.error(`resume: ${errorMessage(error)}`);
+    return { status: 400, body: { error: "Invalid resume checkpoint" } };
   }
   // Edits are refused here, before the runtime, unless the host allows
   // them; the shape is checked here too, so the runtime only ever sees a
@@ -266,14 +308,14 @@ async function resumeInterrupts(
   }
   let outcome: ServedInvocationOutcome<unknown>;
   try {
-    outcome = await respondToInterrupts(interrupts, responses, invocation, checkedEdits);
+    outcome = await respondToInterrupts(restored, responses, invocation, checkedEdits);
   } catch (err) {
     return errorResult(err, logger, "resume");
   }
   return routeResultFor(outcome, {
     renderReturned: (value) => {
       const data = (value as { data: unknown }).data;
-      return hasInterrupts(data) ? interruptResult(data) : ok(data);
+      return renderData(data, io, hasInterrupts);
     },
     logger,
     what: "resume",
@@ -338,18 +380,24 @@ export function createHttpHandler(
     }
 
     if (method === "POST") {
+      let io: CheckpointIO;
+      try {
+        io = checkpointIO(invocation?.host?.settings);
+      } catch (error) {
+        return errorResult(error, logger, "checkpoint configuration");
+      }
       const functionMatch = path.match(FUNCTION_ROUTE);
       if (functionMatch) {
         const fn = functions[functionMatch[1]];
         if (!fn) return notFound(`Unknown function '${functionMatch[1]}'`);
-        return callFunction(fn, body, logger, invocation);
+        return callFunction(fn, body, logger, invocation, io);
       }
 
       const nodeMatch = path.match(NODE_ROUTE);
       if (nodeMatch) {
         const node = nodes[nodeMatch[1]];
         if (!node) return notFound(`Unknown node '${nodeMatch[1]}'`);
-        return callNode(node, body, hasInterrupts, logger, invocation);
+        return callNode(node, body, hasInterrupts, logger, invocation, io);
       }
 
       if (path === "/resume") {
@@ -363,6 +411,7 @@ export function createHttpHandler(
           body,
           logger,
           invocation,
+          io,
         );
       }
     }

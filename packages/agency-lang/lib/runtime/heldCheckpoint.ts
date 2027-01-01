@@ -5,6 +5,7 @@
 
 import path from "#path";
 import { AGENCY_MAX_COST, AGENCY_MAX_TIME, AGENCY_RUN_POLICY } from "../constants.js";
+import { checkpointIO } from "./checkpointIO.js";
 import type { Host, HostSettings } from "../host/host.js";
 import { agencyHomeDir } from "./agencyHome.js";
 import type { Interrupt } from "./interrupts.js";
@@ -43,6 +44,7 @@ export async function saveHeldCheckpoint(interrupts: Interrupt[], host: Host): P
     throw new Error("the held interrupts carry no checkpoint");
   }
   // Read before any file is made, since a policy that is not JSON throws.
+  const text = JSON.stringify(await checkpointIO(host.settings).exportCheckpoint(checkpoint));
   const policyText = policyWithRules(host.settings);
   const home = await host.files.root(agencyHomeDir(host));
   await host.files.mkdir(home, "");
@@ -58,7 +60,6 @@ export async function saveHeldCheckpoint(interrupts: Interrupt[], host: Host): P
   const policyName = `${run}.policy.json`;
   const policy = policyText === null ? null : await write(policyName, policyText);
   try {
-    const text = JSON.stringify(checkpoint);
     return { checkpoint: await write(`${run}.json`, text), policy };
   } catch (error) {
     if (policy !== null) {

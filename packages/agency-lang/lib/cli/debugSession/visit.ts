@@ -81,6 +81,10 @@ export const JOIN_GRACE_MS = 300;
 
 export type VisitRefusal = { refused: string };
 
+/** The run sent a stop whose checkpoint this process cannot read, such as
+ *  an encrypted one when the key is not set here. */
+export class UnreadableStop extends Error {}
+
 /** Join the session on `channel` as a CLI visit. Resolves once the run
  *  has said who is on it and either sent the pending request or gone
  *  quiet for the grace period; rejects with the run's refusal. */
@@ -129,6 +133,9 @@ class Inbox {
   recent: string[] = [];
   queuedEdits: PendingPreview = { edits: [], applied: [] };
 
+  private rendering = Promise.resolve();
+  private renderError?: UnreadableStop;
+
   constructor(private readonly channel: Channel) {
     channel.onMessage((raw) => {
       const message = parseAttachMessage(raw);
@@ -139,14 +146,23 @@ class Inbox {
         // A render without a checkpoint is the same stop redrawn (the
         // driver sends one after `set` and `checkpoint`): what was shown
         // stays, as the terminal keeps its checkpoint for such a redraw.
-        const checkpoint =
-          message.args[0] == null ? this.shown?.checkpoint : checkpointFromWire(message.args[0]);
-        this.shown = {
-          checkpoint,
-          stop: (message.args[1] as DebugStopData | undefined) ?? this.shown?.stop,
-          interruptId: message.args[2] as string | undefined,
-        };
-        channel.send({ type: "reply", id: message.id, result: undefined });
+        this.rendering = this.rendering
+          .then(async () => {
+            const checkpoint =
+              message.args[0] == null
+                ? this.shown?.checkpoint
+                : await checkpointFromWire(message.args[0]);
+            this.shown = {
+              checkpoint,
+              stop: (message.args[1] as DebugStopData | undefined) ?? this.shown?.stop,
+              interruptId: message.args[2] as string | undefined,
+            };
+            channel.send({ type: "reply", id: message.id, result: undefined });
+          })
+          .catch((error: Error) => {
+            this.renderError = new UnreadableStop(error.message);
+            channel.send({ type: "reply", id: message.id, error: error.message });
+          });
         return;
       }
       if (message.type === "notice") {
@@ -293,6 +309,10 @@ class Inbox {
     const deadline = Date.now() + timeoutMs;
     while (true) {
       const message = await this.take(Math.max(0, deadline - Date.now()));
+      await this.rendering;
+      if (this.renderError) {
+        throw this.renderError;
+      }
       if (message === undefined) {
         return { kind: "timeout" };
       }

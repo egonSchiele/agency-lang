@@ -3,7 +3,7 @@
 // `DebuggerIO`; the last test goes through the real thing: `runNode`
 // registers the process, the attach signal opens the socket, and a client
 // on that socket drives the program.
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import * as fs from "fs";
 import * as net from "net";
 import * as path from "path";
@@ -17,8 +17,13 @@ import { memoryChannelPair, type Channel } from "./channel.js";
 import { lineChannel } from "./lineChannel.js";
 import { readRecord, recordPaths, sessionsDir } from "./registry.js";
 import { attachOverChannel, type AttachedSession } from "./server.js";
-import { checkpointFromWire, serveDebuggerIO, type ServeEvents } from "./serveIO.js";
-import type { Hello } from "./protocol.js";
+import {
+  checkpointFromWire,
+  checkpointsFromWire,
+  serveDebuggerIO,
+  type ServeEvents,
+} from "./serveIO.js";
+import { parseAttachMessage, type Hello } from "./protocol.js";
 import { nodeHost } from "@/host/node/nodeHost.js";
 import * as helper from "../../../tests/debugger/waiter.js";
 
@@ -85,6 +90,28 @@ function expectNoStop(result: any): void {
 }
 
 describe("a debugger attached over a channel", () => {
+  it("sends encrypted renders and refuses a whole panel with an unreadable entry", async () => {
+    vi.stubEnv("AGENCY_CHECKPOINT_ENCRYPTION_KEY", "ab".repeat(32));
+    try {
+      const mod = await freshImport(compiledPath(fixtures.stepTest));
+      const { io, uiSide } = attachWithMemoryChannel(mod, [{ type: "step" }, { type: "continue" }]);
+      const renders: unknown[] = [];
+      uiSide.onMessage((raw) => {
+        const message = parseAttachMessage(raw);
+        if (message?.type === "request" && message.method === "render" && message.args[0]) {
+          renders.push(message.args[0]);
+        }
+      });
+      expect((await mod.main()).data).toBe(3);
+      expect(io.renderCalls.length).toBeGreaterThan(0);
+      expect(renders[0]).toHaveProperty("encryptedCheckpoint");
+      expect(renders[0]).not.toHaveProperty("stack");
+      await expect(checkpointsFromWire([...renders, {}])).rejects.toThrow("Plaintext");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("says hello, shows the stops, steps, and reports the end", async () => {
     const mod = await freshImport(compiledPath(fixtures.stepTest));
     const { io, events } = attachWithMemoryChannel(mod, [{ type: "step" }, { type: "continue" }]);
@@ -283,7 +310,7 @@ describe("a debugger attached over a channel", () => {
     const registry = functionRefReviver.registry;
     functionRefReviver.registry = null;
     try {
-      const rebuilt = checkpointFromWire(wire);
+      const rebuilt = await checkpointFromWire(wire);
       expect(rebuilt?.stack.stack[0]?.locals.fn).toEqual(reference);
     } finally {
       functionRefReviver.registry = registry;

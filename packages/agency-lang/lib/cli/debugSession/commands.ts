@@ -8,7 +8,7 @@
 import { taggedValueText } from "@/runtime/revivers/index.js";
 import { editsFor, listEdits, listingText, viewOf, type EditRequest } from "./editVerb.js";
 import type { AttachRecord } from "@/debugger/attach/registry.js";
-import { checkpointFromWire } from "@/debugger/attach/serveIO.js";
+import { checkpointsFromWire } from "@/debugger/attach/serveIO.js";
 import { REPLY_SCHEMAS, type RequestMessage } from "@/debugger/attach/protocol.js";
 import type { DebuggerCommand } from "@/debugger/types.js";
 import type { Checkpoint } from "@/runtime/state/checkpointStore.js";
@@ -689,7 +689,7 @@ export async function checkpoints(
   if ("result" in asked) {
     return asked.result;
   }
-  const rows = checkpointRows(checkpointsFromArgs(asked.request));
+  const rows = checkpointRows(await checkpointsFromWire(asked.request.args[0]));
   const current = visit.shown?.checkpoint?.id;
   const text = rows
     .map(
@@ -714,7 +714,7 @@ export async function rewind(
   if ("result" in asked) {
     return asked.result;
   }
-  const rows = checkpointRows(checkpointsFromArgs(asked.request));
+  const rows = checkpointRows(await checkpointsFromWire(asked.request.args[0]));
   if (!rows.some((row) => row.id === id)) {
     await visit.reply(asked.request.id, null, 0);
     return refused(`no checkpoint #${id}; \`checkpoints\` lists them`);
@@ -722,14 +722,6 @@ export async function rewind(
   // The picker answers with the checkpoint's id, which is what the
   // driver looks the checkpoint up by.
   return afterMove(visit, record, await visit.reply(asked.request.id, id, deps.moveWaitMs), deps);
-}
-
-function checkpointsFromArgs(request: RequestMessage): Checkpoint[] {
-  const wire = request.args[0];
-  if (!Array.isArray(wire)) {
-    return [];
-  }
-  return wire.map(checkpointFromWire).filter((cp): cp is Checkpoint => cp !== undefined);
 }
 
 /** Answer the stop with `command` and wait for the driver's `method`

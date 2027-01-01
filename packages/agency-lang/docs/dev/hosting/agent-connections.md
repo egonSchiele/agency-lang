@@ -613,7 +613,8 @@ when nobody settled an interrupt. For a run with a parent
 1. The run is written to
    `<agency home>/connections/<id>/paused/<pausedAt>-<tool|chat>-<interruptId>.json`:
    what was called, and the interrupts as the run returned them,
-   checkpoint and all.
+   checkpoint and all. The file store uses checkpoint I/O for the shared
+   checkpoint, so an encryption key on the store's host protects it on disk.
 2. The reply ends with an `interrupted` line. It holds the fields
    `serializedInterruptSchema` names and no others
    (`withoutCheckpoints`). The checkpoint holds this agent's

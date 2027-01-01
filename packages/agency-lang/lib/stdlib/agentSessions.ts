@@ -2,6 +2,7 @@ import { currentRunOrNone } from "../runtime/asyncContext.js";
 import type { Host, Root } from "../host/host.js";
 import { currentHost } from "../runtime/currentHost.js";
 import { processSlot } from "../runtime/processSlot.js";
+import { checkpointIO } from "../runtime/checkpointIO.js";
 import { Checkpoint } from "../runtime/state/checkpointStore.js";
 import { stripSlug } from "../runtime/runner.js";
 import { transcriptIn, transcriptOfMessages, type TranscriptMessage } from "./agentTranscript.js";
@@ -150,6 +151,10 @@ export function isSessionRecord(value: unknown): value is SessionRecord {
 export async function _listSessions(dir: string): Promise<SessionRecord[]> {
   const host = currentHost();
   const sessions = await host.files.root(dir);
+  return listSessions(host, sessions);
+}
+
+async function listSessions(host: Host, sessions: Root): Promise<SessionRecord[]> {
   if ((await host.files.stat(sessions, ".")) === null) return [];
   const records: SessionRecord[] = [];
   for (const entry of await host.files.list(sessions, ".")) {
@@ -180,14 +185,18 @@ export async function _saveSession(
   return saveSession(host, dir, record, checkpoint);
 }
 
-async function saveSession(
+export async function saveSession(
   host: Host,
   dir: string,
   record: SessionRecord,
   checkpoint: unknown,
 ): Promise<string> {
   return writeInSessions(host, dir, async (sessions) => {
-    await host.files.writeText(sessions, checkpointFile(record.id), JSON.stringify(checkpoint));
+    const saved =
+      _recordRunFormat(record) === "checkpoint"
+        ? await checkpointIO(host.settings).exportCheckpoint(checkpoint)
+        : checkpoint;
+    await host.files.writeText(sessions, checkpointFile(record.id), JSON.stringify(saved));
     await host.files.writeText(sessions, metaFile(record.id), JSON.stringify(record));
   });
 }
@@ -246,7 +255,7 @@ async function writeInSessions(
 /** The parsed checkpoint, or null when the file is missing or malformed. */
 export async function _readCheckpointFile(dir: string, id: string): Promise<unknown> {
   const host = currentHost();
-  return readJson(host, await host.files.root(dir), checkpointFile(id));
+  return readAgencyCheckpoint(host, await host.files.root(dir), id);
 }
 
 /** Whether a run file's JSON is a checkpoint `restore` can read. */
@@ -362,17 +371,28 @@ export async function _searchSessions(
   skipId: string,
   limit: number,
 ): Promise<SessionHit[]> {
+  const host = currentHost();
+  const sessions = await host.files.root(dir);
   const words = queryWords(query);
-  const records = (await _listSessions(dir)).filter((record) => record.id !== skipId);
+  const records = (await listSessions(host, sessions)).filter((record) => record.id !== skipId);
   const hits: SessionHit[] = [];
+  let unreadable = 0;
   for (const record of records.slice(0, MAX_SESSIONS_SEARCHED)) {
     if (hits.length >= limit) {
       break;
     }
-    const transcript = _readTranscript(
-      checkpointOfRecord(record, await _readCheckpointFile(dir, record.id)),
-      record.conversationThread ?? "",
-    );
+    let checkpoint: unknown;
+    try {
+      checkpoint =
+        _recordRunFormat(record) === "checkpoint"
+          ? await readAgencyCheckpoint(host, sessions, record.id)
+          : checkpointIn(await readJson(host, sessions, checkpointFile(record.id)));
+    } catch {
+      // Count locked sessions without logging their contents or names.
+      unreadable++;
+      continue;
+    }
+    const transcript = _readTranscript(checkpoint, record.conversationThread ?? "");
     const matches = matchingMessages(transcript, words).slice(0, MAX_HITS_PER_SESSION);
     hits.push(
       ...matches.map((match) => ({
@@ -384,12 +404,18 @@ export async function _searchSessions(
       })),
     );
   }
+  if (unreadable > 0) {
+    host.settings.log("warn", `Session search skipped ${unreadable} unreadable checkpoint(s).`);
+  }
   return hits.slice(0, limit);
 }
 
-function checkpointOfRecord(record: SessionRecord, runFile: unknown): unknown {
-  if (_recordRunFormat(record) === "checkpoint") return runFile;
-  return checkpointIn(runFile);
+async function readAgencyCheckpoint(host: Host, sessions: Root, id: string): Promise<unknown> {
+  const saved = await readJson(host, sessions, checkpointFile(id));
+  if (saved === null) {
+    return null;
+  }
+  return checkpointIO(host.settings).importCheckpoint(saved);
 }
 
 /** The checkpoint to read a saved run's conversation from. A saved run

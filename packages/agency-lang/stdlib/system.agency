@@ -128,8 +128,9 @@ def requestEnvRead(name: string): string | null {
 }
 
 /**
-The keys Agency signs with, `AGENCY_CHECKPOINT_KEY` and
-`AGENCY_CHECKPOINT_KEY_OLD`, always read as unset, without asking.
+The keys Agency signs and encrypts checkpoints with always read as unset,
+without asking: `AGENCY_CHECKPOINT_KEY`, `AGENCY_CHECKPOINT_KEY_OLD`, and
+`AGENCY_CHECKPOINT_ENCRYPTION_KEY`.
 */
 export idempotent def env(name: string): string | null {
   """

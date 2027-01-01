@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi, afterEach } from "vitest";
 import * as fs from "fs";
 import * as path from "path";
 import { compile } from "@/compiler/defaultSession.js";
@@ -841,29 +841,55 @@ describe("Debugger save and load", () => {
     }
   });
 
-  it("save and load preserves overridden variable state", async () => {
-    // First run: step forward, override x, save
-    const mod1 = await freshImport(stepTestCompiled);
-    const session1 = await DebuggerTestSession.create({ mod: mod1 });
-
-    await session1.press("s"); // past x = 1
-    await session1.press(":");
-    await session1.type("set x = 10");
-    await session1.press("s"); // resume with override
-    await session1.press(":");
-    await session1.type(`save ${saveFile}`);
-
-    expect(fs.existsSync(saveFile)).toBe(true);
-
-    // Second run: load and continue
-    const mod2 = await freshImport(stepTestCompiled);
-    const session2 = await DebuggerTestSession.create({ mod: mod2 });
-
-    await session2.press(":");
-    await session2.type(`load ${saveFile}`);
-    await session2.press("s", { times: 10 });
-
-    const result = await session2.quit();
-    expect(result).toBe(12);
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
+
+  it.each([false, true])(
+    "save and load preserves overridden variable state (encrypted: %s)",
+    async (encrypted) => {
+      const name = "AGENCY_CHECKPOINT_ENCRYPTION_KEY";
+      if (encrypted) {
+        vi.stubEnv(name, "ab".repeat(32));
+      }
+      // First run: step forward, override x, save
+      const mod1 = await freshImport(stepTestCompiled);
+      const session1 = await DebuggerTestSession.create({ mod: mod1 });
+
+      await session1.press("s"); // past x = 1
+      await session1.press(":");
+      await session1.type("set x = 10");
+      await session1.press("s"); // resume with override
+      await session1.press(":");
+      await session1.type(`save ${saveFile}`);
+
+      expect(fs.existsSync(saveFile)).toBe(true);
+
+      if (encrypted) {
+        const file = JSON.parse(fs.readFileSync(saveFile, "utf8"));
+        expect(file.encryptedCheckpoint).toBeDefined();
+        expect(file.stack).toBeUndefined();
+        vi.stubEnv(name, "cd".repeat(32));
+        const other = await DebuggerTestSession.create({
+          mod: await freshImport(stepTestCompiled),
+        });
+        await other.press(":");
+        await other.type(`load ${saveFile}`);
+        await other.press("s", { times: 10 });
+        expect(await other.quit()).toBe(3);
+        vi.stubEnv(name, "ab".repeat(32));
+      }
+
+      // Second run: load and continue
+      const mod2 = await freshImport(stepTestCompiled);
+      const session2 = await DebuggerTestSession.create({ mod: mod2 });
+
+      await session2.press(":");
+      await session2.type(`load ${saveFile}`);
+      await session2.press("s", { times: 10 });
+
+      const result = await session2.quit();
+      expect(result).toBe(12);
+    },
+  );
 });

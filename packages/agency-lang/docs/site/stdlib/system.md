@@ -202,8 +202,9 @@ env(name: string): string | null
 
 Read an environment variable, or return null if unset or access is denied.
 
-The keys Agency signs with, `AGENCY_CHECKPOINT_KEY` and
-`AGENCY_CHECKPOINT_KEY_OLD`, always read as unset, without asking.
+The keys Agency signs and encrypts checkpoints with always read as unset,
+without asking: `AGENCY_CHECKPOINT_KEY`, `AGENCY_CHECKPOINT_KEY_OLD`, and
+`AGENCY_CHECKPOINT_ENCRYPTION_KEY`.
 
 **Parameters:**
 
@@ -217,7 +218,7 @@ The keys Agency signs with, `AGENCY_CHECKPOINT_KEY` and
 
 **Needs:** `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L134))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L135))
 
 ### setEnv
 
@@ -249,7 +250,7 @@ shell command, put it in the command: `HOME=/tmp/work npm test`.
 
 **Needs:** `env`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L159))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L160))
 
 ### isTTY
 
@@ -265,7 +266,7 @@ Use this to distinguish interactive input from piped or redirected input.
 
 **Needs:** `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L181))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L182))
 
 ### readStdin
 
@@ -279,7 +280,7 @@ Read piped or redirected standard input as text, waiting until the stream closes
 
 **Needs:** `terminal`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L189))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L190))
 
 ### openUrl
 
@@ -304,7 +305,7 @@ macOS-only. Ctrl-C, a race loss, or a time-guard abort kills the in-flight
 
 **Needs:** `subprocess`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L205))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L206))
 
 ### setTitle
 
@@ -325,4 +326,4 @@ monitors and `ps` output.
 
 **Returns:** `void`
 
-([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L221))
+([source](https://github.com/egonSchiele/agency-lang/tree/main/packages/agency-lang/stdlib/system.agency#L222))

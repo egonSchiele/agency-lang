@@ -1,3 +1,5 @@
+import { exportCheckpoint } from "../runtime/checkpointIO.js";
+import { memoryHost } from "../host/memoryHost.js";
 import { execFile } from "node:child_process";
 import {
   existsSync,
@@ -27,6 +29,27 @@ node main(name: string = "before") {
   print("CHECKPOINT_END")
   const argv = args()
   print("VALUES:" + mood + ":" + name + ":" + status + ":" + argv[0])
+}
+`;
+
+// The agent's own save and resume of a session.
+const LOCKED_SESSION_SOURCE = `import { newSessionRecord, resumeSession } from "../dist/lib/agents/agency-agent/lib/resume.agency"
+import { SessionRecord, saveSession } from "../dist/lib/agents/agency-agent/lib/sessions.agency"
+
+def sessionRecord(): SessionRecord {
+  const record = newSessionRecord("test")
+  record.id = "locked"
+  return record
+}
+
+node save() {
+  const saved = saveSession(sessionRecord(), getCheckpoint(checkpoint()))
+  print("SAVED:\${isSuccess(saved)}")
+}
+
+node resume() {
+  resumeSession(sessionRecord())
+  print("AFTER_RESUME")
 }
 `;
 
@@ -160,6 +183,70 @@ async function invoke(dir: string, args: string[], env?: NodeJS.ProcessEnv) {
 }
 
 describe.skipIf(!existsSync(CLI))("agency resume (end-to-end)", () => {
+  it("resumes encrypted state in a child and refuses trace files before truncating or appending", async () => {
+    const dir = mkdtempSync(path.join(process.cwd(), ".agency-resume-spawn-"));
+    try {
+      const env = { AGENCY_CHECKPOINT_ENCRYPTION_KEY: "ab".repeat(32) };
+      writeFileSync(path.join(dir, "agent.agency"), SOURCE);
+      const fresh = await invoke(dir, ["run", "agent.agency"], env);
+      expect(fresh.code, fresh.stderr).toBe(0);
+      const checkpoint = JSON.parse(checkpointFrom(fresh.stdout));
+      const saved = await exportCheckpoint(checkpoint, memoryHost({ variables: env }).settings);
+      const filename = path.join(dir, "checkpoint.json");
+      writeFileSync(filename, JSON.stringify(saved));
+      const resume = ["resume", "checkpoint.json", "agent.agency"];
+      const resumed = await invoke(dir, resume, env);
+      expect(resumed.code, resumed.stderr).toBe(0);
+      expect(resumed.stdout).toContain("VALUES:sad:before:old");
+      const trace = path.join(dir, "existing.trace");
+      writeFileSync(trace, "sentinel");
+      const traced = ["--trace-file", trace];
+      for (const args of [
+        ["run", ...traced, "agent.agency"],
+        [...resume, ...traced],
+      ]) {
+        const refused = await invoke(dir, args, env);
+        expect(refused.code, args[0]).not.toBe(0);
+        expect(refused.stderr).toContain("encrypted traces");
+        expect(readFileSync(trace, "utf8")).toBe("sentinel");
+      }
+      writeFileSync(filename, JSON.stringify(checkpoint));
+      const forced = await invoke(dir, [...resume, "--force"], env);
+      expect(forced.code).not.toBe(0);
+      expect(forced.stderr).toContain("Plaintext");
+    } finally {
+      removeTemp(dir);
+    }
+  }, 120_000);
+
+  it("exits with the reason when an agent session is locked", async () => {
+    const dir = mkdtempSync(path.join(process.cwd(), ".agency-resume-spawn-"));
+    try {
+      writeFileSync(path.join(dir, "session.agency"), LOCKED_SESSION_SOURCE);
+      const name = "AGENCY_CHECKPOINT_ENCRYPTION_KEY";
+      const home = { AGENCY_HOME: dir, AGENCY_AGENT_HOME: dir };
+      const key = { ...home, [name]: "ab".repeat(32) };
+      const saved = await invoke(dir, ["run", "session.agency:save"], key);
+      expect(saved.stdout, saved.stderr).toContain("SAVED:true");
+
+      const locked = await invoke(dir, ["run", "session.agency:resume"], {
+        ...home,
+        [name]: undefined,
+      });
+      expect(locked.code).toBe(1);
+      expect(locked.stdout).toContain(`Set ${name} to decrypt it`);
+      expect(locked.stdout).not.toContain("AFTER_RESUME");
+      expect(locked.stderr).not.toContain("    at ");
+
+      const wrong = { ...home, [name]: "cd".repeat(32) };
+      const refused = await invoke(dir, ["run", "session.agency:resume"], wrong);
+      expect(refused.code).toBe(1);
+      expect(refused.stdout).toContain("Unable to decrypt checkpoint");
+    } finally {
+      removeTemp(dir);
+    }
+  }, 120_000);
+
   it("resumes with all override buckets, program argv, and a complete trace", async () => {
     const dir = mkdtempSync(path.join(process.cwd(), ".agency-resume-spawn-"));
     try {

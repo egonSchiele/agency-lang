@@ -2,6 +2,8 @@
 // channel, and a method that expects an answer waits for the reply with
 // its id. The driver in the program's process sees an ordinary
 // `DebuggerIO`; the person at the other end sees the terminal UI.
+import type { HostSettings } from "../../host/host.js";
+import { checkpointIO } from "../../runtime/checkpointIO.js";
 import type { PendingPreview } from "../edits/rows.js";
 import type { InterruptResponse } from "../../runtime/interrupts.js";
 import type { DebugStopData } from "../../runtime/debugger.js";
@@ -29,12 +31,16 @@ type Pending = {
   reject: (error: Error) => void;
 };
 
-/** A checkpoint as it crosses the channel: plain JSON, with its values in
+/** A checkpoint as it crosses the channel: exported JSON, with its values in
  *  the tagged form a checkpoint stores. The driver hands `render` the checkpoint off the
  *  interrupt, which is already JSON, and the selector the store's own
  *  `Checkpoint` instances, so both shapes are taken. */
-export function checkpointToWire(checkpoint: Checkpoint | object): unknown {
-  return JSON.parse(JSON.stringify(checkpoint));
+export async function checkpointToWire(
+  checkpoint: Checkpoint | object,
+  settings?: HostSettings,
+): Promise<unknown> {
+  const saved = await checkpointIO(settings).exportCheckpoint(checkpoint);
+  return JSON.parse(JSON.stringify(saved));
 }
 
 /** `value` as JSON, cut short: the line goes to the program's stderr,
@@ -162,9 +168,14 @@ export class ChannelDebuggerIO implements DebuggerIO {
     this.pauseListeners.push(listener);
   }
 
-  async render(checkpoint?: Checkpoint, stop?: DebugStopData, interruptId?: string): Promise<void> {
+  async render(
+    checkpoint?: Checkpoint,
+    stop?: DebugStopData,
+    interruptId?: string,
+    settings?: HostSettings,
+  ): Promise<void> {
     await this.request("render", [
-      checkpoint === undefined ? undefined : checkpointToWire(checkpoint),
+      checkpoint === undefined ? undefined : await checkpointToWire(checkpoint, settings),
       stop,
       interruptId,
     ]);
@@ -174,17 +185,23 @@ export class ChannelDebuggerIO implements DebuggerIO {
     return (await this.request("waitForCommand", [])) as DebuggerCommand;
   }
 
-  async showRewindSelector(checkpoints: Checkpoint[]): Promise<number | null> {
-    return (await this.request("showRewindSelector", [checkpoints.map(checkpointToWire)])) as
-      number | null;
+  async showRewindSelector(
+    checkpoints: Checkpoint[],
+    settings?: HostSettings,
+  ): Promise<number | null> {
+    return (await this.request("showRewindSelector", [
+      await Promise.all(checkpoints.map((cp) => checkpointToWire(cp, settings))),
+    ])) as number | null;
   }
 
   async answerGuardTrip(data: GuardTripData): Promise<InterruptResponse> {
     return (await this.request("answerGuardTrip", [data])) as InterruptResponse;
   }
 
-  async showCheckpointsPanel(checkpoints: Checkpoint[]): Promise<void> {
-    await this.request("showCheckpointsPanel", [checkpoints.map(checkpointToWire)]);
+  async showCheckpointsPanel(checkpoints: Checkpoint[], settings?: HostSettings): Promise<void> {
+    await this.request("showCheckpointsPanel", [
+      await Promise.all(checkpoints.map((cp) => checkpointToWire(cp, settings))),
+    ]);
   }
 
   async promptForNodeArgs(parameters: FunctionParameter[]): Promise<unknown[]> {

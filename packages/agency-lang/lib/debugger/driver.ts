@@ -6,6 +6,7 @@ import type { AgencyCallbacks } from "../runtime/hooks.js";
 import { Checkpoint } from "../runtime/state/checkpointStore.js";
 import type { CheckpointEdit, StopAt } from "../runtime/state/checkpointPatch/index.js";
 import { previewOf } from "./edits/pending.js";
+import { checkpointIO } from "../runtime/checkpointIO.js";
 import { defaultHost } from "#default-host";
 import type { CheckpointStore } from "../runtime/state/checkpointStore.js";
 import { isDebugger, isInterrupt, hasInterrupts } from "../runtime/interrupts.js";
@@ -285,6 +286,10 @@ export class DebuggerDriver {
     }
   }
 
+  private settingsFor(session: AttachedSession | undefined) {
+    return session?.leg.settings ?? (this.invocation.host ?? defaultHost()).settings;
+  }
+
   private async nextCommand(abortSignal: AbortSignal | undefined): Promise<DebuggerCommand> {
     if (this.detachRequested) {
       return { type: "continue" };
@@ -513,7 +518,13 @@ export class DebuggerDriver {
             this.ui.log(`Also stopped in ${others.join(", ")}; the next command moves all`);
           }
           const command = await this.attendStop(
-            () => this.ui.render(skipCheckpoint ? undefined : interrupt.checkpoint, stop),
+            () =>
+              this.ui.render(
+                skipCheckpoint ? undefined : interrupt.checkpoint,
+                stop,
+                undefined,
+                this.settingsFor(session),
+              ),
             session,
           );
           lastCommand = command;
@@ -553,7 +564,7 @@ export class DebuggerDriver {
     const answers: Record<string, InterruptResponse> = {};
     for (const [index, interrupt] of asked.entries()) {
       const position = asked.length > 1 ? ` (${index + 1} of ${asked.length})` : "";
-      answers[interrupt.interruptId] = await this.askAbout(interrupt, position);
+      answers[interrupt.interruptId] = await this.askAbout(interrupt, position, session);
     }
     return await this.respond(batch, answers, this.takeEdits(), session, asked[0]);
   }
@@ -562,10 +573,19 @@ export class DebuggerDriver {
    *  approve, reject, or resolve with a value. A guard trip takes a
    *  grant, a disarm, a message, or a reject instead; a raise that
    *  expects a value, such as a `question`, takes the typed text. */
-  private async askAbout(interrupt: Interrupt, position: string): Promise<InterruptResponse> {
+  private async askAbout(
+    interrupt: Interrupt,
+    position: string,
+    session: AttachedSession | undefined,
+  ): Promise<InterruptResponse> {
     // The batch shares one checkpoint; the panes follow the interrupt
     // being asked about, so they name the tool that raised it.
-    await this.ui.render(interrupt.checkpoint, undefined, interrupt.interruptId);
+    await this.ui.render(
+      interrupt.checkpoint,
+      undefined,
+      interrupt.interruptId,
+      this.settingsFor(session),
+    );
     if (isGuardTrip(interrupt.effect, interrupt.data)) {
       return await this.askAboutGuardTrip(interrupt, position);
     }
@@ -771,7 +791,9 @@ export class DebuggerDriver {
       }
       case "rewind": {
         const allCheckpoints = this.checkpointsToShow();
-        const selectedId = await this.uiCall(() => this.ui.showRewindSelector(allCheckpoints));
+        const selectedId = await this.uiCall(() =>
+          this.ui.showRewindSelector(allCheckpoints, this.settingsFor(session)),
+        );
         if (selectedId === null || selectedId === undefined) {
           // User cancelled, or detached — stay where we are
           return { data: interrupt };
@@ -811,7 +833,9 @@ export class DebuggerDriver {
       }
       case "showCheckpoints": {
         const allCheckpoints = this.checkpointsToShow();
-        await this.uiCall(() => this.ui.showCheckpointsPanel(allCheckpoints));
+        await this.uiCall(() =>
+          this.ui.showCheckpointsPanel(allCheckpoints, this.settingsFor(session)),
+        );
         return { data: interrupt };
       }
       case "save": {
@@ -824,7 +848,8 @@ export class DebuggerDriver {
         const filePath = command.path.endsWith(".json") ? command.path : command.path + ".json";
         const absPath = path.resolve(filePath);
         try {
-          fs.writeFileSync(absPath, JSON.stringify(rolling.toJSON(), null, 2));
+          const saved = await checkpointIO(this.settingsFor(session)).exportCheckpoint(rolling);
+          fs.writeFileSync(absPath, JSON.stringify(saved, null, 2));
           this.ui.log(`Saved checkpoint to ${absPath}`);
         } catch (e: any) {
           this.ui.log(`Failed to save: ${e.message}`);
@@ -836,12 +861,7 @@ export class DebuggerDriver {
         const absPath = path.resolve(filePath);
         try {
           const raw = fs.readFileSync(absPath, "utf-8");
-          const json = JSON.parse(raw);
-          const checkpoint = Checkpoint.fromJSON(json);
-          if (!checkpoint) {
-            this.ui.log(`Invalid checkpoint data in file: ${JSON.stringify(json)}`);
-            return { data: interrupt };
-          }
+          const checkpoint = await checkpointIO(this.settingsFor(session)).readText(raw);
           return await this.rewindTo(checkpoint, session, interrupt);
         } catch (e: any) {
           this.ui.log(`Failed to load: ${e.message}`);

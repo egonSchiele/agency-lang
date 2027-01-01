@@ -167,10 +167,14 @@ describe("resolveModule", () => {
     expect(resolveModule(undefined, undefined, cp, AT_ROUND)).toEqual({
       jsonPath: ["globals", "store", "mod"],
       found: { x: 1 },
+      module: "mod",
+      tagsPath: ["globals", "tags", "mod"],
     });
     expect(resolveModule(undefined, undefined, cp, IN_SEARCH)).toEqual({
       jsonPath: [...ROOT, "1", "branches", "tool_0_abc", "globalsJSON", "store", "mod"],
       found: { x: 2 },
+      module: "mod",
+      tagsPath: [...ROOT, "1", "branches", "tool_0_abc", "globalsJSON", "tags", "mod"],
     });
     expect(resolveModule("other", undefined, cp, AT_ROUND)).toEqual({
       refused: "no globals for module other",

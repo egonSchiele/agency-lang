@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { jsonSnapshot, SecretError } from "./secrets.js";
-import { secretTags, setTagsAt } from "./state/shadowMetadata.js";
 
 const WHAT = "The arguments";
 
@@ -117,13 +116,23 @@ describe("jsonSnapshot: what it refuses", () => {
     expect(calls).toBe(0);
   });
 
-  it("refuses a record whose field is marked as a secret, naming the path and the secret", () => {
-    const headers = { Authorization: "sk-live-123", Accept: "json" };
-    setTagsAt(headers, "Authorization", secretTags({ module: "m", name: "KEY" }));
-    const message = refusal({ headers });
-    expect(message).toContain(".headers.Authorization");
-    expect(message).toContain("is the secret KEY");
-    expect(message).not.toContain("sk-live-123");
+  it("refuses a string equal to a held secret, naming the path and the secret", () => {
+    const held = [{ module: "m", name: "KEY", value: "sk-live-123" }];
+    try {
+      jsonSnapshot({ headers: { Authorization: "sk-live-123", Accept: "json" } }, WHAT, held);
+      throw new Error("jsonSnapshot did not refuse the value");
+    } catch (error) {
+      expect(error).toBeInstanceOf(SecretError);
+      const message = (error as Error).message;
+      expect(message).toContain(".headers.Authorization");
+      expect(message).toContain("is the secret KEY");
+      expect(message).not.toContain("sk-live-123");
+    }
+  });
+
+  it("keeps a string that only contains a held secret", () => {
+    const held = [{ module: "m", name: "KEY", value: "sk-live-123" }];
+    expect(jsonSnapshot(["Bearer sk-live-123"], WHAT, held)).toEqual(["Bearer sk-live-123"]);
   });
 
   it("names the path in the error and never the value", () => {

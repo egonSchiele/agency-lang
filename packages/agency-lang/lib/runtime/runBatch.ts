@@ -60,7 +60,7 @@
  *    returning — letting runBatch then call `setResultOnBranch(key,
  *    undefined)` would overwrite the meaningful value with undefined.
  */
-import { setTagsAt, shadow, type TagPass, type TagRecord } from "./state/shadowMetadata.js";
+import { setTagsAt, shadow, type CallRecord, type TagRecord } from "./state/shadowMetadata.js";
 import { freshState, lineageOf, withRun, type Run } from "./asyncContext.js";
 import type { SpanContext, StatelogClient } from "../statelogClient.js";
 import type { DecisionCollector, DecisionScope } from "./decision/collector.js";
@@ -218,11 +218,9 @@ type Task<T> = {
   branch: BranchState;
   startedAt: number;
   cached: boolean;
-  /** What the branch's `return` leaves the tags of its value in
-   *  (state/shadowMetadata.ts). A branch is not an Agency call, so the
-   *  batch gives it a pass of its own; without one the branch's `return`
-   *  would write to the pass of the function the batch is in. */
-  tagPass?: TagPass;
+  /** The record of the branch's run, which the branch's `return` writes
+   *  the tags of its value to (`CallRecord`). */
+  callRecord?: CallRecord;
 };
 
 /** (Re)compose the branch's abort signal from the parent stack's signal
@@ -408,8 +406,7 @@ function startInvoke<T>(
         decisions,
         spans,
         (branchRun) => {
-          t.tagPass = {};
-          branchRun.tagPass = t.tagPass;
+          t.callRecord = branchRun.callRecord;
           return t.child.invoke(branchRun, t.branch.stack, signal);
         },
       ),
@@ -535,6 +532,10 @@ function runInBranchAlsFrame<T>(
       // that installs none (a tool-dispatch batch) inherits the outer
       // frame's scope, so its tools keep registering under this arm.
       decisions: decisions ?? parent.decisions,
+      // A branch is not an Agency call, but its block returns a value like
+      // one. Its run is made with a record of its own, which is where the
+      // block's `return` writes the tags of that value (`Task.callRecord`).
+      callRecord: {},
       // The branch's stack starts empty, so its first call has no caller on
       // it. The branch key is what brings a resume back to this stack.
       calls: countRootCalls(),
@@ -574,8 +575,8 @@ function runInBranchAlsFrame<T>(
         // but that logic is about resume state; the monotonic flag has no
         // reason to skip.) One idempotent write; pointer-shared globals
         // need nothing (same store).
-        if (!shareGlobals && branchGlobals.hasDurableObjectTagFlag()) {
-          parent.globals.setDurableObjectTagFlag();
+        if (!shareGlobals && branchGlobals.hasRedactedObjectFlag()) {
+          parent.globals.setRedactedObjectFlag();
         }
         // Durable object tags travel back on the returned value by reference,
         // but a PRIMITIVE redaction (e.g. binary output marked in the branch)
@@ -756,7 +757,7 @@ async function runBranches<T>(opts: RunBatchOpts<T>): Promise<RunBatchResult<T>>
       if (!cached) hooks?.onBranchEnd?.(child.key, i, "success", timeMs, value);
       if (recordOutcomes) {
         // A result read back from the branch keeps the tags saved with it.
-        const tags = cached ? tasks[i].branch.result?.tags : tasks[i].tagPass?.result;
+        const tags = cached ? tasks[i].branch.result?.tags : tasks[i].callRecord?.returnTags;
         parentFrame.setResultOnBranch(child.key, value as any, tags);
       }
     }
@@ -786,7 +787,7 @@ async function runBranches<T>(opts: RunBatchOpts<T>): Promise<RunBatchResult<T>>
   const values = settled.map((s) => (s as PromiseFulfilledResult<T>).value);
   if (shadow.on) {
     tasks.forEach((t, index) => {
-      setTagsAt(values, index, t.cached ? t.branch.result?.tags : t.tagPass?.result);
+      setTagsAt(values, index, t.cached ? t.branch.result?.tags : t.callRecord?.returnTags);
     });
   }
   parentFrame.popBranches();
@@ -1023,8 +1024,6 @@ async function runRaceResume<T>(
         undefined,
         spans,
         (branchRun) => {
-          // A pass of its own: see `Task.tagPass`.
-          branchRun.tagPass = {};
           return child.invoke(branchRun, branch.stack, signal);
         },
       ),

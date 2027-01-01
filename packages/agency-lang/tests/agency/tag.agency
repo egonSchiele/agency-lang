@@ -4,23 +4,23 @@ import { tag, setTags, getTags, redact, removeTag, removeAllTags } from "std::ta
 // rules is tested in tests/agency/shadow/.
 
 node equalLiteralHasNoTags(): boolean {
-  const x = "hello"
-  tag(x, "color", "blue")
+  let x = "hello"
+  x = tag(x, "color", "blue")
   // A second, equal string was never copied from `x`.
   const other = getTags("hello")
   return getTags(x)["color"] == "blue" && other["color"] != "blue"
 }
 
 node redactSetsTag(): boolean {
-  const key = "sk-abc"
-  redact(key)
+  let key = "sk-abc"
+  key = redact(key)
   const copy = key
   return getTags(copy)["redact"] == true && getTags("sk-abc")["redact"] != true
 }
 
 node objectByReference(): boolean {
-  const a = { id: 1 }
-  tag(a, "src", "upload")
+  let a = { id: 1 }
+  a = tag(a, "src", "upload")
   const shared = getTags(a)["src"]
   const b = { id: 1 }
   const bTags = getTags(b)
@@ -28,27 +28,27 @@ node objectByReference(): boolean {
 }
 
 node mutateTags(): boolean {
-  const x = "mkey"
-  setTags(x, { a: 1, b: 2 })
-  removeTag(x, "a")
+  let x = "mkey"
+  x = setTags(x, { a: 1, b: 2 })
+  x = removeTag(x, "a")
   const afterRemove = getTags(x)
   const removedOne = afterRemove["b"] == 2 && afterRemove["a"] != 1
-  removeAllTags(x)
+  x = removeAllTags(x)
   const cleared = getTags(x)
   const removedAll = cleared["b"] != 2
   return removedOne && removedAll
 }
 
 node tagReturnsCurrentTags(): boolean {
-  // tag() returns the variable's tags after the change.
+  // tag() returns its first argument, with the new tag.
   const rkey = "rkey"
   const returned = tag(rkey, "phase", "final")
-  return returned["phase"] == "final"
+  return returned == "rkey" && getTags(returned)["phase"] == "final"
 }
 
 node forkInheritsTag(): boolean {
-  const key = "sk-xyz"
-  redact(key)
+  let key = "sk-xyz"
+  key = redact(key)
   const results = fork(["only"]) as item {
     const t = getTags(key)
     return t["redact"] == true
@@ -57,8 +57,8 @@ node forkInheritsTag(): boolean {
 }
 
 node forkInheritsObjectTag(): boolean {
-  const o = { id: 1 }
-  redact(o)
+  let o = { id: 1 }
+  o = redact(o)
   const results = fork(["only"]) as item {
     const t = getTags(o)
     return t["redact"] == true

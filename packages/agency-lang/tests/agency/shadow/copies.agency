@@ -9,24 +9,24 @@ def tagsInside(value: string): any {
 }
 
 node equalStringsAreSeparate(): any {
-  const first = "Paris"
+  let first = "Paris"
   const second = "Paris"
-  tag(first, "source", "guide")
-  const copy = first
-  tag(copy, "reviewed", true)
+  first = tag(first, "source", "guide")
+  let copy = first
+  copy = tag(copy, "reviewed", true)
   return { first: getTags(first), second: getTags(second), copy: getTags(copy) }
 }
 
 node throughACall(): any {
-  const first = "Paris"
-  tag(first, "source", "guide")
+  let first = "Paris"
+  first = tag(first, "source", "guide")
   const returned = passThrough(first)
   return { returned: getTags(returned), inside: tagsInside(first) }
 }
 
 node fieldsAndAliases(): any {
-  const key = "abc"
-  tag(key, "kind", "credential")
+  let key = "abc"
+  key = tag(key, "kind", "credential")
   const headers = { Authorization: key, Accept: "json" }
   const alias = headers
   const { Authorization } = alias
@@ -43,7 +43,7 @@ node fieldsAndAliases(): any {
 
 node overwriteClears(): any {
   let place = "Paris"
-  tag(place, "source", "guide")
+  place = tag(place, "source", "guide")
   place = "Rome"
   return getTags(place)
 }
@@ -53,10 +53,10 @@ def pick(first: string, second: string = "fallback", ...rest: string[]): any {
 }
 
 node argumentForms(): any {
-  const a = "one"
-  const b = "two"
-  tag(a, "name", "a")
-  tag(b, "name", "b")
+  let a = "one"
+  let b = "two"
+  a = tag(a, "name", "a")
+  b = tag(b, "name", "b")
   return {
     positional: pick(a, b, b, a),
     named: pick(second: a, first: b),
@@ -70,9 +70,9 @@ def choose(flag: boolean, yes: string, no: string): string {
 }
 
 node choices(): any {
-  const a = "one"
+  let a = "one"
   const empty: string | null = null
-  tag(a, "name", "a")
+  a = tag(a, "name", "a")
   const viaNullish = empty ?? a
   const viaOr = "" || a
   const viaCall = choose(false, "x", a)
@@ -86,8 +86,8 @@ node choices(): any {
 }
 
 node nestedAndSpread(): any {
-  const key = "abc"
-  tag(key, "kind", "credential")
+  let key = "abc"
+  key = tag(key, "kind", "credential")
   const inner = { Authorization: key }
   const outer = { headers: { Authorization: key }, ...inner, plain: "1" }
   const single = [key]
@@ -104,8 +104,8 @@ node nestedAndSpread(): any {
 }
 
 node loopAndMatch(): any {
-  const key = "abc"
-  tag(key, "kind", "credential")
+  let key = "abc"
+  key = tag(key, "kind", "credential")
   const items = [key, "plain"]
   let seen: any[] = []
   for (item in items) {
@@ -122,13 +122,13 @@ node loopAndMatch(): any {
 }
 
 node tagApi(): any {
-  const x = "mkey"
-  setTags(x, { a: 1, b: 2 })
-  removeTag(x, "a")
+  let x = "mkey"
+  x = setTags(x, { a: 1, b: 2 })
+  x = removeTag(x, "a")
   const rkey = "rkey"
   const literal = tag(rkey, "phase", "final")
-  const record = { id: 1 }
-  tag(record, "src", "upload")
+  let record = { id: 1 }
+  record = tag(record, "src", "upload")
   const sameShape = { id: 1 }
-  return { x: getTags(x), literal: literal, record: getTags(record), sameShape: getTags(sameShape) }
+  return { x: getTags(x), literal: getTags(literal), record: getTags(record), sameShape: getTags(sameShape) }
 }

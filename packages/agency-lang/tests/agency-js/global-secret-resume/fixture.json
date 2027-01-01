@@ -67,8 +67,38 @@
     ]
   },
   "typescriptCopy": {
-    "paused": false,
-    "reply": "Cannot save a checkpoint: stack.stack[0].locals.copy holds the text of the secret KEY. Only a direct copy of a secret is left out of a checkpoint. A value built from it (such as \"Bearer ${KEY}\" or KEY.trim()), a value a TypeScript function returned, and a message sent to a model are saved as written. Build the whole value inside the secret's function, and keep it out of prompts.",
-    "requestsSent": 0
+    "paused": true,
+    "savedTextHoldsTheKey": false,
+    "reply": "created",
+    "sent": {
+      "url": "https://api.provider.test/v2/droplets",
+      "authorization": "Bearer sentinel-7f3a-first-key"
+    }
+  },
+  "inEveryPart": {
+    "paused": true,
+    "savedTextHoldsTheKey": false,
+    "hasAReferenceForEachCopy": true,
+    "messageIsAReference": true,
+    "resumed": {
+      "local": "Bearer sentinel-91c2-second-key",
+      "field": "Bearer sentinel-91c2-second-key",
+      "first": "Bearer sentinel-91c2-second-key",
+      "pushed": "Bearer sentinel-91c2-second-key",
+      "finished": "Bearer sentinel-91c2-second-key",
+      "paused": "Bearer sentinel-91c2-second-key",
+      "key": "Bearer sentinel-91c2-second-key"
+    },
+    "credentialReads": [
+      "account-a"
+    ]
+  },
+  "questionData": {
+    "checkpointHoldsTheKey": false,
+    "shownToThePerson": true
+  },
+  "longerString": {
+    "savedTextHoldsTheKey": true,
+    "sameAfterResume": true
   }
 }

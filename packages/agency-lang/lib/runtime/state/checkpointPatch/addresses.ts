@@ -140,6 +140,13 @@ export function resolveGuard(
   return { jsonPath: labelled[0].jsonPaths[0], found: labelled[0] };
 }
 
+/** A module's globals, with the module's name and where its variables'
+ *  tags are kept. */
+export type LocatedModule = Located<Record<string, unknown>> & {
+  module: string;
+  tagsPath: string[];
+};
+
 /** A module's globals in the store the stop reads: a fork or parallel
  *  branch's own copy inside one, the root's otherwise. */
 export function resolveModule(
@@ -147,10 +154,15 @@ export function resolveModule(
   branchPath: string[] | undefined,
   checkpoint: Checkpoint,
   at: StopAt,
-): Located<Record<string, unknown>> | Refusal {
+): LocatedModule | Refusal {
   const location = checkpoint.globalsLocation(branchPath ?? at.branchPath);
   const name = module ?? checkpoint.moduleId;
   const found = location.store[name];
   if (!found) return { refused: `no globals for module ${name}` };
-  return { jsonPath: [...location.jsonPath, name], found };
+  return {
+    jsonPath: [...location.jsonPath, name],
+    found,
+    module: name,
+    tagsPath: [...location.tagsJsonPath, name],
+  };
 }

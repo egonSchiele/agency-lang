@@ -1,6 +1,16 @@
 // Pauses in this process with one credential, then resumes in new
 // processes where the host holds a different one.
-import { main, viaFetch, viaTypescript, hasInterrupts, approve, respondToInterrupts } from "./agent.js";
+import {
+  main,
+  viaFetch,
+  viaTypescript,
+  everywhere,
+  keyInTheQuestion,
+  insideALongerString,
+  hasInterrupts,
+  approve,
+  respondToInterrupts,
+} from "./agent.js";
 import { providerHost } from "./host.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
@@ -44,16 +54,59 @@ const stdlibFetch = {
   savedTextHoldsTheKey: fetchSaved.includes(FIRST_KEY),
   reply: fetched.data,
   sentBeforeApproval,
-  sent: seen.requests,
+  sent: seen.requests.slice(sentBeforeApproval),
 };
 
-// A copy returned by a TypeScript function: no checkpoint is made.
-const sentBeforeTypescript = seen.requests.length;
-const typescriptRun = await viaTypescript({ host });
+// A copy returned by a TypeScript function is saved as a reference too.
+const typescriptPaused = await viaTypescript({ host });
+const typescriptSaved = JSON.stringify(typescriptPaused.data);
+const typescriptResumed = await respondToInterrupts(typescriptPaused.data, [approve()], {
+  invocation: { host },
+});
 const typescriptCopy = {
-  paused: hasInterrupts(typescriptRun.data),
-  reply: typescriptRun.data,
-  requestsSent: seen.requests.length - sentBeforeTypescript,
+  paused: hasInterrupts(typescriptPaused.data),
+  savedTextHoldsTheKey: typescriptSaved.includes(FIRST_KEY),
+  reply: typescriptResumed.data,
+  sent: seen.requests.at(-1),
+};
+
+const references = (text) => text.split('"__nativeType":"Secret"').length - 1;
+
+// The secret in a local, a record field, a list, a message, a finished
+// branch's result and a paused branch's local, resumed in a new process
+// where the key is different.
+const everywherePaused = await everywhere({ host });
+const everywhereSaved = JSON.stringify(everywherePaused.data);
+writeFileSync("interrupts.json", everywhereSaved);
+const everywhereResumed = stage("approve");
+unlinkSync("interrupts.json");
+const inEveryPart = {
+  paused: hasInterrupts(everywherePaused.data),
+  savedTextHoldsTheKey: everywhereSaved.includes(FIRST_KEY),
+  // The global, the local, the field, two list items, the message, the
+  // finished branch's result, and the paused branch's local.
+  hasAReferenceForEachCopy: references(everywhereSaved) >= 8,
+  messageIsAReference: everywhereSaved.includes('"role":"user","content":{"__nativeType":"Secret"'),
+  resumed: everywhereResumed.data,
+  credentialReads: everywhereResumed.credentialReads,
+};
+
+// The data of a question: a reference inside the checkpoint, the text
+// beside it.
+const questionPaused = await keyInTheQuestion({ host });
+const questionData = {
+  checkpointHoldsTheKey: JSON.stringify(questionPaused.data[0].checkpoint).includes(FIRST_KEY),
+  shownToThePerson: questionPaused.data[0].data.key === `Bearer ${FIRST_KEY}`,
+};
+
+// A string that contains the secret is saved as it is.
+const labelPaused = await insideALongerString({ host });
+const labelResumed = await respondToInterrupts(labelPaused.data, [approve()], {
+  invocation: { host },
+});
+const longerString = {
+  savedTextHoldsTheKey: JSON.stringify(labelPaused.data).includes(FIRST_KEY),
+  sameAfterResume: labelResumed.data,
 };
 
 writeFileSync(
@@ -72,6 +125,9 @@ writeFileSync(
       credentialRefused,
       stdlibFetch,
       typescriptCopy,
+      inEveryPart,
+      questionData,
+      longerString,
     },
     null,
     2,

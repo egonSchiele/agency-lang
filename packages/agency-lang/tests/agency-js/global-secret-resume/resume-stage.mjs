@@ -21,8 +21,9 @@ try {
   // A rejected request comes back as a failure in `reply`. Its other
   // fields are not this test's business.
   const reply = resumed.data.reply;
-  const shown = typeof reply === "string" ? reply : { rejected: reply.rejected, error: reply.error };
-  outcome = { data: { ...resumed.data, reply: shown } };
+  const isFailure = typeof reply === "object" && reply !== null;
+  const shown = isFailure ? { rejected: reply.rejected, error: reply.error } : reply;
+  outcome = { data: isFailure ? { ...resumed.data, reply: shown } : resumed.data };
 } catch (error) {
   outcome = { error: error.message };
 }

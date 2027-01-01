@@ -3,6 +3,7 @@
 // and sends the request, as a provider pack's TypeScript would.
 
 import { fetch } from "std::http"
+import { userMessage } from "std::thread"
 import { sameValue } from "./keys.mjs"
 
 // The host reads the credential for an account, and asks first.
@@ -65,15 +66,59 @@ node viaFetch(): any {
   return reply.value
 }
 
-// A copy that came back from TypeScript has no mark, so it would be saved
-// as plain text. The checkpoint is refused instead, and the request's
-// interrupt gets a failure.
+// A copy that came back from TypeScript is the same string, so it is saved
+// as a reference like any other copy.
 node viaTypescript(): any {
   const copy = sameValue(KEY)
+  const headers = { Authorization: copy }
+  return request("https://api.provider.test/v2/droplets", headers)
+}
+
+effect provider::step { step: string }
+
+// Every kind of place a checkpoint keeps a value in, each holding the
+// secret when the program pauses inside the fork.
+node everywhere(): any {
+  const local = KEY
   const headers = { Authorization: KEY }
-  const reply: any = request("https://api.provider.test/v2/droplets", headers)
-  if (isFailure(reply)) {
-    return reply.error
+  let items: any[] = [KEY]
+  items.push(KEY)
+  userMessage(KEY)
+  const results = fork(["finishes", "pauses"]) as which {
+    const mine = KEY
+    if (which == "pauses") {
+      interrupt provider::step("Go on?", { step: which })
+    }
+    return mine
   }
-  return "the program paused"
+  return {
+    local: local,
+    field: headers.Authorization,
+    first: items[0],
+    pushed: items[1],
+    finished: results[0],
+    paused: results[1],
+    key: KEY
+  }
+}
+
+effect provider::show { key: string | null }
+
+// The data of a question is the program's to write. Inside the checkpoint
+// it is a reference. Beside the checkpoint, where the person who answers
+// reads it, it is the text.
+node keyInTheQuestion(): any {
+  const results = fork(["asks"]) as which {
+    interrupt provider::show("Show this key?", { key: KEY })
+    return which
+  }
+  return results[0]
+}
+
+// Only a whole string is matched. A string that contains the secret is
+// saved as it is.
+node insideALongerString(): any {
+  const label = "key is ${KEY}"
+  interrupt provider::step("Go on?", { step: "label" })
+  return label == "key is ${KEY}"
 }

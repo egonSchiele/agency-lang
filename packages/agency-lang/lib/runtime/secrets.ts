@@ -6,24 +6,16 @@
  * the call again with them. The functions here are what the generated code
  * for a declaration calls. See docs/dev/runtime/global-secrets.md.
  */
+import type { CallType } from "./agencyFunction.js";
 import type { Run } from "./asyncContext.js";
-import {
-  fieldTagsOf,
-  secretFields,
-  SecretInListError,
-  secretTags,
-  setTagsAt,
-} from "./state/shadowMetadata.js";
+import { __call } from "./call.js";
+import { ResumeGlobalStore } from "./state/globalStore.js";
+import type { HeldSecret } from "./state/secretReferences.js";
 
-/** The arguments of a secret's call, in the shape of its call descriptor. */
-export type SecretInputs = Record<string, unknown>;
-
-/** The compiled call of one declaration: `(inputs) => env(...inputs)`. */
-export type SecretCall = (run: Run, inputs: SecretInputs) => Promise<unknown>;
-
-/** What a checkpoint keeps for one declaration. `present` is true when the
- *  call gave a string, and false when it gave null. */
-export type SecretRecord = { present: boolean; inputs: SecretInputs };
+/** What a checkpoint keeps for one declaration: the arguments record of its
+ *  call, as plain JSON. `present` is true when the call gave a string, and
+ *  false when it gave null. */
+export type SecretRecord = { present: boolean; descriptor: CallType };
 
 export class SecretError extends Error {
   constructor(message: string) {
@@ -42,21 +34,38 @@ function pathOf(path: string[]): string {
  * used again on every resume, so they must survive being saved exactly.
  *
  * Nothing is converted: a Date, a function, or `NaN` is refused, and
- * `toJSON` is never called. A field that holds a secret is refused, because
- * the copy would be saved as plain text. Errors name the path, never the
- * value.
+ * `toJSON` is never called. A string equal to one of the `held` secrets is
+ * refused, because the copy is saved as plain text. Errors name the path,
+ * never the value.
  */
-export function jsonSnapshot(value: unknown, what: string, path: string[] = []): unknown {
-  return snapshot(value, what, path, []);
+export function jsonSnapshot(value: unknown, what: string, held: HeldSecret[] = []): unknown {
+  return snapshot(value, what, [], [], held);
 }
 
-function snapshot(value: unknown, what: string, path: string[], open: object[]): unknown {
+function snapshot(
+  value: unknown,
+  what: string,
+  path: string[],
+  open: object[],
+  held: HeldSecret[],
+): unknown {
   const refuse = (why: string): SecretError =>
     new SecretError(`${what}${pathOf(path)} cannot be saved for a resume: ${why}.`);
   if (value === null || value === undefined) {
     return null;
   }
-  if (typeof value === "string" || typeof value === "boolean") {
+  if (typeof value === "string") {
+    const secret = held.find((candidate) => candidate.value === value);
+    if (secret !== undefined) {
+      throw new SecretError(
+        `${what}${pathOf(path)} is the secret ${secret.name}. ` +
+          `A secret cannot be an argument of another secret's function. ` +
+          `Read ${secret.name} inside the function instead.`,
+      );
+    }
+    return value;
+  }
+  if (typeof value === "boolean") {
     return value;
   }
   if (typeof value === "number") {
@@ -73,13 +82,6 @@ function snapshot(value: unknown, what: string, path: string[], open: object[]):
   if (!isList && Object.getPrototypeOf(value) !== Object.prototype) {
     throw refuse("it is not a plain record, a list, or a simple value");
   }
-  const secret = secretFields(fieldTagsOf(value))[0];
-  if (secret !== undefined) {
-    throw new SecretError(
-      `${what}${pathOf([...path, `.${secret.name}`])} is the secret ${secret.mark.name}. ` +
-        `A secret cannot be an argument of another secret's function.`,
-    );
-  }
   const inside = [...open, value];
   if (isList) {
     const copy: unknown[] = [];
@@ -87,7 +89,7 @@ function snapshot(value: unknown, what: string, path: string[], open: object[]):
       if (!Object.prototype.hasOwnProperty.call(value, index)) {
         throw refuse(`it has no item at index ${index}`);
       }
-      copy.push(snapshot(value[index], what, [...path, `[${index}]`], inside));
+      copy.push(snapshot(value[index], what, [...path, `[${index}]`], inside, held));
     }
     return copy;
   }
@@ -99,7 +101,7 @@ function snapshot(value: unknown, what: string, path: string[], open: object[]):
     }
     // defineProperty, so a key named `__proto__` is kept as data.
     Object.defineProperty(copy, name, {
-      value: snapshot(descriptor.value, what, [...path, `.${name}`], inside),
+      value: snapshot(descriptor.value, what, [...path, `.${name}`], inside, held),
       enumerable: true,
       writable: true,
       configurable: true,
@@ -109,8 +111,8 @@ function snapshot(value: unknown, what: string, path: string[], open: object[]):
 }
 
 /** The function gets its own copy, so it cannot change what is saved. */
-function copyForCall(inputs: SecretInputs): SecretInputs {
-  return JSON.parse(JSON.stringify(inputs));
+function copyForCall(descriptor: CallType): CallType {
+  return JSON.parse(JSON.stringify(descriptor));
 }
 
 function describe(value: unknown): string {
@@ -121,11 +123,12 @@ function describe(value: unknown): string {
 
 /**
  * The first run of `secret NAME = f(args)`: save the arguments, make the
- * call, and mark the global.
+ * call, and hold the value.
  *
- * `readInputs` evaluates the arguments as written in the source. The call
- * is then made with the saved copy, so the first run and every resume call
- * the function with the same values.
+ * `readDescriptor` evaluates the arguments as written in the source and
+ * gives the call's arguments record. The call is then made with the saved
+ * copy, so the first run and every resume call the function with the same
+ * values.
  *
  * The result is a string, or null for a secret that is not there. Anything
  * else stops the run here: a failure left in the variable would be used as
@@ -135,26 +138,18 @@ export async function declareSecret(
   run: Run,
   moduleId: string,
   name: string,
-  call: SecretCall,
-  readInputs: (run: Run) => Promise<SecretInputs>,
+  callee: unknown,
+  readDescriptor: (run: Run) => Promise<unknown>,
 ): Promise<void> {
   const globals = run.ctx.globals;
-  let written: SecretInputs;
-  try {
-    written = await readInputs(run);
-  } catch (error) {
-    if (error instanceof SecretInListError) {
-      throw new SecretError(
-        `An argument of the secret ${name}'s function is itself a secret. ` +
-          `A secret cannot be an argument of another secret's function.`,
-      );
-    }
-    throw error;
-  }
-  const inputs = jsonSnapshot(written, `The arguments of the secret ${name}`) as SecretInputs;
-  globals.recordSecret(moduleId, name, { present: false, inputs });
+  const descriptor = jsonSnapshot(
+    await readDescriptor(run),
+    `The arguments of the secret ${name}`,
+    globals.heldSecrets(),
+  ) as CallType;
+  globals.recordSecret(moduleId, name, { present: false, descriptor });
 
-  const result = await call(run, copyForCall(inputs));
+  const result = await __call(run, callee, copyForCall(descriptor));
   if (result === null || result === undefined) {
     globals.set(moduleId, name, null);
     return;
@@ -166,9 +161,8 @@ export async function declareSecret(
     );
   }
   globals.set(moduleId, name, result);
-  setTagsAt(globals.moduleRecord(moduleId), name, secretTags({ module: moduleId, name }));
-  globals.recordSecret(moduleId, name, { present: true, inputs });
-  globals.hideSecretInLogs(result);
+  globals.recordSecret(moduleId, name, { present: true, descriptor });
+  globals.holdSecret({ module: moduleId, name, value: result });
 }
 
 /**
@@ -184,14 +178,17 @@ export async function restoreSecret(
   run: Run,
   moduleId: string,
   name: string,
-  call: SecretCall,
+  callee: unknown,
 ): Promise<void> {
   const globals = run.ctx.globals;
   const record = globals.secretRecord(moduleId, name);
   if (record === undefined || !record.present) {
     return;
   }
-  const result = await call(run, copyForCall(record.inputs));
+  if (!(globals instanceof ResumeGlobalStore)) {
+    throw new SecretError(`The secret ${name} was read again outside a resume.`);
+  }
+  const result = await __call(run, callee, copyForCall(record.descriptor));
   if (typeof result !== "string") {
     throw new SecretError(
       `The secret ${name} had a value when the program paused, and reading it again gave none. ` +
@@ -199,5 +196,5 @@ export async function restoreSecret(
         `Nothing was restored, so the checkpoint can be resumed again.`,
     );
   }
-  globals.resolveSecret({ module: moduleId, name }, result);
+  globals.secretRead({ module: moduleId, name, value: result });
 }

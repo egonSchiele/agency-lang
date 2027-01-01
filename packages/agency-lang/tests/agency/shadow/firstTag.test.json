@@ -1,0 +1,14 @@
+{
+  "tests": [
+    {
+      "nodeName": "firstTagSurvivesTheCall",
+      "input": "",
+      "expectedOutput": "{\"first\":{\"kind\":\"place\"},\"second\":{\"kind\":\"place\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

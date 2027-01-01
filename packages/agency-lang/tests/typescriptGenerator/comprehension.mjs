@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __registerSecretsRestore, __declareSecret, __restoreSecret, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -221,10 +221,7 @@ if (__shadow.on) {
           }
         });
         await runner.step(2, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({
-            args: [__tagsAt(__stack.locals, "nums")]
-          }) : (undefined));
-__stack.locals.doubled = await __call(__run, map, {
+const [__value, __valueTags] = await __callWithTags(__run, map, {
             type: "named",
             positionalArgs: [__stack.locals.nums],
             namedArgs: {},
@@ -236,7 +233,7 @@ const __bframe___block_0 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_0", "comprehension.agency", __run.log);
-__storeArguments(__bstack, { "n": n,  });
+__storeArguments(__bstack, { "n": n,  }, [], __run.callRecord?.argTags);
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "comprehension.agency", scopeName: "__block_0", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {
@@ -269,10 +266,13 @@ throw __blockError;
 __bsetup.stateStack.release(__bstack);
 }
             }, params: [{ name: "n", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry),
-            tags: __callTags
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "nums")]
+            }) : (undefined))
           });
+__stack.locals.doubled = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "doubled", __callTags?.result)
+            __setTagsAt(__stack.locals, "doubled", __valueTags)
           }
 if (hasInterrupts(__stack.locals.doubled)) {
             runner.halt({
@@ -286,10 +286,7 @@ if (isAborted(__stack.locals.doubled)) {
           }
         });
         await runner.step(3, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({
-            args: [__tagsAt(__stack.locals, "nums")]
-          }) : (undefined));
-__stack.locals.__hoist_0 = await __call(__run, filter, {
+const [__value, __valueTags] = await __callWithTags(__run, filter, {
             type: "named",
             positionalArgs: [__stack.locals.nums],
             namedArgs: {},
@@ -301,7 +298,7 @@ const __bframe___block_1 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_1", "comprehension.agency", __run.log);
-__storeArguments(__bstack, { "n": n,  });
+__storeArguments(__bstack, { "n": n,  }, [], __run.callRecord?.argTags);
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "comprehension.agency", scopeName: "__block_1", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {
@@ -334,10 +331,13 @@ throw __blockError;
 __bsetup.stateStack.release(__bstack);
 }
             }, params: [{ name: "n", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry),
-            tags: __callTags
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "nums")]
+            }) : (undefined))
           });
+__stack.locals.__hoist_0 = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "__hoist_0", __callTags?.result)
+            __setTagsAt(__stack.locals, "__hoist_0", __valueTags)
           }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
@@ -351,10 +351,7 @@ if (isAborted(__stack.locals.__hoist_0)) {
           }
         });
         await runner.step(4, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({
-            args: [__tagsAt(__stack.locals, "__hoist_0")]
-          }) : (undefined));
-__stack.locals.evens = await __call(__run, map, {
+const [__value, __valueTags] = await __callWithTags(__run, map, {
             type: "named",
             positionalArgs: [__stack.locals.__hoist_0],
             namedArgs: {},
@@ -366,12 +363,12 @@ const __bframe___block_2 = __bstack;
 // Claim site: this block just pulled its frame via setupFunction. A
 // mismatched claim on resume replay is a frame desync and throws.
 claimFrameForScope(__bstack, "__block_2", "comprehension.agency", __run.log);
-__storeArguments(__bstack, { "n": n,  });
+__storeArguments(__bstack, { "n": n,  }, [], __run.callRecord?.argTags);
 const runner = new Runner(__ctx, __bstack, { state: __bstack, moduleId: "comprehension.agency", scopeName: "__block_2", stack: __run.stack, threads: __run.threads });
 try {
 await runner.step(0, __run, async (runner, __run) => {
 if (__shadow.on) {
-      __returnTags(__run.tagPass, __tagsAt(__bstack.args, "n"))
+      __returnTags(__run.callRecord, __tagsAt(__bstack.args, "n"))
     }
 runner.halt(__bstack.args.n)
 return;
@@ -402,10 +399,13 @@ throw __blockError;
 __bsetup.stateStack.release(__bstack);
 }
             }, params: [{ name: "n", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry),
-            tags: __callTags
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "__hoist_0")]
+            }) : (undefined))
           });
+__stack.locals.evens = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "evens", __callTags?.result)
+            __setTagsAt(__stack.locals, "evens", __valueTags)
           }
 if (hasInterrupts(__stack.locals.evens)) {
             runner.halt({

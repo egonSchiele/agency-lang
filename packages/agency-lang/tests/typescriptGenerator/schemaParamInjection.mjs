@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __registerSecretsRestore, __declareSecret, __restoreSecret, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -207,7 +207,7 @@ let __functionCompleted = false;
   __storeArguments(__stack, {
     input: input,
     s: s
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["input", "s"]);
   if (__overridden !== undefined) {
     input = __stack.args["input"];
@@ -235,15 +235,18 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(await __callMethod(__run, __stack.args.s, "parseJSON", {
+const [__value, __valueTags] = await __callMethodWithTags(__run, __stack.args.s, "parseJSON", {
           type: "positional",
           args: [__stack.args.input],
           tags: (__shadow.on ? ({
-            args: [__tagsAt(__stack.args, "input")],
-            forward: __run.tagPass
+            args: [__tagsAt(__stack.args, "input")]
           }) : (undefined))
-        }))
+        });
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __valueTags)
+        }
+__functionCompleted = true;
+runner.halt(__value)
 return;
       });
     })
@@ -376,17 +379,18 @@ await callHook(__run, {
 //  Return-position injection: outer return type provides the hint.
       });
       await runner.step(2, __run, async (runner, __run) => {
-__functionCompleted = true;
-runner.halt(await __call(__run, parseValue, {
+const [__value, __valueTags] = await __callWithTags(__run, parseValue, {
           type: "named",
           positionalArgs: [`[1,2,3]`],
           namedArgs: {
             s: new Schema(z.array(z.number()))
-          },
-          tags: (__shadow.on ? ({
-            forward: __run.tagPass
-          }) : (undefined))
-        }))
+          }
+        });
+if (__shadow.on) {
+          __returnTags(__run.callRecord, __valueTags)
+        }
+__functionCompleted = true;
+runner.halt(__value)
 return;
       });
     })
@@ -502,17 +506,16 @@ await callHook(__run, {
 //  z.array(z.number()) synthesized from `number[]`.
         });
         await runner.step(2, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__stack.locals.nums = await __call(__run, parseValue, {
+const [__value, __valueTags] = await __callWithTags(__run, parseValue, {
             type: "named",
             positionalArgs: [`[1,2,3]`],
             namedArgs: {
               s: new Schema(z.array(z.number()))
-            },
-            tags: __callTags
+            }
           });
+__stack.locals.nums = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "nums", __callTags?.result)
+            __setTagsAt(__stack.locals, "nums", __valueTags)
           }
 if (hasInterrupts(__stack.locals.nums)) {
             runner.halt({
@@ -547,17 +550,16 @@ if (isAborted(__funcResult)) {
 //  about runtime shape, just verifies it compiles.
         });
         await runner.step(4, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__stack.locals.anything = await __call(__run, parseValue, {
+const [__value, __valueTags] = await __callWithTags(__run, parseValue, {
             type: "named",
             positionalArgs: [`42`],
             namedArgs: {
               s: new Schema(z.any())
-            },
-            tags: __callTags
+            }
           });
+__stack.locals.anything = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "anything", __callTags?.result)
+            __setTagsAt(__stack.locals, "anything", __valueTags)
           }
 if (hasInterrupts(__stack.locals.anything)) {
             runner.halt({
@@ -594,17 +596,16 @@ if (isAborted(__funcResult)) {
 //  built from the same LHS type, so they agree.
         });
         await runner.step(6, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__stack.locals.validated = await __call(__run, parseValue, {
+const [__value, __valueTags] = await __callWithTags(__run, parseValue, {
             type: "named",
             positionalArgs: [`[1,2,3]`],
             namedArgs: {
               s: new Schema(z.array(z.number()))
-            },
-            tags: __callTags
+            }
           });
+__stack.locals.validated = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "validated", __callTags?.result)
+            __setTagsAt(__stack.locals, "validated", __valueTags)
           }
 if (hasInterrupts(__stack.locals.validated)) {
             runner.halt({
@@ -639,14 +640,13 @@ if (isAborted(__funcResult)) {
 //  Explicit override: the user-supplied schema wins, no injection.
         });
         await runner.step(8, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__stack.locals.explicit = await __call(__run, parseValue, {
+const [__value, __valueTags] = await __callWithTags(__run, parseValue, {
             type: "positional",
-            args: [`[1,2,3]`, new Schema(z.any())],
-            tags: __callTags
+            args: [`[1,2,3]`, new Schema(z.any())]
           });
+__stack.locals.explicit = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "explicit", __callTags?.result)
+            __setTagsAt(__stack.locals, "explicit", __valueTags)
           }
 if (hasInterrupts(__stack.locals.explicit)) {
             runner.halt({

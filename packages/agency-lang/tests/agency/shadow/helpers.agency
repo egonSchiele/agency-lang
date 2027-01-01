@@ -1,27 +1,26 @@
 import { tag, getTags } from "std::tag"
 
-// A tag belongs to the variable that was named. A helper's parameter and a
-// loop variable are variables of their own, so tagging one of them leaves
-// the caller's variable alone.
+// A tag belongs to a variable. A helper's parameter is a variable of its
+// own, so tagging it leaves the caller's variable alone.
 
 def markText(value: string) {
-  tag(value, "marked", true)
+  value = tag(value, "marked", true)
 }
 
 def markRecord(record: any) {
-  tag(record, "marked", true)
+  record = tag(record, "marked", true)
 }
 
 // A helper that returns its parameter hands the tag back with the value.
 def marked(value: string): string {
-  tag(value, "marked", true)
+  value = tag(value, "marked", true)
   return value
 }
 
 node helperTagsItsOwnParameter(): any {
   const city = "Rome"
   markText(city)
-  const record = { id: 1 }
+  let record = { id: 1 }
   markRecord(record)
   const returned = marked(city)
   return {
@@ -31,22 +30,24 @@ node helperTagsItsOwnParameter(): any {
   }
 }
 
-node loopTagsItsOwnVariable(): any {
+// A loop variable cannot be assigned to, so a list item is tagged by its
+// place in the list.
+node tagAnItemByIndex(): any {
   const items = ["first", "second"]
-  for (item in items) {
-    tag(item, "loop", true)
-  }
-  // Tag the item by its place in the list instead.
-  tag(items[1], "byIndex", true)
+  items[1] = tag(items[1], "byIndex", true)
   return { first: getTags(items[0]), second: getTags(items[1]) }
 }
 
-// A call that names no place has nothing to tag. It fails like any other
-// function, with a failure the caller can read.
-node tagNeedsAPlace(): any {
-  const outcome = tag("a literal", "kind", "text")
-  if (isFailure(outcome)) {
-    return "failed"
-  }
-  return outcome
+// `tag` returns its first argument with the tag, so a literal can be tagged
+// on the way into a variable.
+node tagReturnsTheValue(): any {
+  const city: string = tag("Rome", "kind", "capital")
+  return { city: city, tags: getTags(city) }
+}
+
+// The result has to be kept. A bare `tag(...)` statement changes nothing.
+node droppedResultChangesNothing(): any {
+  const city = "Rome"
+  tag(city, "kind", "capital")
+  return getTags(city)
 }

@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __registerSecretsRestore, __declareSecret, __restoreSecret, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -201,7 +201,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     value: value
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["value"]);
   if (__overridden !== undefined) {
     value = __stack.args["value"];
@@ -474,7 +474,7 @@ let __functionCompleted = false;
   __storeArguments(__stack, {
     first: first,
     second: second
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["first", "second"]);
   if (__overridden !== undefined) {
     first = __stack.args["first"];
@@ -503,7 +503,7 @@ await callHook(__run, {
       });
       await runner.step(1, __run, async (runner, __run) => {
 if (__shadow.on) {
-          __returnTags(__run.tagPass, __tagsAt(__stack.args, "second"))
+          __returnTags(__run.callRecord, __tagsAt(__stack.args, "second"))
         }
 __functionCompleted = true;
 runner.halt(__stack.args.second)
@@ -649,14 +649,13 @@ if (__shadow.on) {
           }
         });
         await runner.step(3, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__stack.locals.__hoist_1 = await __call(__run, neighbor, {
+const [__value, __valueTags] = await __callWithTags(__run, neighbor, {
             type: "positional",
-            args: [],
-            tags: __callTags
+            args: []
           });
+__stack.locals.__hoist_1 = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "__hoist_1", __callTags?.result)
+            __setTagsAt(__stack.locals, "__hoist_1", __valueTags)
           }
 if (hasInterrupts(__stack.locals.__hoist_1)) {
             runner.halt({

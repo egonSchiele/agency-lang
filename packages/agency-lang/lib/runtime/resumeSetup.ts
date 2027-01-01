@@ -1,10 +1,10 @@
 import { runInBootstrapFrame } from "./asyncContext.js";
-import type { SecretValues } from "./state/shadowMetadata.js";
+import type { SecretValues } from "./state/secretReferences.js";
 import type { HostSettings } from "../host/host.js";
 import {
   __initAllRegisteredCallbacks,
   __initAllRegisteredStatics,
-  __restoreAllRegisteredSecrets,
+  __restoreRegisteredSecrets,
 } from "./crossModuleInitRegistry.js";
 import { composeCallbacks, type AgencyCallbacks } from "./hooks.js";
 import {
@@ -27,7 +27,7 @@ import {
   type CheckpointJSON,
 } from "./state/checkpointStore.js";
 import type { PendingArgOverrides, RuntimeContext } from "./state/context.js";
-import { GlobalStore } from "./state/globalStore.js";
+import { GlobalStore, ResumeGlobalStore } from "./state/globalStore.js";
 import type { StateStack } from "./state/stateStack.js";
 import type { GraphState } from "./types.js";
 import { isAttachedResume, mintDebugRun } from "./debugRun.js";
@@ -157,7 +157,13 @@ export function applyRestoreOverrides(
       throw new Error(`Resume checkpoint contains invalid module id "${checkpoint.moduleId}"`);
     }
     for (const [name, value] of Object.entries(checkedOverrides(overrides.globals))) {
-      target.globals.set(checkpoint.moduleId, name, value);
+      if (target.globals.secretRecord(checkpoint.moduleId, name) !== undefined) {
+        throw new CheckpointEditError([
+          `${name} is a secret: it is read by its own function, so an override cannot set it`,
+        ]);
+      }
+      // The override is a new value, so the tags of the old one go.
+      target.globals.setWithTags(checkpoint.moduleId, name, value, undefined);
     }
   }
 }
@@ -202,8 +208,7 @@ export function applyRestoreSignal(
   });
   // The run already holds its secrets, so a restore inside it reads none
   // again. `restoreFor` has checked that the checkpoint is this run's.
-  const present = GlobalStore.presentSecretsIn(cp.globals);
-  execCtx.restoreState(cp, execCtx.globals.secretValuesFor(present));
+  execCtx.restoreState(cp, execCtx.globals.secretValues());
   applyRestoreOverrides(execCtx, cp, signal.options);
   execCtx.stateStack.nodesTraversed = [cp.nodeId];
   return cp.nodeId;
@@ -234,7 +239,11 @@ async function initStaticsForResume(
   checkpoint: Checkpoint,
 ): Promise<SecretValues> {
   const runGlobals = execCtx.globals;
-  const staticGlobals = GlobalStore.fromJSON(reviveNative(checkpoint.globals, newRestoreTable()));
+  // Its own kind of store, because it still has a reference wherever a
+  // secret's value was (`ResumeGlobalStore`).
+  const staticGlobals = ResumeGlobalStore.fromCheckpoint(
+    reviveNative(checkpoint.globals, newRestoreTable()),
+  );
   staticGlobals.restoreTokenStats(runGlobals.getTokenStats());
   const stack = execCtx.stateStack;
   const guardCount = stack.guards.length;
@@ -251,8 +260,13 @@ async function initStaticsForResume(
 
 /**
  * Call each global secret's function again, with the arguments the
- * checkpoint saved, and return what they gave. The checkpoint holds null
- * where each secret was (lib/runtime/secrets.ts).
+ * checkpoint saved, and return what they gave. The checkpoint has a
+ * reference where each secret's value was (lib/runtime/secrets.ts).
+ *
+ * The files are read in the order the first run declared their secrets,
+ * which is the order of the checkpoint's secret records. The order files
+ * happened to load in this process can differ, and a secret's function
+ * may read an earlier secret from another file.
  *
  * This runs where the static initializers just ran, for the same reasons:
  * the stack is empty, so the calls push their own frames, and the run's
@@ -266,19 +280,15 @@ async function initStaticsForResume(
 async function readSecretsAgain(
   execCtx: RuntimeContext<GraphState>,
   checkpoint: Checkpoint,
-  copyOfGlobals: GlobalStore,
+  copyOfGlobals: ResumeGlobalStore,
 ): Promise<SecretValues> {
   const present = GlobalStore.presentSecretsIn(checkpoint.globals);
   if (present.length === 0) {
     return {};
   }
-  copyOfGlobals.beginRepeatPass();
-  let values: SecretValues;
-  try {
-    await runInBootstrapFrame(execCtx, (run) => __restoreAllRegisteredSecrets(run));
-  } finally {
-    values = copyOfGlobals.endRepeatPass();
-  }
+  const order = copyOfGlobals.modulesWithSecrets();
+  await runInBootstrapFrame(execCtx, (run) => __restoreRegisteredSecrets(run, order));
+  const values = copyOfGlobals.valuesRead();
   const unread = present.find(({ module, name }) => values[module]?.[name] === undefined);
   if (unread !== undefined) {
     throw new CheckpointError(

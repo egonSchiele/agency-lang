@@ -1,6 +1,5 @@
 import { type Checkpoint, messageLanding, pendingToolCalls } from "../checkpointStore.js";
 import { GlobalStore } from "../globalStore.js";
-import { secretMarkOf, type TagRecord } from "../shadowMetadata.js";
 import type { MessageLike } from "../checkpointStore.js";
 import type { GuardJSON } from "../../guard.js";
 import {
@@ -161,28 +160,28 @@ export function resolve(
       if (module === GlobalStore.INTERNAL_MODULE) {
         return { refused: "the runtime's own globals cannot be edited" };
       }
-      const mark = secretMarkOf(
-        getAt(json, [...store.jsonPath.slice(0, -2), "tags", module!, edit.name]) as
-          TagRecord | undefined,
-      );
-      // A global that only holds a copy of a secret can be set like any other.
-      if (mark !== undefined && mark.module === module && mark.name === edit.name) {
+      // A global that only holds a copy of a secret can be set like any
+      // other. The secret's own global is the one its record names. A
+      // branch's copy of the globals has its own copy of the records.
+      const records = getAt(json, [
+        ...store.jsonPath.slice(0, -1),
+        GlobalStore.INTERNAL_MODULE,
+        "__secrets",
+        module!,
+      ]) as Record<string, unknown> | undefined;
+      if (records !== undefined && Object.hasOwn(records, edit.name)) {
         return {
           refused: `${edit.name} is a secret: a resume reads it again, so an edit cannot set it`,
         };
       }
+      const variable = `${store.module}.${edit.name}`;
       return [
         {
           jsonPath: [...store.jsonPath, edit.name],
           value: toTaggedJSON(edit.value),
-          applied: `${module}.${edit.name} = ${JSON.stringify(edit.value)}`,
+          applied: `${variable} = ${JSON.stringify(edit.value)}`,
         },
-        // `store.jsonPath` ends `store, <module>`; the tags are beside `store`.
-        ...clearedTags(
-          json,
-          [...store.jsonPath.slice(0, -2), "tags", module!, edit.name],
-          `${module}.${edit.name}`,
-        ),
+        ...clearedTags(json, [...store.tagsPath, edit.name], variable),
       ];
     }
     case "setBranchResult": {

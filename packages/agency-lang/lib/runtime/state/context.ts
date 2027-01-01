@@ -1,5 +1,5 @@
 import path from "#path";
-import { withSecretsFilled, type SecretValues } from "./shadowMetadata.js";
+import type { SecretValues } from "./secretReferences.js";
 import { nanoid } from "nanoid";
 import { expandPath } from "../../stdlib/expandPath.js";
 import { SmolConfig } from "smoltalk";
@@ -957,10 +957,14 @@ export class RuntimeContext<T> {
 
   /**
    * Replace the run's state with the checkpoint's. `secrets` holds the
-   * value of each global secret the checkpoint left out: the ones a resume
-   * read again, or the ones this run already holds for a `restore(cp)`.
-   * A checkpoint that holds a secret is refused without them, so no code
-   * ever runs with null where a secret was.
+   * value of each global secret the checkpoint has a reference to: the
+   * ones a resume read again, or the ones this run already holds for a
+   * `restore(cp)`. A checkpoint that holds a secret is refused without
+   * them, so no code ever runs with a reference where a secret was.
+   *
+   * The values are put back in a copy of the checkpoint before any part of
+   * it is read (`Checkpoint.withSecretValues`). A checkpoint whose records
+   * name no secret is not copied.
    */
   restoreState(checkpoint: Checkpoint, secrets?: SecretValues): void {
     const present = GlobalStore.presentSecretsIn(checkpoint.globals);
@@ -971,7 +975,9 @@ export class RuntimeContext<T> {
           `and this restore has no value for it.`,
       );
     }
-    withSecretsFilled(secrets ?? {}, () => this.restoreStateWith(checkpoint));
+    this.restoreStateWith(
+      present.length === 0 ? checkpoint : checkpoint.withSecretValues(secrets ?? {}),
+    );
   }
 
   private restoreStateWith(checkpoint: Checkpoint): void {

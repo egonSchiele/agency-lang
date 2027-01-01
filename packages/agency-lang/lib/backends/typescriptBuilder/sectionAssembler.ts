@@ -1,7 +1,7 @@
 import * as path from "path";
 import { secretCode } from "./secretEmitter.js";
-import { heldTags, splitCallTags, tagsOf } from "./tagEmitter.js";
-import type { AgencyNode, AgencyProgram } from "../../types.js";
+import type { CompiledValue, ValueTags } from "./valueTags.js";
+import type { AgencyNode, AgencyProgram, FunctionCall } from "../../types.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { ts } from "../../ir/builders.js";
 import { moduleIdFor } from "../../config/moduleId.js";
@@ -47,6 +47,13 @@ export function displayModuleId(abs: string): string {
 export type PartitionDeps = {
   processNode: (node: AgencyNode) => TsNode;
   processNodeInGlobalInit: (node: AgencyNode) => TsNode;
+  /** A top-level value compiled for a copy: the value with its tags.
+   *  `position` goes into the names of the constants it declares, because
+   *  all top-level code shares one scope. */
+  compileValueInGlobalInit: (node: AgencyNode, position: number) => CompiledValue;
+  /** The function and the arguments record of a secret's call. */
+  secretCallInGlobalInit: (node: FunctionCall) => { callee: TsNode; descriptor: TsNode };
+  tags: ValueTags;
   buildHandlerArrow: (handlerName: string) => TsNode;
   isTopLevelDeclaration: (node: AgencyNode) => boolean;
   moduleId: string;
@@ -97,9 +104,6 @@ export type ProgramPartition = {
    * either silently land on a foreign frame or not fire at all.
    */
   topLevelCallbackStatements: TsNode[];
-  /** One `const __secret_NAME = ...` per `secret` declaration, in source
-   *  order: the declaration's call (secretEmitter.ts). */
-  secretCallDeclarations: TsNode[];
   /** The calls a resume makes to read each secret again, in source order. */
   secretRestoreStatements: TsNode[];
 };
@@ -128,7 +132,6 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
   const topLevelStatements: TsNode[] = [];
   const topLevelCallbackStatements: TsNode[] = [];
   const secretNames: string[] = [];
-  const secretCallDeclarations: TsNode[] = [];
   const secretRestoreStatements: TsNode[] = [];
 
   for (const node of program.nodes) {
@@ -171,21 +174,26 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
         );
       }
       secretNames.push(stmt.variableName);
+      if (stmt.value.type !== "functionCall") {
+        throw new Error(`The secret ${stmt.variableName} must be the result of a call.`);
+      }
       const code = secretCode({
         moduleId: deps.moduleId,
         name: stmt.variableName,
-        call: deps.processNodeInGlobalInit(stmt.value),
+        ...deps.secretCallInGlobalInit(stmt.value),
       });
       const handled = (body: TsNode) =>
         handlerName ? ts.withHandler(deps.buildHandlerArrow(handlerName), body) : body;
-      secretCallDeclarations.push(code.callDeclaration);
       secretRestoreStatements.push(handled(code.restore));
       globalInitTagged.push({ varName: stmt.variableName, node: handled(code.declare) });
       continue;
     }
     if (globalAssign) {
       const { stmt, handlerName } = globalAssign;
-      const valueNode = deps.processNodeInGlobalInit(stmt.value);
+      // One global can be assigned twice at top level, so the names of the
+      // constants carry the statement's position.
+      const position = globalInitTagged.length;
+      const compiled = deps.compileValueInGlobalInit(stmt.value, position);
       // These statements are emitted inside `__initializeGlobals(__ctx)`
       // (see buildInitializeGlobalsFn below). The function's `__ctx`
       // parameter exposes the canonical store directly, so pass
@@ -197,20 +205,18 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
       const setNode = ts.globalSet(
         deps.moduleId,
         stmt.variableName,
-        valueNode,
+        compiled.value,
         ts.prop(ts.id("__ctx"), "globals"),
       );
       // The variable takes the tags of the value, as an assignment inside
-      // a function does (tagEmitter.ts).
-      const tagged = globalInitTags(
-        deps.moduleId,
-        stmt.variableName,
-        valueNode,
-        // One global can be assigned twice at top level, so the name of
-        // the constant carries the statement's position.
-        globalInitTagged.length,
+      // a function does (valueTags.ts).
+      const record = ts.raw(`__ctx.globals.moduleRecord(${JSON.stringify(deps.moduleId)})`);
+      const stored = deps.tags.storeLines(
+        { container: record, key: ts.str(stmt.variableName) },
+        compiled,
+        `__copyTags_${position}`,
       );
-      const setWithTags = ts.statements([...tagged.before, setNode, tagged.after]);
+      const setWithTags = ts.statements([...compiled.get, ...stored.before, setNode, stored.after]);
       globalInitTagged.push({
         varName: stmt.variableName,
         node: handlerName
@@ -275,7 +281,6 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
     globalInitStatements: reorderTagged(globalInitTagged, deps.globalOrder),
     topLevelStatements,
     topLevelCallbackStatements,
-    secretCallDeclarations,
     secretRestoreStatements,
   };
 }
@@ -403,7 +408,6 @@ export type AssembleSectionsOpts = {
   staticInitStatements: TsNode[];
   globalInitStatements: TsNode[];
   topLevelCallbackStatements: TsNode[];
-  secretCallDeclarations: TsNode[];
   secretRestoreStatements: TsNode[];
   generatedStatements: TsNode[];
   /** `__registerAlwaysScope(...)` calls, one per tagged effect declaration. */
@@ -475,32 +479,6 @@ function namesVariable(node: unknown, name: string): boolean {
   return Object.keys(record).some((key) => key !== "loc" && namesVariable(record[key], name));
 }
 
-/**
- * The lines around a top-level `name = value` that give the global the
- * tags of `value`, or clear them. `value` is changed in place when it is a
- * call, so build the assignment after calling this.
- */
-function globalInitTags(
-  moduleId: string,
-  name: string,
-  value: TsNode,
-  position: number,
-): { before: TsNode[]; after: TsNode } {
-  const record = ts.raw(`__ctx.globals.moduleRecord(${JSON.stringify(moduleId)})`);
-  const write = (tags: TsNode) =>
-    ts.if(ts.raw("__shadow.on"), ts.call(ts.id("__setTagsAt"), [record, ts.str(name), tags]));
-  const call = splitCallTags(value, `__callTags_${position}`);
-  if (call !== null) {
-    return { before: [call.before], after: write(call.resultTags) };
-  }
-  const tags = tagsOf(value);
-  if (tags === null) {
-    return { before: [], after: write(ts.id("undefined")) };
-  }
-  const held = `__copyTags_${position}`;
-  return { before: [heldTags(held, tags)], after: write(ts.id(held)) };
-}
-
 export function assembleSections(opts: AssembleSectionsOpts): TsNode {
   const sections: TsNode[] = [];
 
@@ -559,10 +537,9 @@ export function assembleSections(opts: AssembleSectionsOpts): TsNode {
     );
   }
 
-  // A file that declares secrets: each declaration's call, and the
-  // function a resume runs to make those calls again.
+  // A file that declares secrets: the function a resume runs to read
+  // each of them again.
   if (opts.secretRestoreStatements.length > 0) {
-    sections.push(...opts.secretCallDeclarations);
     sections.push(
       ts.functionDecl(
         "__restoreSecrets",

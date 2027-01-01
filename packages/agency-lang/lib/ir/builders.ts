@@ -796,6 +796,43 @@ export const ts = {
     return { kind: "ternary", condition, trueExpr, falseExpr };
   },
 
+  /**
+   * A call that goes through the runtime, which every call to a value that
+   * may be an Agency function does (lib/runtime/call.ts):
+   *
+   *     __call(__run, callee, descriptor)
+   *
+   * Every such call in generated code is built here, so there is one place
+   * that knows its shape. The result is not awaited.
+   *
+   * `withTags` asks for the value together with its tags:
+   *
+   *     __callWithTags(__run, callee, descriptor)     // gives [value, tags]
+   */
+  runtimeCall(opts: {
+    callee: TsNode;
+    descriptor: TsNode;
+    config?: TsNode;
+    withTags?: boolean;
+  }): TsCall {
+    const args = [ts.runtime.run, opts.callee, opts.descriptor];
+    if (opts.config !== undefined) args.push(opts.config);
+    return ts.call(ts.id(opts.withTags ? "__callWithTags" : "__call"), args);
+  },
+
+  /** `runtimeCall` for `receiver.name(...)`: `__callMethod(__run, receiver, "name", descriptor)`. */
+  runtimeMethodCall(opts: {
+    receiver: TsNode;
+    name: string;
+    descriptor: TsNode;
+    config?: TsNode;
+    withTags?: boolean;
+  }): TsCall {
+    const args = [ts.runtime.run, opts.receiver, ts.str(opts.name), opts.descriptor];
+    if (opts.config !== undefined) args.push(opts.config);
+    return ts.call(ts.id(opts.withTags ? "__callMethodWithTags" : "__callMethod"), args);
+  },
+
   agencyFunctionWrap(
     fn: TsNode,
     name: string,

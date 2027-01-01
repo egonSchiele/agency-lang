@@ -1,6 +1,5 @@
 import { MessageJSON } from "smoltalk";
-import { findSecretText, secretTextError } from "./secretSearch.js";
-import { withSecretsHidden } from "./shadowMetadata.js";
+import { withSecretReferences, withSecretValues, type SecretValues } from "./secretReferences.js";
 import { signCheckpoint } from "../checkpointChecksum.js";
 import type { HostSettings } from "../../host/host.js";
 import { CheckpointError } from "../errors.js";
@@ -9,7 +8,7 @@ import { getModuleFingerprint, type ModuleFingerprint } from "../moduleFingerpri
 import { toTaggedJSON } from "../revivers/index.js";
 import { deepClone } from "../utils.js";
 import type { RuntimeContext } from "./context.js";
-import type { GlobalStoreJSON } from "./globalStore.js";
+import { GlobalStore, type GlobalStoreJSON } from "./globalStore.js";
 import { checkpointSchema } from "./schemas.js";
 import type { LoopStopKind, SourceLocation } from "./sourceLocation.js";
 import { isIntrinsicToolName } from "../intrinsicTools.js";
@@ -32,9 +31,9 @@ export const RESULT_ENTRY_LABEL = "result-entry";
  *  ID (`revivers/objectIds.ts`), which an older version would hand to the
  *  program as a record of its own. Format 4 keeps tags beside variables and
  *  fields (`state/shadowMetadata.ts`): an older checkpoint keeps them by
- *  value, and would resume with every tag gone. Format 5 leaves global
- *  secrets out (`lib/runtime/secrets.ts`): an older checkpoint may hold one
- *  as plain text. */
+ *  value, and would resume with every tag gone. Format 5 saves a
+ *  reference where a global secret's value is (`secretReferences.ts`): an
+ *  older checkpoint may hold one as plain text. */
 export const CHECKPOINT_FORMAT = 5;
 
 let globalCheckpointCounter = 0;
@@ -136,8 +135,13 @@ export type LoopState = {
  *  JSON, so a reader can say what it found and where. */
 export type FrameAt = { frame: StateJSON; jsonPath: string[] };
 
-/** The globals a stack reads and where they are in the JSON. */
-export type GlobalsLocation = { store: Record<string, Record<string, any>>; jsonPath: string[] };
+/** The globals a stack reads and where they are in the JSON: `jsonPath` is
+ *  the values, by module, and `tagsJsonPath` their tags, by module. */
+export type GlobalsLocation = {
+  store: Record<string, Record<string, any>>;
+  jsonPath: string[];
+  tagsJsonPath: string[];
+};
 
 /** Which list a message appended to `thread` goes in. A thread whose
  *  last assistant message made tool calls that the messages after it do
@@ -388,6 +392,13 @@ export class Checkpoint implements SourceLocation {
     this.sendsOnChildInterrupts = args.sendsOnChildInterrupts;
     this.restrictsChildModelCalls = args.restrictsChildModelCalls;
     this.signature = args.signature;
+  }
+
+  /** A copy with the value of its secret where each reference is
+   *  (`secretReferences.ts`). A reference with no value in `values`
+   *  throws. */
+  withSecretValues(values: SecretValues): Checkpoint {
+    return new Checkpoint(withSecretValues({ ...this }, values));
   }
 
   getScopeKey(): string {
@@ -773,7 +784,11 @@ export class Checkpoint implements SourceLocation {
   /** `globalsAt`, with where in the JSON that store is. */
   globalsLocation(branchPath: string[]): GlobalsLocation {
     const { globals, jsonPath } = this.globalsAlong(branchPath);
-    return { store: globals.store, jsonPath: [...jsonPath, "store"] };
+    return {
+      store: globals.store,
+      jsonPath: [...jsonPath, "store"],
+      tagsJsonPath: [...jsonPath, "tags"],
+    };
   }
 
   private globalsAlong(branchPath: string[]): { globals: GlobalStoreJSON; jsonPath: string[] } {
@@ -898,9 +913,7 @@ export class Checkpoint implements SourceLocation {
     for (const refresh of ctx.beforeCheckpoint) {
       refresh();
     }
-    // A variable that holds a global secret is written as null, here and
-    // for the globals below (`withSecretsHidden`).
-    const stackJson = withSecretsHidden(() => stateStack.toJSON(ctx.objectIds));
+    const stackJson = stateStack.toJSON(ctx.objectIds);
     // Optional only for contexts built by hand in tests; a real context always
     // has a meter.
     const usage: RunUsage | undefined = ctx.invocationUsage?.snapshot();
@@ -914,7 +927,7 @@ export class Checkpoint implements SourceLocation {
     const args: CheckpointArgs = {
       format: CHECKPOINT_FORMAT,
       stack: stackJson,
-      globals: withSecretsHidden(() => ctx.globals.toTaggedJSON(ctx.objectIds)),
+      globals: ctx.globals.toTaggedJSON(ctx.objectIds),
       nodeId,
       usage,
       traceId: ctx.runId ?? undefined,
@@ -938,17 +951,21 @@ export class Checkpoint implements SourceLocation {
     if (ctx.restrictChildModelCalls) {
       args.restrictsChildModelCalls = true;
     }
-    // The marks above leave out every direct copy of a secret. A copy they
-    // did not follow is still in `args` as plain text, so look for it. Only
-    // a run that holds a secret pays for the search.
-    const heldSecrets = ctx.globals.heldSecrets();
-    if (heldSecrets.length > 0) {
-      const found = findSecretText(args, heldSecrets);
-      if (found !== undefined) {
-        throw secretTextError(found);
-      }
-    }
-    const checkpoint = new Checkpoint(args);
+    // Every string equal to a global secret's value becomes a reference to
+    // the secret, whatever part of the checkpoint it is in. This runs over
+    // the finished checkpoint so that a field added above later is covered
+    // with no change here. Only a run that holds a secret pays for it.
+    //
+    // The record of each secret's arguments is kept as it is: a resume
+    // reads the secrets with it, before any reference has a value.
+    const secretRecords = GlobalStore.secretRecordsIn(args.globals);
+    const checkpoint = new Checkpoint(
+      withSecretReferences(
+        args,
+        ctx.globals.heldSecrets(),
+        secretRecords === undefined ? [] : [secretRecords],
+      ),
+    );
     // Keep this the last statement: the signature must cover every field,
     // moduleFingerprints included.
     signCheckpoint(checkpoint, ctx.host.settings);

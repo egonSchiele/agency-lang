@@ -3,7 +3,9 @@ import { reviveNative } from "../revivers/index.js";
 import { GlobalStore } from "./globalStore.js";
 import { State } from "./stateStack.js";
 import {
+  clearTagsOnAssign,
   copyFieldTags,
+  copyTagsOnAssign,
   fieldTagsOf,
   hasShadowEntry,
   literalTags,
@@ -16,8 +18,7 @@ import {
   storedFieldTags,
   tagsAt,
   tagsAtForWrite,
-  takeArgTags,
-  type TagPass,
+  type CallRecord,
 } from "./shadowMetadata.js";
 
 /** What a checkpoint file holds for a stored value. */
@@ -336,84 +337,55 @@ describe("storedFieldTags and restoreFieldTags", () => {
   });
 });
 
-describe("takeArgTags", () => {
-  const frameWith = (args: Record<string, unknown>, resumed = false) => ({ args, resumed });
-
-  it("puts each argument's tags on the new frame's argument", () => {
-    const frame = frameWith({ city: "Paris", year: 2026 });
-    const tagPass: TagPass = { args: { city: { source: "guide" } } };
-    takeArgTags(tagPass, frame);
-    expect(tagsAt(frame.args, "city")).toEqual({ source: "guide" });
-    expect(tagsAt(frame.args, "year")).toBeUndefined();
-  });
-
-  it("gives the frame its own copy", () => {
-    const record = { source: "guide" };
-    const frame = frameWith({ city: "Paris" });
-    takeArgTags({ args: { city: record } }, frame);
-    tagsAtForWrite(frame.args, "city").checked = true;
-    expect(record).toEqual({ source: "guide" });
-  });
-
-  it("applies once: a second frame under the same call gets nothing", () => {
-    const tagPass: TagPass = { args: { city: { source: "guide" } } };
-    takeArgTags(tagPass, frameWith({ city: "Paris" }));
-    expect(tagPass.args).toBeUndefined();
-    const second = frameWith({ city: "Rome" });
-    takeArgTags(tagPass, second);
-    expect(tagsAt(second.args, "city")).toBeUndefined();
-  });
-
-  it("skips a frame restored from a checkpoint, and still takes the tags", () => {
-    const frame = frameWith({ city: "Paris" }, true);
-    setTagsAt(frame.args, "city", { source: "saved" });
-    const tagPass: TagPass = { args: { city: { source: "caller" }, year: { checked: true } } };
-    takeArgTags(tagPass, frame);
-    expect(tagsAt(frame.args, "city")).toEqual({ source: "saved" });
-    expect(tagsAt(frame.args, "year")).toBeUndefined();
-    expect(tagPass.args).toBeUndefined();
-  });
-
-  it("leaves the rest of what the call carries alone", () => {
-    const holder = { first: "Paris" };
-    const tagPass: TagPass = {
-      args: { city: { source: "guide" } },
-      subject: [holder, "first"],
-      result: { kept: true },
-    };
-    takeArgTags(tagPass, frameWith({ city: "Paris" }));
-    expect(tagPass.subject).toEqual([holder, "first"]);
-    expect(tagPass.result).toEqual({ kept: true });
-  });
-
-  it("does nothing with no call tags", () => {
-    const frame = frameWith({ city: "Paris" });
-    takeArgTags(undefined, frame);
-    takeArgTags({}, frame);
-    expect(hasShadowEntry(frame.args)).toBe(false);
-  });
-});
-
 describe("returnTags", () => {
-  it("records a copy of the returned value's tags", () => {
+  it("records a copy of the returned value's tags on the call's record", () => {
     const locals = { city: "Paris" };
     setTagsAt(locals, "city", { source: "guide" });
-    const tagPass: TagPass = {};
-    returnTags(tagPass, tagsAt(locals, "city"));
-    expect(tagPass.result).toEqual({ source: "guide" });
-    expect(tagPass.result).not.toBe(tagsAt(locals, "city"));
+    const call: CallRecord = {};
+    returnTags(call, tagsAt(locals, "city"));
+    expect(call.returnTags).toEqual({ source: "guide" });
+    expect(call.returnTags).not.toBe(tagsAt(locals, "city"));
     tagsAtForWrite(locals, "city").checked = true;
-    expect(tagPass.result).toEqual({ source: "guide" });
+    expect(call.returnTags).toEqual({ source: "guide" });
   });
 
-  it("clears an earlier result when the value has no tags", () => {
-    const tagPass: TagPass = { result: { source: "guide" } };
-    returnTags(tagPass, undefined);
-    expect(tagPass.result).toBeUndefined();
+  it("clears an earlier record when the value has no tags", () => {
+    const call: CallRecord = { returnTags: { source: "guide" } };
+    returnTags(call, undefined);
+    expect(call.returnTags).toBeUndefined();
+  });
+
+  it("leaves the tags of the call's arguments alone", () => {
+    const call: CallRecord = { argTags: { city: { source: "caller" } } };
+    returnTags(call, { source: "guide" });
+    expect(call.argTags).toEqual({ city: { source: "caller" } });
   });
 
   it("does nothing with no call to write to", () => {
     expect(() => returnTags(undefined, { source: "guide" })).not.toThrow();
+  });
+});
+
+describe("the tags of a compound assignment", () => {
+  it("clearTagsOnAssign clears the target's tags and gives the value back", () => {
+    const locals = { total: 3 };
+    setTagsAt(locals, "total", { source: "guide" });
+    expect(clearTagsOnAssign(locals, "total", 4)).toBe(4);
+    expect(tagsAt(locals, "total")).toBeUndefined();
+  });
+
+  it("copyTagsOnAssign gives the target the tags of the value it took", () => {
+    const locals = { key: "fallback" };
+    setTagsAt(locals, "key", { old: true });
+    expect(copyTagsOnAssign(true, { source: "env" }, locals, "key", "fallback")).toBe("fallback");
+    expect(tagsAt(locals, "key")).toEqual({ source: "env" });
+  });
+
+  it("copyTagsOnAssign leaves a target that kept its own value alone", () => {
+    const locals = { key: "mine" };
+    setTagsAt(locals, "key", { old: true });
+    copyTagsOnAssign(false, { source: "env" }, locals, "key", "mine");
+    expect(tagsAt(locals, "key")).toEqual({ old: true });
   });
 });
 

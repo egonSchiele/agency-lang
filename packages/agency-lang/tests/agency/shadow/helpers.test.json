@@ -11,7 +11,7 @@
       ]
     },
     {
-      "nodeName": "loopTagsItsOwnVariable",
+      "nodeName": "tagAnItemByIndex",
       "input": "",
       "expectedOutput": "{\"first\":{},\"second\":{\"byIndex\":true}}",
       "evaluationCriteria": [
@@ -21,9 +21,19 @@
       ]
     },
     {
-      "nodeName": "tagNeedsAPlace",
+      "nodeName": "tagReturnsTheValue",
       "input": "",
-      "expectedOutput": "\"failed\"",
+      "expectedOutput": "{\"city\":\"Rome\",\"tags\":{\"kind\":\"capital\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "droppedResultChangesNothing",
+      "input": "",
+      "expectedOutput": "{}",
       "evaluationCriteria": [
         {
           "type": "exact"

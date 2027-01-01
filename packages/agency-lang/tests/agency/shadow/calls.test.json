@@ -1,0 +1,84 @@
+{
+  "tests": [
+    {
+      "nodeName": "returnThroughTwoCalls",
+      "input": "",
+      "expectedOutput": "{\"source\":\"env\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "walkALinkedList",
+      "input": "",
+      "expectedOutput": "{\"position\":\"second\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "uncheckedCast",
+      "input": "",
+      "expectedOutput": "{\"source\":\"env\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "catchFallback",
+      "input": "",
+      "expectedOutput": "{\"source\":\"disk\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "tryKeepsTags",
+      "input": "",
+      "expectedOutput": "{\"source\":\"env\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "spreadKeepsEarlierTags",
+      "input": "",
+      "expectedOutput": "{\"source\":\"env\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "blockDoesNotGetFunctionTags",
+      "input": "",
+      "expectedOutput": "{}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "throughAPipe",
+      "input": "",
+      "expectedOutput": "{\"source\":\"env\"}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

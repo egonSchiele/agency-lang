@@ -24,8 +24,8 @@ def describeBoth(first: string, second: string): any {
 let shared = "start"
 
 node results(): any {
-  const key = "abc"
-  tag(key, "kind", "credential")
+  let key = "abc"
+  key = tag(key, "kind", "credential")
   const unwrapped = unwrap(key) catch "none"
   const caught = fallible(key) catch "none"
   const pipedResult = success(key) |> shout
@@ -41,8 +41,8 @@ node results(): any {
 }
 
 node callsAndBlocks(): any {
-  const key = "abc"
-  tag(key, "kind", "credential")
+  let key = "abc"
+  key = tag(key, "kind", "credential")
   const fromBlock = twice(key) as inner {
     return inner
   }
@@ -58,8 +58,8 @@ node callsAndBlocks(): any {
 }
 
 node sender(): any {
-  const key = "abc"
-  tag(key, "kind", "credential")
+  let key = "abc"
+  key = tag(key, "kind", "credential")
   const headers = { Authorization: key }
   goto receiver(headers, key)
 }
@@ -69,8 +69,8 @@ node receiver(headers: any, plain: string): any {
 }
 
 node branches(): any {
-  const key = "abc"
-  tag(key, "kind", "credential")
+  let key = "abc"
+  key = tag(key, "kind", "credential")
   const results = fork(["a", "b"]) as item {
     const mine = key
     if (item == "a") {

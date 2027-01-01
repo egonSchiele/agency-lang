@@ -842,7 +842,7 @@ describe("runBatch — durable object-tag flag propagation", () => {
         }),
       }),
     );
-    expect((ctx.globals as GlobalStore).hasDurableObjectTagFlag()).toBe(true);
+    expect((ctx.globals as GlobalStore).hasRedactedObjectFlag()).toBe(true);
   });
 
   it("propagates the flag even when the branch THROWS (parent may log the error payload)", async () => {
@@ -858,7 +858,7 @@ describe("runBatch — durable object-tag flag propagation", () => {
         }),
       ),
     ).rejects.toThrow("branch failed");
-    expect((ctx.globals as GlobalStore).hasDurableObjectTagFlag()).toBe(true);
+    expect((ctx.globals as GlobalStore).hasRedactedObjectFlag()).toBe(true);
   });
 
   it("propagates the flag when the branch settles as INTERRUPTS (payload may reference a tagged object)", async () => {
@@ -873,7 +873,7 @@ describe("runBatch — durable object-tag flag propagation", () => {
       }),
     );
     expect(result.kind).toBe("interrupts");
-    expect((ctx.globals as GlobalStore).hasDurableObjectTagFlag()).toBe(true);
+    expect((ctx.globals as GlobalStore).hasRedactedObjectFlag()).toBe(true);
   });
 
   it("does not set the parent flag when the branch tagged nothing durable", async () => {
@@ -887,7 +887,7 @@ describe("runBatch — durable object-tag flag propagation", () => {
         }),
       }),
     );
-    expect((ctx.globals as GlobalStore).hasDurableObjectTagFlag()).toBe(false);
+    expect((ctx.globals as GlobalStore).hasRedactedObjectFlag()).toBe(false);
   });
 });
 

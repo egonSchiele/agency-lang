@@ -74,11 +74,12 @@ export function __registerSecretsRestore(moduleId: string, fn: InitFn): void {
   secretRestores[moduleId] = fn;
 }
 
-/** Read every loaded module's secrets again, in the order the modules
- *  loaded, which is the order their top-level code ran in. */
-export async function __restoreAllRegisteredSecrets(run: Run): Promise<void> {
-  for (const moduleId of Object.keys(secretRestores)) {
-    await secretRestores[moduleId](run);
+/** Read the secrets of each module in `moduleIds` again, in that order. A
+ *  module that is not loaded is passed over: the caller reports a secret
+ *  that nothing read (`readSecretsAgain`). */
+export async function __restoreRegisteredSecrets(run: Run, moduleIds: string[]): Promise<void> {
+  for (const moduleId of moduleIds) {
+    await secretRestores[moduleId]?.(run);
   }
 }
 

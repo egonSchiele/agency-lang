@@ -27,7 +27,7 @@ export function argRedactions(
   args: Record<string, unknown>,
   globals: GlobalStore | undefined,
 ): ArgRedaction[] {
-  if (globals === undefined || !globals.hasAnyTags()) {
+  if (globals === undefined || !globals.hasAnyRedaction()) {
     return [];
   }
   const found: ArgRedaction[] = [];

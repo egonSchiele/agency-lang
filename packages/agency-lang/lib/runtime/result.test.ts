@@ -411,45 +411,45 @@ describe("isFailure", () => {
 describe("__pipeBind", () => {
   it("short-circuits on failure", async () => {
     const fail = failure("something went wrong");
-    const result = await __pipeBind(fail, (x) => success(x + 1));
+    const result = await __pipeBind(fail, async (x) => [success(x + 1), undefined]);
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error).toBe("something went wrong");
   });
 
   it("applies function on success (bind: fn returns Result)", async () => {
     const ok = success(5);
-    const result = await __pipeBind(ok, (x) => success(x * 2));
+    const result = await __pipeBind(ok, async (x) => [success(x * 2), undefined]);
     expect(result.success).toBe(true);
     if (result.success) expect(result.value).toBe(10);
   });
 
   it("wraps plain return value in success (fmap)", async () => {
     const ok = success(5);
-    const result = await __pipeBind(ok, (x) => x * 2);
+    const result = await __pipeBind(ok, async (x) => [x * 2, undefined]);
     expect(result.success).toBe(true);
     if (result.success) expect(result.value).toBe(10);
   });
 
   it("propagates failure from fn (bind)", async () => {
     const ok = success(5);
-    const result = await __pipeBind(ok, (_x) => failure("downstream error"));
+    const result = await __pipeBind(ok, async (_x) => [failure("downstream error"), undefined]);
     expect(result.success).toBe(false);
     if (!result.success) expect(result.error).toBe("downstream error");
   });
 
   it("chains multiple pipes", async () => {
     const start = success(2);
-    const r1 = await __pipeBind(start, (x) => success(x + 3));
-    const r2 = await __pipeBind(r1, (x) => x * 10);
-    const r3 = await __pipeBind(r2, (x) => success(x + 1));
+    const r1 = await __pipeBind(start, async (x) => [success(x + 3), undefined]);
+    const r2 = await __pipeBind(r1, async (x) => [x * 10, undefined]);
+    const r3 = await __pipeBind(r2, async (x) => [success(x + 1), undefined]);
     expect(r3.success).toBe(true);
     if (r3.success) expect(r3.value).toBe(51);
   });
 
   it("chains stop at first failure", async () => {
     const start = success(2);
-    const r1 = await __pipeBind(start, (_x) => failure("oops"));
-    const r2 = await __pipeBind(r1, (x) => success(x + 100));
+    const r1 = await __pipeBind(start, async (_x) => [failure("oops"), undefined]);
+    const r2 = await __pipeBind(r1, async (x) => [success(x + 100), undefined]);
     expect(r2.success).toBe(false);
     if (!r2.success) expect(r2.error).toBe("oops");
   });

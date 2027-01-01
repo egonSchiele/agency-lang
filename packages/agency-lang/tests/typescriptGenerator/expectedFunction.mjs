@@ -28,10 +28,10 @@ import {
   __registerStaticInit, __registerGlobalsInit, __registerCallbacksInit, __registerSecretsRestore, __declareSecret, __restoreSecret, __awaitStaticInit, __awaitGlobalsInit, __registerAlwaysScope, __enterCallable,
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
-  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __tryCallWithTags, __catchResult, __catchResultWithTags, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __clearTagsOnAssign, __copyTagsOnAssign, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
-  __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
+  __call, __callMethod, __callWithTags, __callMethodWithTags, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
   createLogger as __createLogger,
   defaultHost as __defaultHost,
@@ -208,7 +208,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     path: path
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["path"]);
   if (__overridden !== undefined) {
     path = __stack.args["path"];
@@ -376,7 +376,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     url: url
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["url"]);
   if (__overridden !== undefined) {
     url = __stack.args["url"];
@@ -598,7 +598,7 @@ let __functionCompleted = false;
   let __funcStartTime: number = performance.now();
   __storeArguments(__stack, {
     text: text
-  })
+  }, [], __run.callRecord?.argTags)
   const __overridden = __takeArgOverrides(__ctx, __stack, ["text"]);
   if (__overridden !== undefined) {
     text = __stack.args["text"];
@@ -780,14 +780,13 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__stack.locals.shown = await __call(__run, displayImage, {
+const [__value, __valueTags] = await __callWithTags(__run, displayImage, {
             type: "positional",
-            args: [`/tmp/chart.png`],
-            tags: __callTags
+            args: [`/tmp/chart.png`]
           });
+__stack.locals.shown = __value;
 if (__shadow.on) {
-            __setTagsAt(__stack.locals, "shown", __callTags?.result)
+            __setTagsAt(__stack.locals, "shown", __valueTags)
           }
 if (hasInterrupts(__stack.locals.shown)) {
             runner.halt({
@@ -802,14 +801,13 @@ if (isAborted(__stack.locals.shown)) {
         });
         await runner.handle(2, __run, async (__run: __Run, __data: any) => approve(), async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
-const __callTags = (__shadow.on ? ({}) : (undefined));
-__stack.locals.opened = await __call(__run, openUrl, {
+const [__value, __valueTags] = await __callWithTags(__run, openUrl, {
               type: "positional",
-              args: [`https://example.com`],
-              tags: __callTags
+              args: [`https://example.com`]
             });
+__stack.locals.opened = __value;
 if (__shadow.on) {
-              __setTagsAt(__stack.locals, "opened", __callTags?.result)
+              __setTagsAt(__stack.locals, "opened", __valueTags)
             }
 if (hasInterrupts(__stack.locals.opened)) {
               runner.halt({

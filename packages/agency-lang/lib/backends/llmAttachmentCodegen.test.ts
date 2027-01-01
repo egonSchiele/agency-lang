@@ -18,8 +18,8 @@ describe("llm() multimodal codegen", () => {
     // The list may be wrapped in `__literalTags(...)`, which returns it.
     expect(out).toMatch(/prompt:\s*(__literalTags\()?\[/);
     // The image()/file() builder calls survive inside the array.
-    expect(out).toContain("__call(__run, image");
-    expect(out).toContain("__call(__run, file");
+    expect(out).toContain("__callWithTags(__run, image");
+    expect(out).toContain("__callWithTags(__run, file");
   });
 
   it("still compiles a plain-string prompt unchanged", () => {

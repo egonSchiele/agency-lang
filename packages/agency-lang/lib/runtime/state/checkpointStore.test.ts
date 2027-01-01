@@ -1552,10 +1552,12 @@ describe("locators: every reader says where in the JSON it looked", () => {
     expect(cp.globalsLocation([])).toEqual({
       store: { mod: { x: 1 } },
       jsonPath: ["globals", "store"],
+      tagsJsonPath: ["globals", "tags"],
     });
     expect(cp.globalsLocation(["tool_0_abc"])).toEqual({
       store: { mod: { x: 2 } },
       jsonPath: [...ROOT, "1", "branches", "tool_0_abc", "globalsJSON", "store"],
+      tagsJsonPath: [...ROOT, "1", "branches", "tool_0_abc", "globalsJSON", "tags"],
     });
   });
 

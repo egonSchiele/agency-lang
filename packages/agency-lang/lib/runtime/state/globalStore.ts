@@ -4,7 +4,13 @@ import {
   toTaggedJSON,
   toTaggedRecord,
 } from "../revivers/index.js";
-import type { HeldSecret } from "./secretSearch.js";
+import {
+  eachSecretReferenceIn,
+  isSecretReference,
+  type HeldSecret,
+  type SecretReference,
+  type SecretValues,
+} from "./secretReferences.js";
 import type { SecretRecord } from "../secrets.js";
 import type { ObjectIds } from "../revivers/objectIds.js";
 import { isRuntimeModule } from "./runtimeRecords.js";
@@ -13,17 +19,12 @@ import { isRuntimeModule } from "./runtimeRecords.js";
 import { REDACTED } from "../redactForStatelog.js";
 import {
   objectRedaction,
-  eachSecretIn,
   restoreFieldTags,
-  secretFields,
-  secretMarkOf,
-  tagsAt,
-  withoutSecrets,
-  type SecretMark,
-  type SecretValues,
   setObjectRedaction,
   storedFieldTags,
+  storeWithTags,
   type FieldTags,
+  type TagRecord,
 } from "./shadowMetadata.js";
 
 export type GlobalStoreJSON = {
@@ -34,9 +35,12 @@ export type GlobalStoreJSON = {
   tags?: Record<string, FieldTags>;
 };
 
+/** Each secret's saved arguments, by module and then by name. */
+type SecretRecords = Record<string, Record<string, SecretRecord>>;
+
 export class GlobalStore {
-  private store: Record<string, Record<string, any>> = {};
-  private initializedModules: Set<string> = new Set();
+  protected store: Record<string, Record<string, any>> = {};
+  protected initializedModules: Set<string> = new Set();
 
   // The values `redact` was called on, for scrubbing log text. Text and
   // other primitives are kept by value in a Map under the __internal
@@ -86,9 +90,9 @@ export class GlobalStore {
       this.setRedactedObjectFlag();
       return;
     }
-    // A secret's text is never added to the saved list. It is already
-    // hidden in the logs (`hideSecretInLogs`).
-    if (typeof value === "string" && this.secretTexts.includes(value)) {
+    // A secret's value is never added to the saved list. It is already
+    // hidden in the logs, because the run holds it (`heldSecrets`).
+    if (this.holdsSecretValue(value)) {
       return;
     }
     if (this.isScrubbablePrimitive(value)) {
@@ -98,7 +102,7 @@ export class GlobalStore {
 
   private markerFor(value: unknown): string | true | undefined {
     if (this.isRef(value)) return objectRedaction(value);
-    if (typeof value === "string" && this.secretTexts.includes(value)) return true;
+    if (this.holdsSecretValue(value)) return true;
     return this.redactions(false)?.get(value);
   }
 
@@ -144,9 +148,9 @@ export class GlobalStore {
   redactedStringsIn(text: string): { value: string; label: string }[] {
     const map = this.redactions(false) ?? new Map<unknown, string | true>();
     const secrets: { value: string; label: string }[] = [];
-    for (const secret of this.secretTexts) {
-      if (!text.includes(secret)) continue;
-      secrets.push({ value: secret, label: REDACTED });
+    for (const { value } of this.held) {
+      if (!text.includes(value)) continue;
+      secrets.push({ value, label: REDACTED });
     }
     for (const [key, marker] of map) {
       if (typeof key !== "string" || key.length === 0 || !text.includes(key)) continue;
@@ -164,8 +168,8 @@ export class GlobalStore {
    * unaffected.
    */
   copyPrimitiveRedactionsInto(target: GlobalStore): void {
-    for (const text of this.secretTexts) {
-      target.hideSecretInLogs(text);
+    for (const secret of this.held) {
+      target.holdSecret(secret);
     }
     const map = this.redactions(false);
     if (map === undefined) return;
@@ -178,33 +182,26 @@ export class GlobalStore {
    * Cheap "is anything redacted?" check so statelog can skip installing a
    * redaction replacer entirely when nothing is (the common case).
    */
-  hasAnyTags(): boolean {
-    if (this.hasDurableObjectTagFlag() || this.secretTexts.length > 0) return true;
+  hasAnyRedaction(): boolean {
+    if (this.hasRedactedObjectFlag() || this.held.length > 0) return true;
     const map = this.redactions(false);
     return map !== undefined && map.size > 0;
   }
 
   /** True when an object has been redacted in this store or in a branch that
    * joined it. Serialized under __internal, so it survives clone/fromJSON. */
-  hasDurableObjectTagFlag(): boolean {
+  hasRedactedObjectFlag(): boolean {
     return this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.OBJECT_REDACTION_FLAG_KEY) === true;
   }
 
-  private setRedactedObjectFlag(): void {
-    this.setDurableObjectTagFlag();
-  }
-
-  /** Set the durable-object-tag presence flag. Monotonic (never reset —
+  /** Record that an object has been redacted. Monotonic (never reset —
    * over-approximating costs one redaction pass, under-approximating leaks);
    * OR'd into the parent store when a branch settles (see runBatch). */
-  setDurableObjectTagFlag(): void {
+  setRedactedObjectFlag(): void {
     this.set(GlobalStore.INTERNAL_MODULE, GlobalStore.OBJECT_REDACTION_FLAG_KEY, true);
   }
 
   get(moduleId: string, varName: string): any {
-    if (this.repeatPass !== undefined) {
-      return this.readDuringRepeatPass(moduleId, varName);
-    }
     return this.store[moduleId]?.[varName];
   }
 
@@ -212,17 +209,45 @@ export class GlobalStore {
 
   private static readonly SECRETS_KEY = "__secrets";
 
-  /** The text of each secret this store holds, for scrubbing the logs. It
-   *  is kept in memory only and never written to a checkpoint: the durable
-   *  list (`__redactions`) is saved as plain text. A restore rebuilds it
-   *  from the values it fills in (`fromJSON`). */
-  private secretTexts: string[] = [];
+  /** Each secret this store holds a value for, in the order they were
+   *  declared. It is the one list the log scrubber and the checkpoint
+   *  writer both read (`secretReferences.ts`). It is kept in memory only
+   *  and never written to a checkpoint. `fromJSON` builds it again from
+   *  the secrets' own globals. */
+  private held: HeldSecret[] = [];
 
-  /** Set on the copy of the globals a resume reads its secrets again on.
-   *  `results` holds the secrets read so far. */
-  private repeatPass: { results: SecretValues } | undefined;
+  heldSecrets(): HeldSecret[] {
+    return this.held;
+  }
 
-  private secretRecords(): Record<string, Record<string, SecretRecord>> {
+  /** Hold `secret`, in place of any value held for the same declaration. */
+  holdSecret(secret: HeldSecret): void {
+    if (secret.value.length === 0) return;
+    const at = this.held.findIndex(
+      (other) => other.module === secret.module && other.name === secret.name,
+    );
+    if (at === -1) {
+      this.held.push(secret);
+    } else {
+      this.held[at] = secret;
+    }
+  }
+
+  private holdsSecretValue(value: unknown): boolean {
+    return typeof value === "string" && this.held.some((secret) => secret.value === value);
+  }
+
+  /** The value of each held secret, for a `restore(cp)` inside the run:
+   *  the program already has its secrets and does not read them again. */
+  secretValues(): SecretValues {
+    const values: SecretValues = {};
+    for (const { module, name, value } of this.held) {
+      values[module] = { ...values[module], [name]: value };
+    }
+    return values;
+  }
+
+  private secretRecords(): SecretRecords {
     return this.store[GlobalStore.INTERNAL_MODULE]?.[GlobalStore.SECRETS_KEY] ?? {};
   }
 
@@ -232,133 +257,57 @@ export class GlobalStore {
     return this.secretRecords()[moduleId]?.[name];
   }
 
-  /** The files that declare a secret this run holds a value for. */
-  modulesWithSecrets(): string[] {
-    const records = this.secretRecords();
-    return Object.keys(records).filter((moduleId) =>
-      Object.keys(records[moduleId]).some((name) => records[moduleId][name].present),
-    );
-  }
-
   recordSecret(moduleId: string, name: string, record: SecretRecord): void {
     const records = { ...this.secretRecords() };
     records[moduleId] = { ...records[moduleId], [name]: record };
     this.set(GlobalStore.INTERNAL_MODULE, GlobalStore.SECRETS_KEY, records);
   }
 
-  /** The declarations in a stored checkpoint whose call gave a string. */
-  static presentSecretsIn(json: GlobalStoreJSON): SecretMark[] {
-    const records: Record<string, Record<string, SecretRecord>> = json.store?.[
-      GlobalStore.INTERNAL_MODULE
-    ]?.[GlobalStore.SECRETS_KEY] ?? {};
-    const present: SecretMark[] = [];
-    for (const module of Object.keys(records)) {
-      for (const name of Object.keys(records[module] ?? {})) {
+  /** The files that declare a secret this run holds a value for, in the
+   *  order their first secret was declared. */
+  modulesWithSecrets(): string[] {
+    return GlobalStore.modulesWithSecretsIn(this.secretRecords());
+  }
+
+  private static modulesWithSecretsIn(records: SecretRecords): string[] {
+    return Object.keys(records).filter((moduleId) =>
+      Object.keys(records[moduleId] ?? {}).some((name) => records[moduleId][name]?.present),
+    );
+  }
+
+  /** The record of every secret's arguments in a stored checkpoint, or
+   *  undefined when it has none. */
+  static secretRecordsIn(json: GlobalStoreJSON): SecretRecords | undefined {
+    return json.store?.[GlobalStore.INTERNAL_MODULE]?.[GlobalStore.SECRETS_KEY];
+  }
+
+  /** The declarations in a stored checkpoint whose call gave a string, in
+   *  the order they were declared. */
+  static presentSecretsIn(json: GlobalStoreJSON): { module: string; name: string }[] {
+    const records = GlobalStore.secretRecordsIn(json) ?? {};
+    const present: { module: string; name: string }[] = [];
+    for (const module of GlobalStore.modulesWithSecretsIn(records)) {
+      for (const name of Object.keys(records[module])) {
         if (records[module][name]?.present === true) present.push({ module, name });
       }
     }
     return present;
   }
 
-  /** The values this run holds for `marks`, for a `restore(cp)` inside the
-   *  run: the program already has its secrets and does not read them again. */
-  secretValuesFor(marks: SecretMark[]): SecretValues {
-    const values: SecretValues = {};
-    for (const { module, name } of marks) {
-      const value = this.store[module]?.[name];
-      if (typeof value !== "string") {
-        throw new Error(
-          `The checkpoint holds the secret ${name} from ${module}, and this run has no value for it.`,
-        );
-      }
-      values[module] = { ...values[module], [name]: value };
-    }
-    return values;
-  }
-
-  /** Each secret this run holds a value for, by name. A checkpoint is
-   *  searched for these texts before it is kept (`secretSearch.ts`). */
-  heldSecrets(): HeldSecret[] {
-    const held: HeldSecret[] = [];
-    const records = this.secretRecords();
-    for (const moduleId of Object.keys(records)) {
-      for (const name of Object.keys(records[moduleId])) {
-        const text = this.store[moduleId]?.[name];
-        if (records[moduleId][name].present && typeof text === "string") {
-          held.push({ name, text });
-        }
-      }
-    }
-    return held;
-  }
-
-  /** Keep a secret's text out of the logs, without saving the text. */
-  hideSecretInLogs(text: string): void {
-    if (text.length > 0 && !this.secretTexts.includes(text)) {
-      this.secretTexts.push(text);
-    }
-  }
-
-  /** Start reading secrets again on this copy of a checkpoint's globals.
-   *  Until a secret is read again, any read of it throws. */
-  beginRepeatPass(): void {
-    this.repeatPass = { results: {} };
-  }
-
-  /** The secrets read again, for the restore to fill in. */
-  endRepeatPass(): SecretValues {
-    const results = this.repeatPass?.results ?? {};
-    this.repeatPass = undefined;
-    return results;
-  }
-
-  /** Record the value a secret's call gave during a resume. */
-  resolveSecret(mark: SecretMark, value: string): void {
-    if (this.repeatPass === undefined) {
-      throw new Error(`The secret ${mark.name} was read again outside a resume.`);
-    }
-    const results = this.repeatPass.results;
-    results[mark.module] = { ...results[mark.module], [mark.name]: value };
-    this.hideSecretInLogs(value);
-  }
-
-  /**
-   * A read of a global while a resume reads its secrets again. The copy
-   * holds null wherever a secret was. A location whose secret has been read
-   * again gets its value here. A location whose secret has not been read
-   * yet stops the resume: the function would otherwise see null where the
-   * first run saw the secret.
-   */
-  private readDuringRepeatPass(moduleId: string, varName: string): any {
-    const record = this.store[moduleId];
-    if (record === undefined || moduleId === GlobalStore.INTERNAL_MODULE) {
-      return record?.[varName];
-    }
-    const results = this.repeatPass!.results;
-    const valueOf = (mark: SecretMark): string => {
-      const value = results[mark.module]?.[mark.name];
-      if (typeof value !== "string") {
-        throw new Error(
-          `${varName} in ${moduleId} holds the secret ${mark.name}, which this resume has not ` +
-            `read again yet. A secret's function can read only the secrets declared before it.`,
-        );
-      }
-      return value;
-    };
-    const own = secretMarkOf(tagsAt(record, varName));
-    if (own !== undefined) {
-      record[varName] = valueOf(own);
-      return record[varName];
-    }
-    eachSecretIn(record[varName], (container, name, mark) => {
-      container[name] = valueOf(mark);
-    });
-    return record[varName];
-  }
-
   set(moduleId: string, varName: string, value: any): void {
     if (!this.store[moduleId]) this.store[moduleId] = {};
     this.store[moduleId][varName] = value;
+  }
+
+  /** `set` for runtime code, which has to say what tags the new value has.
+   *  Generated code calls `set` and writes the tags on the next line. */
+  setWithTags(
+    moduleId: string,
+    varName: string,
+    value: unknown,
+    tags: TagRecord | undefined,
+  ): void {
+    storeWithTags(this.moduleRecord(moduleId), varName, value, tags);
   }
 
   isInitialized(moduleId: string): boolean {
@@ -419,9 +368,7 @@ export class GlobalStore {
     const store: GlobalStoreJSON["store"] = {};
     for (const moduleId of Object.keys(contents.store ?? {})) {
       const ownIds = isRuntimeModule(moduleId) ? undefined : ids;
-      // A global that holds a secret is written as null (`withoutSecrets`).
-      const record = withoutSecrets(contents.store[moduleId], contents.tags?.[moduleId]);
-      store[moduleId] = toTaggedRecord(record, ownIds);
+      store[moduleId] = toTaggedRecord(contents.store[moduleId], ownIds);
     }
     return { ...toTaggedJSON({ ...contents, store: {} }), store };
   }
@@ -480,18 +427,24 @@ export class GlobalStore {
 
   static fromJSON(json: GlobalStoreJSON): GlobalStore {
     const gs = new GlobalStore();
-    gs.store = json.store || {};
-    gs.initializedModules = new Set(json.initializedModules || []);
-    for (const moduleId of Object.keys(json.tags ?? {})) {
-      const record = gs.moduleRecord(moduleId);
-      restoreFieldTags(record, json.tags![moduleId]);
-      // A global that holds a secret is hidden in the logs again. Every
-      // secret is in a global, at least the one it was declared as.
-      for (const { name } of secretFields(json.tags![moduleId])) {
-        if (typeof record[name] === "string") gs.hideSecretInLogs(record[name]);
-      }
-    }
+    gs.load(json);
     return gs;
+  }
+
+  /** Take the contents of `json`, whose values are live. */
+  protected load(json: GlobalStoreJSON): void {
+    this.store = json.store || {};
+    this.initializedModules = new Set(json.initializedModules || []);
+    for (const moduleId of Object.keys(json.tags ?? {})) {
+      restoreFieldTags(this.moduleRecord(moduleId), json.tags![moduleId]);
+    }
+    // The store holds each secret whose own global has its value. A
+    // checkpoint that has not been given its secrets back has a reference
+    // there (`secretReferences.ts`), and then nothing is held.
+    for (const { module, name } of GlobalStore.presentSecretsIn(json)) {
+      const value = this.store[module]?.[name];
+      if (typeof value === "string") this.holdSecret({ module, name, value });
+    }
   }
 
   /**
@@ -513,8 +466,88 @@ export class GlobalStore {
    * variant — but for typical agent programs the clone is microseconds.
    */
   clone(): GlobalStore {
-    const copy = GlobalStore.fromJSON(this.toJSON());
-    for (const text of this.secretTexts) copy.hideSecretInLogs(text);
+    return GlobalStore.fromJSON(this.toJSON());
+  }
+}
+
+/**
+ * The globals a resume reads its secrets again on: a copy of the
+ * checkpoint's globals, thrown away once the secrets are read
+ * (`initStaticsForResume` in lib/runtime/resumeSetup.ts).
+ *
+ * The copy still has a reference wherever a secret's value was
+ * (`secretReferences.ts`). A secret's function may read a global that held
+ * an earlier secret:
+ *
+ *     secret FIRST = readFirst() with approve
+ *     secret SECOND = readSecond() with approve     // readSecond reads FIRST
+ *
+ * So a read here gives the new value of a secret that has been read again,
+ * and stops the resume for one that has not. Without that, `readSecond`
+ * would see a reference where the first run saw the key.
+ *
+ * The run's ordinary store has no such check. It never holds a reference:
+ * a checkpoint is given its values back before it is restored.
+ *
+ * It is in this file because a class must be loaded before one that extends
+ * it, and the files that use this one are part of an import cycle with
+ * `GlobalStore`.
+ */
+export class ResumeGlobalStore extends GlobalStore {
+  /** The secrets read again so far. A copy made for a fork branch shares
+   *  this record, so the branch follows the same rule. */
+  private read: SecretValues = {};
+
+  /** `json` is a checkpoint's globals with live values
+   *  (`reviveNative(checkpoint.globals)`). */
+  static fromCheckpoint(json: GlobalStoreJSON): ResumeGlobalStore {
+    const store = new ResumeGlobalStore();
+    store.load(json);
+    return store;
+  }
+
+  /** Record the value a secret's call gave during this resume. */
+  secretRead(secret: HeldSecret): void {
+    this.read[secret.module] = { ...this.read[secret.module], [secret.name]: secret.value };
+    this.holdSecret(secret);
+  }
+
+  /** The secrets read again, for the restore to put back. */
+  valuesRead(): SecretValues {
+    return this.read;
+  }
+
+  private valueOf(reference: SecretReference, moduleId: string, varName: string): string {
+    const value = this.read[reference.module]?.[reference.name];
+    if (typeof value !== "string") {
+      throw new Error(
+        `${varName} in ${moduleId} holds the secret ${reference.name}, which this resume has not ` +
+          `read again yet. A secret's function can read only the secrets declared before it.`,
+      );
+    }
+    return value;
+  }
+
+  override get(moduleId: string, varName: string): any {
+    const record = this.store[moduleId];
+    if (record === undefined || moduleId === GlobalStore.INTERNAL_MODULE) {
+      return record?.[varName];
+    }
+    const held = record[varName];
+    if (isSecretReference(held)) {
+      record[varName] = this.valueOf(held, moduleId, varName);
+      return record[varName];
+    }
+    eachSecretReferenceIn(held, (container, name, reference) => {
+      container[name] = this.valueOf(reference, moduleId, varName);
+    });
+    return held;
+  }
+
+  override clone(): ResumeGlobalStore {
+    const copy = ResumeGlobalStore.fromCheckpoint(this.toJSON());
+    copy.read = this.read;
+    for (const secret of this.heldSecrets()) copy.holdSecret(secret);
     return copy;
   }
 }

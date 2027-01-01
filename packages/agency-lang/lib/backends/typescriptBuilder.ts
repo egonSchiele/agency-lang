@@ -24,6 +24,7 @@ import {
   ScopeType,
   SplatExpression,
   TypeAlias,
+  VariableNameLiteral,
   VariableType,
 } from "../types.js";
 import path from "path";
@@ -155,7 +156,7 @@ function coarseKindFor(typeHint: VariableType): CoarseKind | null {
   }
   return null;
 }
-import { printTs } from "../ir/prettyPrint.js";
+import { frameRecordCode, printTs } from "../ir/prettyPrint.js";
 import type { TsNode, TsObjectEntry, TsParam, TsTemplatePart } from "../ir/tsIR.js";
 import { collectAliasNames, type CompilationUnit } from "../compilationUnit.js";
 import type { Splice } from "../types/splice.js";
@@ -183,14 +184,7 @@ import {
 } from "./typescriptBuilder/finalizeCodegen.js";
 import { PipeChainEmitter } from "./typescriptBuilder/pipeChainEmitter.js";
 import { AssignmentEmitter, type AssignmentTarget } from "./typescriptBuilder/assignmentEmitter.js";
-import {
-  callTags,
-  compoundAssignWithTags,
-  literalWithFieldTags,
-  matchExitTags,
-  returnTagsLine,
-  successWithValueTags,
-} from "./typescriptBuilder/tagEmitter.js";
+import { ValueTags, type CompiledValue, type TagLocation } from "./typescriptBuilder/valueTags.js";
 import {
   assembleSections,
   displayModuleId,
@@ -202,6 +196,24 @@ const DEFAULT_PROMPT_NAME = "__promptVar";
 
 /** Where the reply of an `llm()` call goes when the program assigns it to
  *  nothing, as in `return llm("hi")`. */
+/** What a call compiles to (`TypeScriptBuilder.callKind`). */
+type CallKind =
+  | "fork"
+  | "failure"
+  | "throw"
+  | "emit"
+  | "objectRest"
+  | "llm"
+  | "graphNode"
+  | "host"
+  | "direct"
+  | "dispatch";
+
+/** A value that is new, and so has no tags. */
+function untagged(value: TsNode): CompiledValue {
+  return { get: [], value, tags: null };
+}
+
 function promptTarget(scope: ScopeType): AssignmentTarget {
   return { scope, variableName: DEFAULT_PROMPT_NAME };
 }
@@ -328,6 +340,7 @@ export class TypeScriptBuilder {
   private tracking: DestructiveTracking;
   private pipes: PipeChainEmitter;
   private assigns: AssignmentEmitter;
+  private tags: ValueTags;
   private finalize: FinalizeCodegen;
 
   // Config
@@ -442,8 +455,21 @@ export class TypeScriptBuilder {
       buildAssignmentLhs: (scope, varName, accessChain) =>
         this.assigns.lhs(scope, varName, accessChain),
       buildStateConfig: () => this.buildStateConfig(),
+      compileValue: (n) => this.compileValue(n),
+      targetLocation: (target) => this.tags.targetLocation(target),
       zodSchemaFor: (t) => this.zodSchemaFor(t),
       scopes: this.scopes,
+    });
+    this.tags = new ValueTags({
+      processNode: (n) => this.processNode(n),
+      processAssignTarget: (n) => this.processAssignTarget(n),
+      variableLocation: (variable) => this.variableLocation(variable),
+      targetVariableLocation: (target) =>
+        this.isLoopVar(target.variableName)
+          ? null
+          : this.frameLocation(target.scope!, target.variableName, target.blockDepth ?? 0),
+      targetPrefix: (target, chain) =>
+        this.assigns.lhs(target.scope!, target.variableName, chain, target.blockDepth ?? 0),
     });
     this.assigns = new AssignmentEmitter({
       moduleId,
@@ -451,6 +477,7 @@ export class TypeScriptBuilder {
       buildCallDescriptor: (call) => this.buildCallDescriptor(call),
       buildStateConfig: () => this.buildStateConfig(),
       resolveBlockFrameVar: (blockDepth: number) => this.scopes.blockFrameVar(blockDepth),
+      tags: () => this.tags,
       isLoopVar: (name: string) => this.isLoopVar(name),
       statementTemp: (name: string) => this.statementTemp(name),
     });
@@ -629,6 +656,9 @@ export class TypeScriptBuilder {
     const partition = partitionProgram(program, {
       processNode: (n) => this.processNode(n),
       processNodeInGlobalInit: (n) => this.processNodeInGlobalInit(n),
+      compileValueInGlobalInit: (n, position) => this.compileValueInGlobalInit(n, position),
+      secretCallInGlobalInit: (n) => this.secretCallInGlobalInit(n),
+      tags: this.tags,
       buildHandlerArrow: (h) => this.buildHandlerArrow(h),
       isTopLevelDeclaration: (n) => this.names.isTopLevelDeclaration(n),
       moduleId: this.moduleId,
@@ -650,7 +680,6 @@ export class TypeScriptBuilder {
       staticInitStatements: partition.staticInitStatements,
       globalInitStatements: partition.globalInitStatements,
       topLevelCallbackStatements: partition.topLevelCallbackStatements,
-      secretCallDeclarations: partition.secretCallDeclarations,
       secretRestoreStatements: partition.secretRestoreStatements,
       generatedStatements: this.generatedStatements,
       alwaysScopeRegistrations: this.alwaysScopeRegistrations,
@@ -1145,28 +1174,40 @@ export class TypeScriptBuilder {
   }
 
   private processAgencyObject(node: AgencyObject): TsNode {
+    return this.tags.literal(node, this.plainLiteral(node));
+  }
+
+  private processAgencyArray(node: AgencyArray): TsNode {
+    return this.tags.literal(node, this.plainLiteral(node));
+  }
+
+  /** A record or list literal with nothing around it. The literals nested
+   *  in it are plain too: the one wrapper `ValueTags.literal` puts around
+   *  the outermost literal tags the fields of all of them. */
+  private plainLiteral(node: AgencyObject | AgencyArray): TsNode {
+    const value = (inner: Expression): TsNode =>
+      inner.type === "agencyObject" || inner.type === "agencyArray"
+        ? this.plainLiteral(inner)
+        : this.processNode(inner);
+    if (node.type === "agencyArray") {
+      return ts.arr(
+        node.items.map((item) =>
+          item.type === "splat" ? ts.spread(this.processNode(item.value)) : value(item),
+        ),
+      );
+    }
     const entries = node.entries.map((entry): TsObjectEntry => {
       if ("type" in entry && entry.type === "splat") {
         return ts.setSpread(this.processNode(entry.value));
       }
       const kv = entry as AgencyObjectKV;
       if (kv.computedKey) {
-        return ts.setComputed(this.processNode(kv.computedKey), this.processNode(kv.value));
+        return ts.setComputed(this.processNode(kv.computedKey), value(kv.value));
       }
       const keyCode = kv.key.replace(/"/g, '\\"');
-      return ts.set(`"${keyCode}"`, this.processNode(kv.value));
+      return ts.set(`"${keyCode}"`, value(kv.value));
     });
-    return literalWithFieldTags(ts.obj(entries));
-  }
-
-  private processAgencyArray(node: AgencyArray): TsNode {
-    const items = node.items.map((item) => {
-      if (item.type === "splat") {
-        return ts.spread(this.processNode(item.value));
-      }
-      return this.processNode(item);
-    });
-    return literalWithFieldTags(ts.arr(items));
+    return ts.obj(entries);
   }
 
   private generateLiteral(literal: Literal): TsNode {
@@ -1180,15 +1221,6 @@ export class TypeScriptBuilder {
       case "multiLineString":
         return this.generateStringLiteralNode(literal.segments);
       case "variableName": {
-        // A function of `std::tag` changes the variable its caller named,
-        // and only a call written `tag(x, ...)` can say which one that is.
-        // Held in a variable or passed as a tool, it would do nothing.
-        if (literal.scope === "imported" && this.names.isStdTagFunction(literal.value)) {
-          throw new Error(
-            `'${literal.value}' is a function of std::tag and can only be called directly, as in ${literal.value}(x). ` +
-              `It cannot be stored in a variable, passed as an argument or given to a model as a tool.`,
-          );
-        }
         const importedOrUnknownScope = literal.scope === "imported" || !literal.scope;
         // A builtin name (e.g. `color`) is only the *fallback* meaning of the
         // identifier. A real binding — a parameter, local, etc. — with a
@@ -1254,7 +1286,7 @@ export class TypeScriptBuilder {
               ts.scopedVar(literal.value, this.matchValFrameScope(), this.moduleId),
             ]);
           }
-          return isLoopVar ? this.loopVarRead(literal.value) : ts.id(literal.value);
+          return ts.id(literal.value);
         }
         const blockFrameVar =
           literal.scope === "block" || literal.scope === "blockArgs"
@@ -1303,7 +1335,12 @@ export class TypeScriptBuilder {
     return ts.template(parts);
   }
 
-  private processValueAccess(node: ValueAccess, asLValue = false): TsNode {
+  private processValueAccess(
+    node: ValueAccess,
+    asLValue = false,
+    // For a chain that ends in a call: that call gives `[value, tags]`.
+    lastCallWithTags = false,
+  ): TsNode {
     let result = this.processNode(node.base);
     // If the base is a function call, await it before accessing properties/methods
     // on the result. Without this, chaining like getGreeting().trim() would call
@@ -1345,19 +1382,24 @@ export class TypeScriptBuilder {
         case "methodCall": {
           const fnCall = element.functionCall;
           const descriptor = this.buildCallDescriptor(fnCall);
-          const callArgs: TsNode[] = [result, ts.str(fnCall.functionName), descriptor];
+          const isLast = element === node.chain[node.chain.length - 1];
           result = this.awaitChainCall(
-            ts.call(ts.id("__callMethod"), [ts.runtime.run, ...callArgs]),
-            element === node.chain[node.chain.length - 1],
+            ts.runtimeMethodCall({
+              receiver: result,
+              name: fnCall.functionName,
+              descriptor,
+              withTags: isLast && lastCallWithTags,
+            }),
+            isLast,
           );
           break;
         }
         case "call": {
           const descriptor = this.buildCallDescriptor(element);
-          const callArgs: TsNode[] = [result, descriptor];
+          const isLast = element === node.chain[node.chain.length - 1];
           result = this.awaitChainCall(
-            ts.call(ts.id("__call"), [ts.runtime.run, ...callArgs]),
-            element === node.chain[node.chain.length - 1],
+            ts.runtimeCall({ callee: result, descriptor, withTags: isLast && lastCallWithTags }),
+            isLast,
           );
           break;
         }
@@ -1447,15 +1489,7 @@ export class TypeScriptBuilder {
       // parses `(__v) => (...)(args)` as an arrow whose body invokes
       // `__v(args)`, never running the IIFE.
       const assigned = ts.raw(`((__v) => (${this.str(setCall)}, __v))(${this.str(newValueExpr)})`);
-      return (
-        compoundAssignWithTags({
-          target: getNode,
-          read: this.str(getNode),
-          operator: node.operator,
-          right: rightNode,
-          assignment: this.str(assigned),
-        }) ?? assigned
-      );
+      return this.tags.compoundAssign(node, assigned);
     }
     // For a compound assignment (`x[i] += v`, `??=`, ...) the left operand is
     // also the assignment target, so it must stay a raw lvalue — never wrapped
@@ -1487,15 +1521,7 @@ export class TypeScriptBuilder {
     if (COMPOUND_ASSIGN_TO_BINARY[node.operator] === undefined) {
       return binOp;
     }
-    return (
-      compoundAssignWithTags({
-        target: leftNode,
-        read: this.str(leftNode),
-        operator: node.operator,
-        right: rightNode,
-        assignment: this.str(binOp),
-      }) ?? binOp
-    );
+    return this.tags.compoundAssign(node, binOp);
   }
 
   private processRegexMatchExpression(node: BinOpExpression): TsNode {
@@ -1521,6 +1547,77 @@ export class TypeScriptBuilder {
     );
   }
 
+  /**
+   * An expression compiled for a copy: an assignment, a `return`, the
+   * fallback of a `catch`. It gives the value and its tags together, so the
+   * copy can store both (valueTags.ts).
+   *
+   * A value that comes from a call is read in a line of its own, because
+   * the call returns the pair:
+   *
+   *     const [__value, __valueTags] = await __callWithTags(__run, readKey, { … });
+   *
+   * Every other expression has tags that can be read in place, or none.
+   */
+  private compileValue(
+    node: AgencyNode,
+    // Names the two constants. Top-level code shares one scope, so it
+    // passes names that carry the statement's position.
+    temp: (name: string) => string = (name) => this.statementTemp(name),
+  ): CompiledValue {
+    const call = this.callWithTags(node);
+    if (call === null) {
+      return this.tags.inPlace(node);
+    }
+    const value = temp("__value");
+    const tags = temp("__valueTags");
+    return {
+      get: [ts.constDecl(`[${value}, ${tags}]`, call)],
+      value: ts.id(value),
+      tags: ts.id(tags),
+    };
+  }
+
+  /**
+   * `node` as a call that gives `[value, tags]`, or null when `node` is not
+   * a call that can: a call to a TypeScript helper, an `llm()` call, or an
+   * expression that is not a call.
+   */
+  private callWithTags(node: AgencyNode): TsNode | null {
+    if (node.type === "functionCall") {
+      return this.callKind(node) === "dispatch" ? this.hostDirectOrDispatchCall(node, true) : null;
+    }
+    if (node.type === "valueAccess") {
+      const last = node.chain[node.chain.length - 1];
+      const endsInCall = last?.kind === "methodCall" || last?.kind === "call";
+      return endsInCall ? this.processValueAccess(node, false, true) : null;
+    }
+    if (node.type === "binOpExpression" && node.operator === "catch") {
+      return this.catchWithTags(node);
+    }
+    return null;
+  }
+
+  /**
+   * `result catch fallback`, giving the value with its tags. A success is
+   * unwrapped to its value, which has the tags of the success's `value`
+   * field. A failure gives the fallback, with the fallback's tags.
+   */
+  private catchWithTags(node: BinOpExpression): TsNode {
+    const fallback = this.compileValue(node.right);
+    const fallbackFn = ts.arrowFn(
+      [],
+      ts.statements([
+        ...fallback.get,
+        ts.return(ts.arr([fallback.value, fallback.tags ?? ts.id("undefined")])),
+      ]),
+      { async: true },
+    );
+    return ts.await(
+      ts.call(ts.id("__catchResultWithTags"), [this.processNode(node.left), fallbackFn]),
+    );
+  }
+
   private processPipeExpression(node: BinOpExpression): TsNode {
     const left = this.processNode(node.left);
     return this.pipes.bind(left, node.right);
@@ -1534,24 +1631,29 @@ export class TypeScriptBuilder {
    *  A call that paused on an interrupt returns the interrupts the same
    *  way. `__tryCall` passes them through unwrapped, and the code after it
    *  halts the scope, as it does for any tried call. */
-  private triedCallBody(node: TryExpression): TsNode {
-    if (node.call.type !== "functionCall" || node.call.functionName !== "llm") {
-      return this.processNode(node.call as AgencyNode);
+  private triedCallBody(node: TryExpression): { body: TsNode; withTags: boolean } {
+    if (node.call.type === "functionCall" && node.call.functionName === "llm") {
+      const body = ts.statements([
+        this.processLlmCall(promptTarget("local"), undefined, node.call, "return"),
+        ts.return(ts.scopedVar(DEFAULT_PROMPT_NAME, "local", this.moduleId)),
+      ]);
+      return { body, withTags: false };
     }
-    return ts.statements([
-      this.processLlmCall(promptTarget("local"), undefined, node.call, "return"),
-      ts.return(ts.scopedVar(DEFAULT_PROMPT_NAME, "local", this.moduleId)),
-    ]);
+    // A tried call that gives its tags with its value: `try` keeps them on
+    // the `value` field of the success it makes (`__tryCallWithTags`).
+    const call = this.callWithTags(node.call);
+    if (call !== null) {
+      return { body: call, withTags: true };
+    }
+    return { body: this.processNode(node.call as AgencyNode), withTags: false };
   }
 
   private processTryExpression(node: TryExpression): TsNode {
     if (node.call.type === "functionCall" && node.call.functionName === "throw") {
       throw new Error("Cannot use 'try' with 'throw' — throw always raises an error.");
     }
-    const args: TsNode[] = [
-      ts.raw("__run.log"),
-      ts.arrowFn([], this.triedCallBody(node), { async: true }),
-    ];
+    const tried = this.triedCallBody(node);
+    const args: TsNode[] = [ts.raw("__run.log"), ts.arrowFn([], tried.body, { async: true })];
     const scope = this.scopes.current();
     if (scope.type === "function") {
       const opts: Record<string, TsNode> = {
@@ -1585,7 +1687,7 @@ export class TypeScriptBuilder {
       }
       args.push(lifted);
     }
-    return ts.await(ts.call(ts.id("__tryCall"), args));
+    return ts.await(ts.call(ts.id(tried.withTags ? "__tryCallWithTags" : "__tryCall"), args));
   }
 
   /** The fourth argument of `__tryCall`, for a `try` the hoist pass marked
@@ -1716,11 +1818,44 @@ export class TypeScriptBuilder {
     return this.loopVars.includes(name);
   }
 
-  /** A read of a `for` loop's variable. It is a parameter of the loop body
-   *  and has no slot on a frame, so its tags are found on the round. */
-  private loopVarRead(name: string): TsNode {
-    const tagsHeldAt = Object.hasOwn(this.loopVarTags, name) ? this.loopVarTags[name] : undefined;
-    return { ...ts.id(name), tagsHeldAt };
+  /**
+   * Where a variable's value is held, which is where its tags are kept.
+   * This follows `generateLiteral`, which compiles the read of a variable.
+   * Null for a name that is not on a frame or in a module's globals: a
+   * static, an import, a builtin.
+   */
+  private variableLocation(variable: VariableNameLiteral): TagLocation | null {
+    const name = variable.value;
+    if (this.isLoopVar(name)) {
+      // A loop's variable is a parameter of the loop body and has no slot
+      // on a frame. Its tags are on the record of the round.
+      if (!Object.hasOwn(this.loopVarTags, name)) {
+        return null;
+      }
+      const held = this.loopVarTags[name];
+      return { container: ts.raw(held.container), key: ts.str(held.key) };
+    }
+    if (variable.scope === undefined || variable.scope === "imported") {
+      // The value of a `match` used as an expression (`generateLiteral`).
+      const isMatchValue = isMatchValName(name) && !BUILTIN_VARIABLES.includes(name);
+      return isMatchValue ? this.frameLocation(this.matchValFrameScope(), name, 0) : null;
+    }
+    return this.frameLocation(variable.scope, name, variable.blockDepth ?? 0);
+  }
+
+  /** The frame record, or the module's globals record, that holds the
+   *  variable `name` of this scope. */
+  private frameLocation(scope: ScopeType, name: string, blockDepth: number): TagLocation | null {
+    if (scope === "global") {
+      const record = ts.raw(`__run.globals.moduleRecord(${JSON.stringify(this.moduleId)})`);
+      return { container: record, key: ts.str(name) };
+    }
+    const blockFrameVar =
+      scope === "block" || scope === "blockArgs"
+        ? this.scopes.blockFrameVar(blockDepth)
+        : undefined;
+    const record = frameRecordCode(scope, blockFrameVar);
+    return record === null ? null : { container: ts.raw(record), key: ts.str(name) };
   }
 
   private processForLoopWithSteps(node: ForLoop): TsNode {
@@ -1876,7 +2011,8 @@ export class TypeScriptBuilder {
     if (this.insidePlainMatchExpr) {
       return ts.return(value);
     }
-    return ts.runnerExitMatch({ matchId: node.matchId, value, tags: matchExitTags(value) });
+    const tags = node.value ? this.tags.tagsOf(node.value) : null;
+    return ts.runnerExitMatch({ matchId: node.matchId, value, tags: this.tags.guarded(tags) });
   }
 
   /**
@@ -2477,8 +2613,8 @@ export class TypeScriptBuilder {
    * For Result-returning functions: emit a pinned checkpoint at function entry
    * and a preamble that applies arg overrides on restore (for result.retry()).
    */
-  /** `__storeArguments(__stack, { "name": name }, ["name"])`: puts the
-   *  arguments on the frame. The runtime decides, on a resume, which of the
+  /** `__storeArguments(__stack, { "name": name }, ["name"], argTags)`: puts
+   *  the arguments on the frame, each with the tags it was passed with. The runtime decides, on a resume, which of the
    *  passed and the saved value to keep (lib/runtime/storeArguments.ts). */
   private storeArguments(parameters: FunctionParameter[], storeOnFirstEntry: boolean): TsNode[] {
     if (parameters.length === 0) return [];
@@ -2490,9 +2626,9 @@ export class TypeScriptBuilder {
       ts.call(ts.id("__storeArguments"), [
         ts.id("__stack"),
         ts.obj(passed),
-        ...(firstEntryOnly.length > 0
-          ? [ts.arr(firstEntryOnly.map((param) => ts.str(param.name)))]
-          : []),
+        ts.arr(firstEntryOnly.map((param) => ts.str(param.name))),
+        // The tags each argument had in the caller (`CallRecord.argTags`).
+        ts.raw("__run.callRecord?.argTags"),
       ]),
     ];
   }
@@ -3043,12 +3179,57 @@ export class TypeScriptBuilder {
     return callNode;
   }
 
+  /**
+   * What a call compiles to. Every place that needs to know asks here, so
+   * the decision is made once.
+   *
+   * Only a `dispatch` call goes through the runtime's `__call`, and so only
+   * that kind can give back tags with its value (`compileValue`).
+   */
+  private callKind(node: FunctionCall): CallKind {
+    const name = node.functionName;
+    if ((name === "fork" || name === "race") && node.block) return "fork";
+    if (name === "failure" && this.scopes.current().type === "function") return "failure";
+    if (name === "throw") return "throw";
+    if (name === "_emit") return "emit";
+    if (name === OBJECT_REST_FN) return "objectRest";
+    if (name === "llm") return "llm";
+    if (this.names.isGraphNode(name)) return "graphNode";
+    if (this.isHostFunctionCall(node)) return "host";
+    return this.isDirectCall(node, mapFunctionName(name)) ? "direct" : "dispatch";
+  }
+
+  /** A call the expected-function lowering wrote (`buildHostFunctionCall`). */
+  private isHostFunctionCall(node: FunctionCall): boolean {
+    const hostCalls: string[] = Object.values(HOST_FUNCTION_CALLS);
+    return node.synthetic === true && hostCalls.includes(node.functionName);
+  }
+
+  /**
+   * True for a call that is emitted as a plain JavaScript call: a
+   * `__`-prefixed helper or a DIRECT_CALL_FUNCTIONS name.
+   *
+   * A `__` name that resolved to a local or a parameter is not a helper:
+   * it is a compiler temporary holding a function value (the async
+   * lowering snapshots a callee that way), so it is dispatched like any
+   * other call through a local. A DIRECT_CALL_FUNCTIONS name stays a
+   * direct call whatever the scope says, as it always has.
+   */
+  private isDirectCall(node: FunctionCall, functionName: string): boolean {
+    const callsFrameValue = node.scope === "local" || node.scope === "args";
+    return (
+      (functionName.startsWith("__") && !callsFrameValue) ||
+      this.names.isDirectCallFunction(functionName)
+    );
+  }
+
   private processFunctionCall(node: FunctionCall): TsNode {
-    if ((node.functionName === "fork" || node.functionName === "race") && node.block) {
+    const kind = this.callKind(node);
+    if (kind === "fork") {
       return this.processForkCall(node);
     }
 
-    if (node.functionName === "failure" && this.scopes.current().type === "function") {
+    if (kind === "failure") {
       // The options object is injected by position, so the call must always
       // reach it at the same arity. A user-written `failure(msg)` pads the
       // data slot with null, which failure() turns into {}. Without the pad, a
@@ -3075,14 +3256,14 @@ export class TypeScriptBuilder {
       ]);
     }
 
-    if (node.functionName === "throw") {
+    if (kind === "throw") {
       // throw("message") → throw new Error("message")
       const argNodes: TsNode[] = node.arguments.map((arg) => this.processCallArg(arg));
       const arg = argNodes.length > 0 ? argNodes[0] : ts.str("");
       return ts.throw(`new Error(${this.str(arg)})`);
     }
 
-    if (node.functionName === "_emit") {
+    if (kind === "emit") {
       const argNodes: TsNode[] = node.arguments.map((arg) => this.processCallArg(arg));
       const data = argNodes.length > 0 ? argNodes[0] : ts.id("undefined");
       // Wrap in `runner.hook(id, ...)` for substep-counter idempotency on
@@ -3093,16 +3274,16 @@ export class TypeScriptBuilder {
       });
     }
 
-    if (node.functionName === OBJECT_REST_FN) {
+    if (kind === "objectRest") {
       return ts.raw(this.buildObjectRestIIFE(node));
     }
 
-    if (node.functionName === "llm") {
+    if (kind === "llm") {
       // Standalone llm() call (not assigned to variable)
       return this.processLlmCall(promptTarget("local"), this.scopes.returnType(), node);
     }
 
-    if (this.names.isGraphNode(node.functionName)) {
+    if (kind === "graphNode") {
       if (this.scopes.current().type === "function") {
         throw new Error(
           `Cannot call graph node '${node.functionName}' from inside function '${(this.scopes.current() as any).functionName}'. Node transitions can only be made from within graph nodes.`,
@@ -3113,8 +3294,14 @@ export class TypeScriptBuilder {
       return this.generateNodeCallExpression(node);
     }
 
+    return this.hostDirectOrDispatchCall(node, false);
+  }
+
+  /** A `host`, `direct` or `dispatch` call. With `withTags`, a dispatch
+   *  call gives `[value, tags]` and not the value alone. */
+  private hostDirectOrDispatchCall(node: FunctionCall, withTags: boolean): TsNode {
     this.functionsUsed.add(node.functionName);
-    const callNode = this.generateFunctionCallExpression(node, "topLevelStatement");
+    const callNode = this.generateFunctionCallExpression(node, "topLevelStatement", { withTags });
 
     const mappedName = mapFunctionName(node.functionName);
     const isBuiltinFunction = mappedName !== node.functionName;
@@ -3128,7 +3315,7 @@ export class TypeScriptBuilder {
   private generateFunctionCallExpression(
     node: FunctionCall,
     context: "valueAccess" | "functionArg" | "topLevelStatement",
-    options?: { stateStack?: TsNode },
+    options?: { stateStack?: TsNode; withTags?: boolean },
   ): TsNode {
     const hostFunctionCall = this.buildHostFunctionCall(node);
     if (hostFunctionCall !== null) {
@@ -3140,17 +3327,7 @@ export class TypeScriptBuilder {
 
     const shouldAwait = context !== "valueAccess";
 
-    // __-prefixed helpers and DIRECT_CALL_FUNCTIONS: emit plain direct call.
-    // A `__` name that resolved to a local or a parameter is not a helper:
-    // it is a compiler temporary holding a function value (the async
-    // lowering snapshots a callee that way), so it is dispatched like any
-    // other call through a local. A DIRECT_CALL_FUNCTIONS name stays a
-    // direct call whatever the scope says, as it always has.
-    const callsFrameValue = node.scope === "local" || node.scope === "args";
-    if (
-      (functionName.startsWith("__") && !callsFrameValue) ||
-      this.names.isDirectCallFunction(functionName)
-    ) {
+    if (this.isDirectCall(node, functionName)) {
       return this.emitDirectFunctionCall(node, functionName, shouldAwait);
     }
 
@@ -3203,20 +3380,12 @@ export class TypeScriptBuilder {
     node: FunctionCall,
     functionName: string,
     shouldAwait: boolean,
-    options?: { stateStack?: TsNode },
+    options?: { stateStack?: TsNode; withTags?: boolean },
   ): TsNode {
-    this.refuseTagOnStatic(node, functionName);
-    const descriptor = this.buildCallDescriptor(node, this.names.isStdTagFunction(functionName));
+    const descriptor = this.buildCallDescriptor(node);
+    const callee = this.dispatchCallee(node, functionName);
 
-    const calleeBlockFrameVar =
-      node.scope === "block" || node.scope === "blockArgs"
-        ? this.scopes.blockFrameVar(node.blockDepth ?? 0)
-        : undefined;
-    const callee = node.scope
-      ? ts.scopedVar(functionName, node.scope, this.moduleId, calleeBlockFrameVar)
-      : ts.id(functionName);
-
-    const callExpr = ts.call(ts.id("__call"), [ts.runtime.run, callee, descriptor]);
+    const callExpr = ts.runtimeCall({ callee, descriptor, withTags: options?.withTags });
 
     // Async-fork sites need the branch's isolated stack visible to the
     // callee (so its checkpoints/handlers/etc. push/pop on the branch
@@ -3242,6 +3411,46 @@ export class TypeScriptBuilder {
     return shouldAwait ? ts.await(callExpr) : callExpr;
   }
 
+  /** The function a dispatch call calls: a name, or a variable that holds
+   *  a function. */
+  private dispatchCallee(node: FunctionCall, functionName: string): TsNode {
+    const calleeBlockFrameVar =
+      node.scope === "block" || node.scope === "blockArgs"
+        ? this.scopes.blockFrameVar(node.blockDepth ?? 0)
+        : undefined;
+    return node.scope
+      ? ts.scopedVar(functionName, node.scope, this.moduleId, calleeBlockFrameVar)
+      : ts.id(functionName);
+  }
+
+  /**
+   * The two parts of the call in `secret KEY = env(config.name)`: the
+   * function, and the record of its arguments. The runtime is given both
+   * and makes the call itself, so it can save the arguments and call with
+   * the saved copy (lib/runtime/secrets.ts).
+   *
+   * The record has no tags. It is saved in the checkpoint and used again
+   * on every resume, and a tag on an argument would not be.
+   */
+  private secretCallInGlobalInit(node: FunctionCall): { callee: TsNode; descriptor: TsNode } {
+    if (this.callKind(node) !== "dispatch") {
+      throw new Error(
+        `A secret must be the result of a call to an Agency function or an imported function. ` +
+          `${node.functionName} is not one.`,
+      );
+    }
+    this.insideGlobalInit = true;
+    try {
+      this.functionsUsed.add(node.functionName);
+      return {
+        callee: this.dispatchCallee(node, mapFunctionName(node.functionName)),
+        descriptor: this.buildCallDescriptor(node, { argTags: false }),
+      };
+    } finally {
+      this.insideGlobalInit = false;
+    }
+  }
+
   /**
    * Emit a plain direct function call: `f(arg1, arg2, blockArg?)`.
    * Context-injected builtins reuse this with `prependArgs =
@@ -3265,42 +3474,21 @@ export class TypeScriptBuilder {
 
     const call = $.id(functionName).call(argNodes).done();
     const awaited = shouldAwait ? ts.await(call) : call;
-    return functionName === "success" ? successWithValueTags(awaited, argNodes[0]) : awaited;
+    if (functionName !== "success") {
+      return awaited;
+    }
+    const first = node.arguments[0];
+    const value = first === undefined || first.type === "splat" ? undefined : first;
+    return this.tags.success(awaited, value?.type === "namedArgument" ? value.value : value);
   }
 
   /**
    * Build a CallType descriptor TsNode for an Agency function call.
    * Determines whether to emit positional or named call type based on arguments.
    */
-  /**
-   * `tag(FIXED, ...)` on a `static`. A static is a JavaScript variable shared
-   * by every run, not a field of an object, so it has no place to keep a
-   * tag. Without this the call would do nothing. `getTags` and `redact` are
-   * allowed: the first only reads, and the second also hides the value in
-   * the logs.
-   */
-  private refuseTagOnStatic(node: Pick<FunctionCall, "arguments">, functionName: string): void {
-    const tagFunction = this.names.stdTagFunctionName(functionName);
-    if (tagFunction === undefined || tagFunction === "getTags" || tagFunction === "redact") {
-      return;
-    }
-    const first = node.arguments[0];
-    const subject = first?.type === "namedArgument" ? first.value : first;
-    if (subject?.type === "variableName" && subject.scope === "static") {
-      throw new Error(
-        `${functionName}() cannot change the tags of the static '${subject.value}'. ` +
-          `A static is shared by every run and has no tags. Copy it into a 'const' or 'let' first.`,
-      );
-    }
-  }
-
   private buildCallDescriptor(
     node: Pick<FunctionCall, "arguments" | "block">,
-    // A call to a function of `std::tag`, which changes the variable passed
-    // as its first argument. Those functions are the only ones that reach
-    // into their caller, so they are found by where they were imported from
-    // and not by name: a program's own `def tag(...)` is an ordinary function.
-    isStdTagCall = false,
+    options: { argTags: boolean } = { argTags: true },
   ): TsNode {
     const args = node.arguments;
     const hasNamedArgs = args.some((a) => a.type === "namedArgument");
@@ -3337,11 +3525,7 @@ export class TypeScriptBuilder {
       if (node.block) {
         descriptor.blockArg = this.processBlockArgument(node);
       }
-      const tags = callTags({
-        positional: positionalNodes,
-        named: namedEntries,
-        subject: isStdTagCall ? positionalNodes[0] : undefined,
-      });
+      const tags = options.argTags ? this.tags.callTags(args) : null;
       if (tags !== null) {
         descriptor.tags = tags;
       }
@@ -3364,11 +3548,7 @@ export class TypeScriptBuilder {
       type: ts.str("positional"),
       args: ts.arr(argNodes),
     };
-    const tags = callTags({
-      positional: argNodes,
-      named: {},
-      subject: isStdTagCall ? argNodes[0] : undefined,
-    });
+    const tags = options.argTags ? this.tags.callTags(positionalArgs) : null;
     if (tags !== null) {
       descriptor.tags = tags;
     }
@@ -3481,6 +3661,7 @@ export class TypeScriptBuilder {
     let dataNode: TsNode;
     if (targetNode && targetNode.parameters.length > 0) {
       const entries: Record<string, TsNode> = {};
+      const fields: { name: string; value: Expression }[] = [];
       targetNode.parameters.forEach((p, i) => {
         // A goto may omit trailing arguments: leave the key out of data
         // so the node body sees undefined and applies its default.
@@ -3490,9 +3671,13 @@ export class TypeScriptBuilder {
         // a missing slot always belongs to a defaulted parameter.
         if (argNodes[i] !== undefined) {
           entries[p.name] = argNodes[i];
+          const passed = resolvedArgs[i];
+          if (passed.type !== "splat") {
+            fields.push({ name: p.name, value: passed });
+          }
         }
       });
-      dataNode = literalWithFieldTags(ts.obj(entries));
+      dataNode = this.tags.record(ts.obj(entries), fields);
     } else if (argNodes.length > 0) {
       const entries = $(ts.id(`__${functionName}NodeParams`))
         .map(ts.raw(`(k, i) => [k, [${argNodes.map((n) => this.str(n)).join(", ")}][i]]`))
@@ -3819,11 +4004,12 @@ export class TypeScriptBuilder {
         );
         return ts.statements([llmNode, ts.runnerHalt(ts.self(DEFAULT_PROMPT_NAME))]);
       }
-      const valueNode = this.processNode(node.value);
       if (this.isFinalizeInterceptedReturn(node.value)) {
-        return this.finalize.interceptedReturn(valueNode, (v) => ts.runnerHalt(v));
+        return this.finalize.interceptedReturn(this.processNode(node.value), (v) =>
+          ts.runnerHalt(v),
+        );
       }
-      return this.withReturnTags(valueNode, ts.runnerHalt(valueNode));
+      return this.returnWithTags(node.value, (value) => ts.runnerHalt(value));
     }
 
     if (this.isInsideGraphNode) {
@@ -3861,23 +4047,33 @@ export class TypeScriptBuilder {
         ts.functionReturn(this.maybeWrapReturnValidation(ts.self(DEFAULT_PROMPT_NAME))),
       ]);
     }
-    const valueNode = this.processNode(node.value);
     if (this.isFinalizeInterceptedReturn(node.value)) {
-      return this.finalize.interceptedReturn(valueNode, (v) =>
+      return this.finalize.interceptedReturn(this.processNode(node.value), (v) =>
         ts.functionReturn(this.maybeWrapReturnValidation(v)),
       );
     }
-    return this.withReturnTags(
-      valueNode,
-      ts.functionReturn(this.maybeWrapReturnValidation(valueNode)),
+    return this.returnWithTags(node.value, (value) =>
+      ts.functionReturn(this.maybeWrapReturnValidation(value)),
     );
   }
 
-  /** A function's or block's `return value`, after the line that hands
-   *  the tags of `value` to the caller (tagEmitter.ts). */
-  private withReturnTags(value: TsNode, returnStatement: TsNode): TsNode {
-    const tagsLine = returnTagsLine(value);
-    return tagsLine === null ? returnStatement : ts.statements([tagsLine, returnStatement]);
+  /**
+   * A function's or block's `return value`. The value is read with its
+   * tags, the tags go to the call this body is the body of, and then the
+   * body returns:
+   *
+   *     const [__value, __valueTags] = await __callWithTags(__run, readKey, { … });
+   *     if (__shadow.on) __returnTags(__run.callRecord, __valueTags);
+   *     return __value;
+   */
+  private returnWithTags(value: AgencyNode, makeReturn: (value: TsNode) => TsNode): TsNode {
+    const compiled = this.compileValue(value);
+    const lines = [...compiled.get];
+    if (compiled.tags !== null) {
+      lines.push(this.tags.returnLine(compiled.tags));
+    }
+    lines.push(makeReturn(compiled.value));
+    return lines.length === 1 ? lines[0] : ts.statements(lines);
   }
 
   /** In a finalize-bearing scope, a direct-call return must stop at the
@@ -4035,15 +4231,20 @@ export class TypeScriptBuilder {
    */
   private assignAndCheck(
     target: AssignmentTarget,
-    value: TsNode,
+    value: CompiledValue,
     checkValue: (valueRef: TsNode, isTemporary: boolean) => TsNode[],
   ): TsNode[] {
     const { scope, variableName, accessChain = [], blockDepth = 0 } = target;
-    const assign = (assigned: TsNode) =>
+    const assign = (assigned: CompiledValue) =>
       this.assigns.scopedAssign(scope!, variableName, assigned, accessChain, blockDepth);
     if (accessChain[accessChain.length - 1]?.kind === "slice") {
       const temp = this.statementTemp("__sliceValue");
-      return [ts.constDecl(temp, value), ...checkValue(ts.id(temp), true), assign(ts.id(temp))];
+      return [
+        ...value.get,
+        ts.constDecl(temp, value.value),
+        ...checkValue(ts.id(temp), true),
+        assign(untagged(ts.id(temp))),
+      ];
     }
     const varRef = this.assigns.lhs(scope!, variableName, accessChain, blockDepth);
     return [assign(value), ...checkValue(varRef, false)];
@@ -4053,7 +4254,7 @@ export class TypeScriptBuilder {
    *  this scope when the call paused or was aborted. */
   private assignCallResult(node: Assignment, value: AgencyNode): TsNode {
     return ts.statements(
-      this.assignAndCheck(node, this.processNode(value), (valueRef, isTemporary) => {
+      this.assignAndCheck(node, this.compileValue(value), (valueRef, isTemporary) => {
         const guard = this.assignmentInterruptGuard(valueRef, { bindOnAborted: !isTemporary });
         return guard ? [guard] : [];
       }),
@@ -4086,7 +4287,8 @@ export class TypeScriptBuilder {
           this.assigns.scopedAssign(
             node.scope!,
             variableName,
-            ts.raw(val),
+            // An answer to an interrupt is a new value, with no tags.
+            untagged(ts.raw(val)),
             node.accessChain,
             node.blockDepth ?? 0,
           ),
@@ -4121,7 +4323,7 @@ export class TypeScriptBuilder {
       return this.assigns.scopedAssign(
         node.scope!,
         variableName,
-        this.processNode(value),
+        this.compileValue(value),
         node.accessChain,
         node.blockDepth ?? 0,
       );
@@ -4243,7 +4445,8 @@ export class TypeScriptBuilder {
 
     return ts.statements([
       ts.assign(this.removedToolsSlot(), ts.binOp(this.removedToolsSlot(), "||", ts.arr([]))),
-      ...this.assignAndCheck(target, ts.await(runPromptCall), (replyRef) =>
+      // A model's reply is a new value, with no tags.
+      ...this.assignAndCheck(target, untagged(ts.await(runPromptCall)), (replyRef) =>
         this.llmInterruptCheck(replyRef, onInterrupt),
       ),
     ]);
@@ -4312,7 +4515,7 @@ export class TypeScriptBuilder {
         this.assigns.scopedAssign(
           assignTo.scope!,
           assignTo.variableName,
-          ts.methodCall(ts.threads.active(), "cloneMessages"),
+          untagged(ts.methodCall(ts.threads.active(), "cloneMessages")),
           assignTo.accessChain,
           assignTo.blockDepth ?? 0,
         ),
@@ -4494,6 +4697,15 @@ export class TypeScriptBuilder {
     return `((${params}) => __r)(${sourceJs})`;
   }
 
+  private compileValueInGlobalInit(node: AgencyNode, position: number): CompiledValue {
+    this.insideGlobalInit = true;
+    try {
+      return this.compileValue(node, (name) => `${name}_${position}`);
+    } finally {
+      this.insideGlobalInit = false;
+    }
+  }
+
   private processNodeInGlobalInit(node: AgencyNode): TsNode {
     this.insideGlobalInit = true;
     try {
@@ -4542,10 +4754,7 @@ export class TypeScriptBuilder {
       type: ts.str("positional"),
       args: ts.arr([ts.id("__data")]),
     });
-    const configObj = this.buildStateConfig();
-    const callArgs: TsNode[] = [ts.runtime.run, callee, descriptor];
-    if (configObj) callArgs.push(configObj);
-    const callExpr = ts.call(ts.id("__call"), callArgs);
+    const callExpr = ts.runtimeCall({ callee, descriptor, config: this.buildStateConfig() });
     return ts.arrowFn(
       [
         { name: "__run", typeAnnotation: "__Run" },

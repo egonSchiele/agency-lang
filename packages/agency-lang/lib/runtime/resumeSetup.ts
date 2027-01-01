@@ -155,7 +155,8 @@ export function applyRestoreOverrides(
       throw new Error(`Resume checkpoint contains invalid module id "${checkpoint.moduleId}"`);
     }
     for (const [name, value] of Object.entries(checkedOverrides(overrides.globals))) {
-      target.globals.set(checkpoint.moduleId, name, value);
+      // The override is a new value, so the tags of the old one go.
+      target.globals.setWithTags(checkpoint.moduleId, name, value, undefined);
     }
   }
 }

@@ -111,6 +111,26 @@ export function setTagsAt(
   entryFor(container).fields[name] = copyOf(record);
 }
 
+/**
+ * Store a value at a location together with its tags. Runtime code that
+ * writes a variable uses this and never a bare `container[key] = value`,
+ * which would leave the tags of the old value on the new one.
+ *
+ * Pass the tags the new value has: `undefined` for a value that is new, the
+ * tags of the place it was copied from for a copy.
+ */
+export function storeWithTags(
+  container: Record<string, unknown>,
+  key: string,
+  value: unknown,
+  tags: TagRecord | undefined,
+): void {
+  container[key] = value;
+  if (shadow.on) {
+    setTagsAt(container, key, tags);
+  }
+}
+
 /** The record to add a tag to at a location, made if it is not there. */
 export function tagsAtForWrite(container: object, key: string | number): TagRecord {
   shadow.on = true;

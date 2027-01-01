@@ -14,7 +14,9 @@ import {
   restoreFieldTags,
   setObjectRedaction,
   storedFieldTags,
+  storeWithTags,
   type FieldTags,
+  type TagRecord,
 } from "./shadowMetadata.js";
 
 export type GlobalStoreJSON = {
@@ -187,6 +189,17 @@ export class GlobalStore {
   set(moduleId: string, varName: string, value: any): void {
     if (!this.store[moduleId]) this.store[moduleId] = {};
     this.store[moduleId][varName] = value;
+  }
+
+  /** `set` for runtime code, which has to say what tags the new value has.
+   *  Generated code calls `set` and writes the tags on the next line. */
+  setWithTags(
+    moduleId: string,
+    varName: string,
+    value: unknown,
+    tags: TagRecord | undefined,
+  ): void {
+    storeWithTags(this.moduleRecord(moduleId), varName, value, tags);
   }
 
   isInitialized(moduleId: string): boolean {

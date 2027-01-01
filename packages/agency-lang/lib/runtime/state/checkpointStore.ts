@@ -132,8 +132,13 @@ export type LoopState = {
  *  JSON, so a reader can say what it found and where. */
 export type FrameAt = { frame: StateJSON; jsonPath: string[] };
 
-/** The globals a stack reads and where they are in the JSON. */
-export type GlobalsLocation = { store: Record<string, Record<string, any>>; jsonPath: string[] };
+/** The globals a stack reads and where they are in the JSON: `jsonPath` is
+ *  the values, by module, and `tagsJsonPath` their tags, by module. */
+export type GlobalsLocation = {
+  store: Record<string, Record<string, any>>;
+  jsonPath: string[];
+  tagsJsonPath: string[];
+};
 
 /** Which list a message appended to `thread` goes in. A thread whose
  *  last assistant message made tool calls that the messages after it do
@@ -769,7 +774,11 @@ export class Checkpoint implements SourceLocation {
   /** `globalsAt`, with where in the JSON that store is. */
   globalsLocation(branchPath: string[]): GlobalsLocation {
     const { globals, jsonPath } = this.globalsAlong(branchPath);
-    return { store: globals.store, jsonPath: [...jsonPath, "store"] };
+    return {
+      store: globals.store,
+      jsonPath: [...jsonPath, "store"],
+      tagsJsonPath: [...jsonPath, "tags"],
+    };
   }
 
   private globalsAlong(branchPath: string[]): { globals: GlobalStoreJSON; jsonPath: string[] } {

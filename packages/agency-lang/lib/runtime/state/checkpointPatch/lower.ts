@@ -153,19 +153,14 @@ export function resolve(
     case "setGlobal": {
       const store = resolveModule(edit.module, edit.branchPath, checkpoint, at);
       if (isRefusal(store)) return store;
-      const module = store.jsonPath.at(-1);
+      const variable = `${store.module}.${edit.name}`;
       return [
         {
           jsonPath: [...store.jsonPath, edit.name],
           value: toTaggedJSON(edit.value),
-          applied: `${module}.${edit.name} = ${JSON.stringify(edit.value)}`,
+          applied: `${variable} = ${JSON.stringify(edit.value)}`,
         },
-        // `store.jsonPath` ends `store, <module>`; the tags are beside `store`.
-        ...clearedTags(
-          json,
-          [...store.jsonPath.slice(0, -2), "tags", module!, edit.name],
-          `${module}.${edit.name}`,
-        ),
+        ...clearedTags(json, [...store.tagsPath, edit.name], variable),
       ];
     }
     case "setBranchResult": {

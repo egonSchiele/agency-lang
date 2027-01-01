@@ -8,6 +8,7 @@ import {
   type ParamChecks,
 } from "./paramChecks.js";
 import { failure } from "./result.js";
+import { storeWithTags, tagsAt } from "./state/shadowMetadata.js";
 
 /** One parameter of the function a decorator's block rebinds. */
 export type RebindSpec = {
@@ -76,7 +77,10 @@ export async function __rebindParameters(
   for (const entry of spec) {
     const value = bound[entry.name];
     const useDefault = value === UNSET && entry.defaultValue !== undefined;
-    frame.args[entry.name] = useDefault ? entry.defaultValue!() : value;
+    // A value taken from the record is a copy of that field, and keeps the
+    // field's tags. A default is a new value.
+    const tags = useDefault ? undefined : tagsAt(record, entry.name);
+    storeWithTags(frame.args, entry.name, useDefault ? entry.defaultValue!() : value, tags);
   }
   const checkedNames = spec.filter((entry) => entry.checked).map((entry) => entry.name);
   if (checkedNames.length > 0 && checks !== null) {

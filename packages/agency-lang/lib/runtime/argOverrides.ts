@@ -1,4 +1,5 @@
 import type { PendingArgOverrides } from "./state/context.js";
+import { storeWithTags } from "./state/shadowMetadata.js";
 
 export type PendingOverridesHolder = {
   _pendingArgOverrides?: PendingArgOverrides;
@@ -35,7 +36,8 @@ export function __takeArgOverrides(
   const overridden: string[] = [];
   for (const name of parameters) {
     if (!Object.hasOwn(pending.values, name)) continue;
-    frame.args[name] = pending.values[name];
+    // The override is a new value, so the tags of the old one go.
+    storeWithTags(frame.args, name, pending.values[name], undefined);
     overridden.push(name);
   }
   return overridden;

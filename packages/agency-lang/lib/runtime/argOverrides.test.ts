@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { __takeArgOverrides } from "./argOverrides.js";
+import { tagsAt, tagsAtForWrite } from "./state/shadowMetadata.js";
 
 const frame = () => ({ moduleId: "m.agency", scopeName: "plan", args: { spec: 1, note: "a" } });
 
@@ -42,5 +43,20 @@ describe("__takeArgOverrides", () => {
     expect(__takeArgOverrides(ctx, f, ["spec"])).toEqual([]);
     expect(f.args).toEqual({ spec: 1, note: "a" });
     expect(ctx._pendingArgOverrides).toBeUndefined();
+  });
+});
+
+describe("__takeArgOverrides and tags", () => {
+  it("removes the tags of a parameter it overrides, and keeps the others", () => {
+    const f = frame();
+    tagsAtForWrite(f.args, "spec").kind = "credential";
+    tagsAtForWrite(f.args, "note").source = "guide";
+    const ctx = {
+      _pendingArgOverrides: { moduleId: "m.agency", scopeName: "plan", values: { spec: 2 } },
+    };
+    __takeArgOverrides(ctx, f, ["spec", "note"]);
+    // The override is a new value. The old value's tags do not describe it.
+    expect(tagsAt(f.args, "spec")).toBeUndefined();
+    expect(tagsAt(f.args, "note")).toEqual({ source: "guide" });
   });
 });

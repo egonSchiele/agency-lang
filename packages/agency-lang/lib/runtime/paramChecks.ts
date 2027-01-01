@@ -6,6 +6,7 @@ import { __invalidArgument, describeValue } from "./invalidArgument.js";
 import { failure, isFailure, isSuccess } from "./result.js";
 import type { ResultFailure, ResultValue } from "./result.js";
 import { __validateType } from "./schema.js";
+import { storeWithTags, tagsAt } from "./state/shadowMetadata.js";
 import { __validateChainRecursive } from "./validateChain.js";
 import type { TypeValidationDescriptor } from "./validateChain.js";
 
@@ -86,7 +87,11 @@ export async function __checkParams(
     const raw = frame.args[name];
     const outcome = await check.validate(run, raw);
     if (isSuccess(outcome)) {
-      frame.args[name] = outcome.value;
+      // A check that hands back the value it was given leaves the parameter
+      // as it was, tags included. A check that made a new value (a parsed
+      // record, a coerced number) made something with no tags.
+      const tags = outcome.value === raw ? tagsAt(frame.args, name) : undefined;
+      storeWithTags(frame.args, name, outcome.value, tags);
       continue;
     }
     if (isFailure(outcome)) {

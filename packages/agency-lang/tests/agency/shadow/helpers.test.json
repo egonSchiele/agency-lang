@@ -1,0 +1,34 @@
+{
+  "tests": [
+    {
+      "nodeName": "helperTagsItsOwnParameter",
+      "input": "",
+      "expectedOutput": "{\"city\":{},\"record\":{},\"returned\":{\"marked\":true}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "loopTagsItsOwnVariable",
+      "input": "",
+      "expectedOutput": "{\"first\":{},\"second\":{\"byIndex\":true}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    },
+    {
+      "nodeName": "tagNeedsAPlace",
+      "input": "",
+      "expectedOutput": "\"failed\"",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ]
+    }
+  ]
+}

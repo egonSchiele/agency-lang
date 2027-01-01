@@ -70,14 +70,58 @@ const longer = first + "!"           // no tags
 const upper = first.toUpperCase()    // no tags
 ```
 
-Three limits to know:
+### A helper tags its own parameter
+
+A parameter is a variable of its own. So is a loop variable. Tagging one
+leaves the caller's variable alone:
+
+```ts
+def mark(value: string) {
+  tag(value, "marked", true)      // tags the parameter `value`
+}
+
+const city = "Rome"
+mark(city)
+getTags(city)                     // {}
+
+for (item in items) {
+  tag(item, "seen", true)         // tags the loop variable `item`
+}
+getTags(items[0])                 // {}
+```
+
+This is true for records too: `tag(record, ...)` inside a helper tags the
+helper's parameter, not the record.
+
+To tag from a helper, return the value and assign it. To tag a list item, name
+it by its index:
+
+```ts
+def marked(value: string): string {
+  tag(value, "marked", true)
+  return value
+}
+
+const city = marked("Rome")
+getTags(city)                     // { marked: true }
+
+tag(items[0], "seen", true)
+```
+
+### Limits
 
 - **List methods move values, not tags.** A tag on a list item stays at its
-  position. After `items.reverse()`, `items.sort()`, or `items.map(...)`, the
-  tags no longer match the values. Do not reorder a list whose items you have
-  tagged.
-- **A `static` variable cannot be tagged.** `tag` on one does nothing. Copy it
-  into a `const` or `let` first.
+  position. After `items.reverse()`, the tag that was on the first item is on
+  whatever value is first now. The same goes for `sort`, `map`, `filter` and
+  the rest. Do not reorder a list whose items you have tagged.
+- **A `static` variable cannot be tagged.** `tag` on one is a compile error.
+  Copy it into a `const` or `let` first.
+- **`tag` needs a place to put the tag.** Its first argument must be a
+  variable, a record field or a list item. `tag("text", ...)` and
+  `tag(compute(), ...)` return a failure.
+- **The functions of `std::tag` can only be called directly.** Storing one in
+  a variable (`const mark = tag`) or giving one to a model as a tool is a
+  compile error.
 - **TypeScript code does not see tags.** A value that passes through an
   imported TypeScript function comes back with no tags.
 
@@ -102,8 +146,11 @@ def callApi(apiKey: string) {
 copies like any other tag, so your own code can check `getTags(copy).redact`.
 It also adds the value to the list the logs hide. The logs go by that list,
 so every equal value is hidden in the logs, whichever variable holds it.
-Setting the tag yourself with `tag(x, "redact", true)` does not hide anything
-in the logs, and removing the tag does not show the value again.
+
+`tag(x, "redact", true)` does the same two things as `redact(x)`.
+
+Removing the tag does not show the value again. Once a value is on the list,
+it stays hidden for the rest of the run.
 
 Five limits to know:
 

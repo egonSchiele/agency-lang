@@ -6,13 +6,14 @@ import { _tag, _setTags, _getTags, _redact, _removeTag, _removeAllTags } from "a
 ```ts
 import { redact } from "std::tag"
 
-def hideSecret(apiKey: string) {
+def callApi(apiKey: string) {
   redact(apiKey)
+  return fetch("https://api.example.com", headers: { key: apiKey })
 }
 ```
 
-`redact` replaces a value with `[REDACTED]` in state logs.
-Pass a label to choose a different marker.
+`redact` replaces a value with `[REDACTED]` in state logs, wherever that value
+appears. Pass a label to choose a different marker.
 
 A tag belongs to a variable, a record field, or a list item, not to the value
 stored there. Two variables holding equal strings have separate tags. A copy
@@ -20,6 +21,10 @@ takes the tags with it: an assignment, a record or list literal, an argument,
 a returned variable. A computed value, such as an interpolated string, has
 no tags. List methods such as `sort` and `reverse` move values and leave
 the tags in place.
+
+A parameter and a loop variable are variables of their own. A helper that
+calls `tag(value, ...)` tags its own parameter, and the caller's variable is
+unchanged. Return the value from the helper to hand the tag back.
 
 Tags survive forks and checkpoint resume. Tags do not appear in ordinary JSON
 output. See the Tags and Redaction guide for the full rules.

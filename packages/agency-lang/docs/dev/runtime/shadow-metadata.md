@@ -117,13 +117,63 @@ A checkpoint edit that sets a variable (`setLocal`, `setArg`, `setGlobal`) also 
 
 ## Redaction is a separate list
 
-`redact(key)` sets a `redact` tag on `key`, and it also adds the value to the run's list of redacted values (`GlobalStore.markRedacted`). The statelog reads the list, not the tags: a log event holds values, and a value in a log has no variable to look up. So every equal string is hidden in the logs, and `tag(key, "redact", true)` on its own hides nothing.
+`redact(key)` sets a `redact` tag on `key`, and it also adds the value to the run's list of redacted values (`GlobalStore.markRedacted`). The statelog reads the list, not the tags: a log event holds values, and a value in a log has no variable to look up. So every equal string is hidden in the logs.
+
+`tag(key, "redact", true)` and `setTags(key, { redact: true })` do the same two things. Programs written before this design set the tag directly, and they must keep hiding their values.
+
+Removing the tag does not take the value off the list.
+
+## `std::tag` functions name a place
+
+A function of `std::tag` changes the variable its caller named, so its call carries `subject: [container, key]`. Three cases have no subject, and each is reported:
+
+| Call | What happens | Where |
+|---|---|---|
+| `tag(FIXED, ...)` on a `static` | compile error | `refuseTagOnStatic` in `typescriptBuilder.ts` |
+| `const mark = tag`, or `tools: [tag]` | compile error | the `variableName` case in `typescriptBuilder.ts` |
+| `tag("text", ...)`, `tag(compute(), ...)`, a call made by a model | the call returns a failure | `subjectToChange` in `lib/stdlib/tag.ts` |
+
+`getTags` with no subject returns `{}`. `redact` with no subject still hides the value in the logs.
+
+Before these checks, such a call tagged a throwaway location and returned the tags it had just lost.
+
+## Rules that must stay true
+
+Check these when changing anything here.
+
+1. **An assignment always writes tags**, even when it writes "none". If a route skips the write, the tags of the old value stay on a variable that holds a new one.
+2. **Tags are read before the assignment and written after it.** The value can mention the target (`node = node.next`).
+3. **A computed value has no tags.** Only a direct copy carries them. Do not add a route that carries tags through arithmetic, interpolation or a method call: the guide promises users it does not.
+4. **A program that sets no tag pays one boolean check per added line.** Every generated tag line is behind `__shadow.on`. The one exception is the `subject` of a `std::tag` call, because the first `tag()` is what turns `shadow.on` on.
+5. **A checkpoint of a program with no tags has no tag fields.**
+6. **Each call has its own `tagPass`.** A fork branch, a parallel branch and a nested call must not write into the enclosing function's.
+7. **Every route has a test in `tests/agency/shadow/`.** Global secrets (`global-secrets.md`) ride on these routes, so a route that drops tags is a dropped secret mark there.
+
+## Adding a way to copy a value
+
+A new statement or expression that moves a value from one place to another (a new kind of assignment, loop, block argument, or result wrapper) needs tag lines. Without them it clears the tags, which is safe but surprising.
+
+1. Find where the builder emits the write to the target.
+2. Get the tags of the source with `tagsOf(sourceNode)` from `tagEmitter.ts`. It returns null when the source cannot have tags.
+3. Write them with `writeTags(targetNode, tags)` after the assignment. Pass null to clear.
+4. If the value crosses a runtime function (as loops, `match` and fork do), pass the tags through that function as an argument, the way `runner.exitMatch` does. Do not store them on the value.
+5. Add a case to the matching file in `tests/agency/shadow/`, and a case to `resume.agency` if the value can be held across a pause.
+6. Run `make fixtures` and read the diff of one fixture to see the lines.
+
+## A known weak point
+
+`tagEmitter.ts` works on the generated TypeScript, not on the Agency AST. It recognises a call by the name of the runtime function in the emitted node (`__call`, `__callMethod`, `__catchResult`, `__nn`) and edits that node in place.
+
+If a later change wraps a call in something else, the emitter stops recognising it, treats it as a computed value, and clears the tags. Nothing fails at compile time. The tests in `tests/agency/shadow/` are what catch it.
+
+The durable fix is for the builder that creates a call node to label it, and for the emitter to read the label. That has not been done.
 
 ## Limits
 
-- **List methods do not move tags.** `sort`, `reverse`, `map`, `filter`, `push` of a tagged variable, and the rest are JavaScript methods. A tag stays at its index. The guide tells users not to reorder a list with tagged items.
+- **List methods do not move tags.** `sort`, `reverse`, `map`, `filter`, `push` of a tagged variable, and the rest are JavaScript methods. A tag stays at its index, so after a reorder it is on a different value. The guide tells users not to reorder a list with tagged items.
+- **A helper tags its own parameter.** `def mark(value) { tag(value, ...) }` leaves the caller's variable alone, and so does `tag(item, ...)` on a loop variable. Both follow from the rule, and both surprise people. The guide has a section on it.
 - **TypeScript code does not see tags.** A value returned by an imported TypeScript function has none.
-- **A `static` variable has no tags.** It is a JavaScript variable, not a field of an object, so there is no location to key on.
+- **A `static` variable has no tags.** It is a JavaScript variable shared by every run, not a field of an object, so there is no location to key on.
 - **A tool call made by a model carries no tags.** The arguments come from the model's reply.
 
 ## Cost

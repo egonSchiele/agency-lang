@@ -125,7 +125,8 @@ node tagApi(): any {
   const x = "mkey"
   setTags(x, { a: 1, b: 2 })
   removeTag(x, "a")
-  const literal = tag("rkey", "phase", "final")
+  const rkey = "rkey"
+  const literal = tag(rkey, "phase", "final")
   const record = { id: 1 }
   tag(record, "src", "upload")
   const sameShape = { id: 1 }

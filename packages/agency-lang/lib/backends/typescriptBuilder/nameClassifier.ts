@@ -1,3 +1,5 @@
+import path from "path";
+import { getStdlibDir } from "../../importPaths.js";
 import { declaredName } from "../../types/hole.js";
 import type { AgencyNode } from "../../types.js";
 import type { CompilationUnit } from "../../compilationUnit.js";
@@ -39,9 +41,14 @@ const STD_TAG_FUNCTIONS: readonly string[] = [
   "removeAllTags",
 ];
 
-/** True for the module path of `std::tag`, as written or as resolved. */
+/** True for the module path of `std::tag`: as written, or the stdlib's own
+ *  file. A program's own `stdlib/tag.agency` is not it. */
 function isStdTagModule(modulePath: string): boolean {
-  return modulePath === "std::tag" || /(^|[\\/])stdlib[\\/]tag\.(agency|js)$/.test(modulePath);
+  if (modulePath === "std::tag") {
+    return true;
+  }
+  const stdlibTag = path.join(getStdlibDir(), "tag");
+  return modulePath === `${stdlibTag}.agency` || modulePath === `${stdlibTag}.js`;
 }
 
 /**
@@ -61,17 +68,23 @@ export const TOP_LEVEL_DECLARATION_TYPES: ReadonlySet<string> = new Set([
   "newLine",
 ]);
 
-/** The local names of the `std::tag` functions an import brings in. */
-function stdTagLocalNames(importedNames: ImportNameType[]): string[] {
-  return importedNames.flatMap((nameType) => {
+/** The `std::tag` functions an import brings in: each local name, and the
+ *  name the function has in `std::tag`. */
+function stdTagLocalNames(importedNames: ImportNameType[]): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const nameType of importedNames) {
     if (nameType.type !== "namedImport") {
-      return [];
+      continue;
     }
-    return nameType.importedNames
-      .filter((name): name is string => typeof name === "string")
-      .filter((name) => STD_TAG_FUNCTIONS.includes(name))
-      .map((name) => (Object.hasOwn(nameType.aliases, name) ? nameType.aliases[name] : name));
-  });
+    for (const name of nameType.importedNames) {
+      if (typeof name !== "string" || !STD_TAG_FUNCTIONS.includes(name)) {
+        continue;
+      }
+      const local = Object.hasOwn(nameType.aliases, name) ? nameType.aliases[name] : name;
+      names[local] = name;
+    }
+  }
+  return names;
 }
 
 /**
@@ -90,14 +103,14 @@ export class NameClassifier {
   private readonly plainTsImportNames: Set<string>;
   private readonly agencyImportNames: Set<string>;
   private readonly graphNodeNames: Set<string>;
-  private readonly stdTagNames: string[] = [];
+  private readonly stdTagNames: Record<string, string> = {};
 
   constructor(private readonly compilationUnit: CompilationUnit) {
     this.plainTsImportNames = new Set<string>();
     this.agencyImportNames = new Set<string>();
     for (const stmt of compilationUnit.importStatements) {
       if (isStdTagModule(stmt.modulePath)) {
-        this.stdTagNames.push(...stdTagLocalNames(stmt.importedNames));
+        Object.assign(this.stdTagNames, stdTagLocalNames(stmt.importedNames));
       }
       const targetSet = stmt.isAgencyImport ? this.agencyImportNames : this.plainTsImportNames;
       for (const nameType of stmt.importedNames) {
@@ -121,7 +134,13 @@ export class NameClassifier {
   /** True if `name` is a function of `std::tag` in this module, under the
    *  name it was imported as. */
   isStdTagFunction(name: string): boolean {
-    return this.stdTagNames.includes(name);
+    return Object.hasOwn(this.stdTagNames, name);
+  }
+
+  /** The name in `std::tag` of the function imported as `name`, or
+   *  undefined when `name` is not one of them. */
+  stdTagFunctionName(name: string): string | undefined {
+    return Object.hasOwn(this.stdTagNames, name) ? this.stdTagNames[name] : undefined;
   }
 
   /** True if `functionName` names a graph node defined in or imported into this module. */

@@ -40,8 +40,9 @@ node mutateTags(): boolean {
 }
 
 node tagReturnsCurrentTags(): boolean {
-  // tag() returns the tags it set, even for a value held in no variable.
-  const returned = tag("rkey", "phase", "final")
+  // tag() returns the variable's tags after the change.
+  const rkey = "rkey"
+  const returned = tag(rkey, "phase", "final")
   return returned["phase"] == "final"
 }
 

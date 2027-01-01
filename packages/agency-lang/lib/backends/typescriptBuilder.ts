@@ -1178,6 +1178,15 @@ export class TypeScriptBuilder {
       case "multiLineString":
         return this.generateStringLiteralNode(literal.segments);
       case "variableName": {
+        // A function of `std::tag` changes the variable its caller named,
+        // and only a call written `tag(x, ...)` can say which one that is.
+        // Held in a variable or passed as a tool, it would do nothing.
+        if (literal.scope === "imported" && this.names.isStdTagFunction(literal.value)) {
+          throw new Error(
+            `'${literal.value}' is a function of std::tag and can only be called directly, as in ${literal.value}(x). ` +
+              `It cannot be stored in a variable, passed as an argument or given to a model as a tool.`,
+          );
+        }
         const importedOrUnknownScope = literal.scope === "imported" || !literal.scope;
         // A builtin name (e.g. `color`) is only the *fallback* meaning of the
         // identifier. A real binding — a parameter, local, etc. — with a
@@ -3194,6 +3203,7 @@ export class TypeScriptBuilder {
     shouldAwait: boolean,
     options?: { stateStack?: TsNode },
   ): TsNode {
+    this.refuseTagOnStatic(node, functionName);
     const descriptor = this.buildCallDescriptor(node, this.names.isStdTagFunction(functionName));
 
     const calleeBlockFrameVar =
@@ -3260,6 +3270,28 @@ export class TypeScriptBuilder {
    * Build a CallType descriptor TsNode for an Agency function call.
    * Determines whether to emit positional or named call type based on arguments.
    */
+  /**
+   * `tag(FIXED, ...)` on a `static`. A static is a JavaScript variable shared
+   * by every run, not a field of an object, so it has no place to keep a
+   * tag. Without this the call would do nothing. `getTags` and `redact` are
+   * allowed: the first only reads, and the second also hides the value in
+   * the logs.
+   */
+  private refuseTagOnStatic(node: Pick<FunctionCall, "arguments">, functionName: string): void {
+    const tagFunction = this.names.stdTagFunctionName(functionName);
+    if (tagFunction === undefined || tagFunction === "getTags" || tagFunction === "redact") {
+      return;
+    }
+    const first = node.arguments[0];
+    const subject = first?.type === "namedArgument" ? first.value : first;
+    if (subject?.type === "variableName" && subject.scope === "static") {
+      throw new Error(
+        `${functionName}() cannot change the tags of the static '${subject.value}'. ` +
+          `A static is shared by every run and has no tags. Copy it into a 'const' or 'let' first.`,
+      );
+    }
+  }
+
   private buildCallDescriptor(
     node: Pick<FunctionCall, "arguments" | "block">,
     // A call to a function of `std::tag`, which changes the variable passed

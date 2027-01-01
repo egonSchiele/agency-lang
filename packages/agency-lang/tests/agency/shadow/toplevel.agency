@@ -1,0 +1,23 @@
+import { tag, getTags } from "std::tag"
+
+// Top-level code copies tags like any other code.
+const ORIGINAL = "abc"
+tag(ORIGINAL, "kind", "credential")
+const COPY = ORIGINAL
+const RECORD = { field: COPY }
+const PLAIN = "abc"
+
+def readGlobal(): any {
+  const local = COPY
+  return getTags(local)
+}
+
+node main(): any {
+  return {
+    original: getTags(ORIGINAL),
+    copy: getTags(COPY),
+    field: getTags(RECORD.field),
+    plain: getTags(PLAIN),
+    viaFunction: readGlobal()
+  }
+}

@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -272,6 +272,9 @@ return;
 ]);
       await runner.step(4, __run, async (runner, __run) => {
 __stack.locals.i = 5;
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "i", undefined)
+        }
       });
       await runner.whileLoop(5, __run, async (__run) => __stack.locals.i * __stack.locals.i <= __stack.args.n, async (runner, __run) => {
 await runner.ifElse(0, __run, [
@@ -290,6 +293,9 @@ return;
 ]);
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.i = __stack.locals.i + 6;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "i", undefined)
+          }
         });
       });
       await runner.step(6, __run, async (runner, __run) => {
@@ -414,19 +420,35 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.count = 0;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "count", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.num = 1;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "num", undefined)
+          }
         });
         await runner.whileLoop(3, __run, async (__run) => __stack.locals.count < 10001, async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.num = __stack.locals.num + 1;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "num", undefined)
+            }
           });
 await runner.step(1, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "num")]
+            }) : (undefined));
 __stack.locals.__hoist_0 = await __call(__run, isPrime, {
               type: "positional",
-              args: [__stack.locals.num]
+              args: [__stack.locals.num],
+              tags: __callTags
             });
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "__hoist_0", __callTags?.result)
+            }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
               runner.halt({
                 ...__state,
@@ -445,6 +467,9 @@ await runner.ifElse(2, __run, [
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.count = __stack.locals.count + 1;
+if (__shadow.on) {
+                    __setTagsAt(__stack.locals, "count", undefined)
+                  }
                 });
     },
   },

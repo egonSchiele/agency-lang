@@ -113,7 +113,7 @@ describe("StatelogClient redaction", () => {
     const execCtx = await ctx.createExecutionContext({ runId: "r1" });
     await runInTestContext(execCtx, execCtx.stateStack, new ThreadStore(), async () => {
       const creds = { user: "alice", pass: "hunter2" };
-      execCtx.globals.setTag(creds, "redact", true); // durable (on-object)
+      execCtx.globals.markRedacted(creds); // durable (on-object)
       // Round-trip the object the way fork/interrupt round-trip state:
       const revived = deepClone(creds);
       expect(revived).not.toBe(creds); // new identity

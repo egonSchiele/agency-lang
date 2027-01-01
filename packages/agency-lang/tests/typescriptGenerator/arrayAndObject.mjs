@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -179,44 +179,80 @@ async function __initializeGlobals(__run) {
   }
   __ctx.globals.markInitialized("arrayAndObject.agency")
   __ctx.globals.set("arrayAndObject.agency", "nums", [1, 2, 3, 4, 5])
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "nums", undefined)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "nums")]
+    args: [__run.globals.get("arrayAndObject.agency", "nums")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "nums")]
+    }) : (undefined))
   })
   __ctx.globals.set("arrayAndObject.agency", "names", [`Alice`, `Bob`, `Charlie`])
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "names", undefined)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "names")]
+    args: [__run.globals.get("arrayAndObject.agency", "names")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "names")]
+    }) : (undefined))
   })
   __ctx.globals.set("arrayAndObject.agency", "matrix", [[1, 2], [3, 4], [5, 6]])
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "matrix", undefined)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "matrix")]
+    args: [__run.globals.get("arrayAndObject.agency", "matrix")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "matrix")]
+    }) : (undefined))
   })
   __ctx.globals.set("arrayAndObject.agency", "person", {
     "name": `Alice`,
     "age": 30
   })
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "person", undefined)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "person")]
+    args: [__run.globals.get("arrayAndObject.agency", "person")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "person")]
+    }) : (undefined))
   })
   __ctx.globals.set("arrayAndObject.agency", "address", {
     "street": `123 Main St`,
     "city": `NYC`,
     "zip": `10001`
   })
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "address", undefined)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "address")]
+    args: [__run.globals.get("arrayAndObject.agency", "address")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "address")]
+    }) : (undefined))
   })
   __ctx.globals.set("arrayAndObject.agency", "user", {
     "name": `Bob`,
     "tags": [`admin`, `developer`]
   })
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "user", undefined)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "user")]
+    args: [__run.globals.get("arrayAndObject.agency", "user")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "user")]
+    }) : (undefined))
   })
   __ctx.globals.set("arrayAndObject.agency", "users", [{
     "name": `Alice`,
@@ -225,9 +261,15 @@ async function __initializeGlobals(__run) {
     "name": `Bob`,
     "age": 25
   }])
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "users", undefined)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "users")]
+    args: [__run.globals.get("arrayAndObject.agency", "users")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "users")]
+    }) : (undefined))
   })
   __ctx.globals.set("arrayAndObject.agency", "config", {
     "server": {
@@ -236,19 +278,39 @@ async function __initializeGlobals(__run) {
     },
     "debug": true
   })
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "config", undefined)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "config")]
+    args: [__run.globals.get("arrayAndObject.agency", "config")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "config")]
+    }) : (undefined))
   })
-  __ctx.globals.set("arrayAndObject.agency", "firstNum", __nn(__run.globals.get("arrayAndObject.agency", "nums")[0]))
+  const __copyTags_16 = (__shadow.on ? (__tagsAt(__run.globals.get("arrayAndObject.agency", "nums"), 0)) : (undefined));
+__ctx.globals.set("arrayAndObject.agency", "firstNum", __nn(__run.globals.get("arrayAndObject.agency", "nums")[0]))
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "firstNum", __copyTags_16)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "firstNum")]
+    args: [__run.globals.get("arrayAndObject.agency", "firstNum")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "firstNum")]
+    }) : (undefined))
   })
-  __ctx.globals.set("arrayAndObject.agency", "personName", __run.globals.get("arrayAndObject.agency", "person").name)
+  const __copyTags_18 = (__shadow.on ? (__tagsAt(__run.globals.get("arrayAndObject.agency", "person"), "name")) : (undefined));
+__ctx.globals.set("arrayAndObject.agency", "personName", __run.globals.get("arrayAndObject.agency", "person").name)
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("arrayAndObject.agency"), "personName", __copyTags_18)
+  }
   await __call(__run, print, {
     type: "positional",
-    args: [__run.globals.get("arrayAndObject.agency", "personName")]
+    args: [__run.globals.get("arrayAndObject.agency", "personName")],
+    tags: (__shadow.on ? ({
+      args: [__tagsAt(__run.globals.moduleRecord("arrayAndObject.agency"), "personName")]
+    }) : (undefined))
   })
 }
 __registerGlobalsInit("arrayAndObject.agency", __initializeGlobals);

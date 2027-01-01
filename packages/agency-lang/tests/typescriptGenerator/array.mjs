@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -228,6 +228,9 @@ __stack.locals.numbers = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "numbers", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.numbers)) {
             runner.halt({
@@ -240,7 +243,10 @@ if (hasInterrupts(__stack.locals.numbers)) {
         await runner.step(2, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.numbers]
+            args: [__stack.locals.numbers],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "numbers")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -267,6 +273,9 @@ __stack.locals.greetings = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "greetings", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.greetings)) {
             runner.halt({
@@ -279,7 +288,10 @@ if (hasInterrupts(__stack.locals.greetings)) {
         await runner.step(4, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.greetings]
+            args: [__stack.locals.greetings],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "greetings")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

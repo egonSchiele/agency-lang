@@ -1,30 +1,29 @@
 import { tag, setTags, getTags, redact, removeTag, removeAllTags } from "std::tag"
 
-node valueKeyed(): string {
+// Tags belong to a variable, not to the value in it. The full set of copy
+// rules is tested in tests/agency/shadow/.
+
+node equalLiteralHasNoTags(): boolean {
   const x = "hello"
   tag(x, "color", "blue")
-  // Value-keyed: a second identical literal reads the same tags.
-  const t = getTags("hello")
-  return t["color"]
+  // A second, equal string was never copied from `x`.
+  const other = getTags("hello")
+  return getTags(x)["color"] == "blue" && other["color"] != "blue"
 }
 
 node redactSetsTag(): boolean {
   const key = "sk-abc"
   redact(key)
-  const t = getTags("sk-abc")
-  return t["redact"] == true
+  const copy = key
+  return getTags(copy)["redact"] == true && getTags("sk-abc")["redact"] != true
 }
 
 node objectByReference(): boolean {
   const a = { id: 1 }
   tag(a, "src", "upload")
-  // A distinct object with the same shape does NOT share tags.
   const shared = getTags(a)["src"]
   const b = { id: 1 }
   const bTags = getTags(b)
-  // NB: Agency compiles `==` to strict `===`, and a missing object property is
-  // `undefined` (not `null`), so `bTags["src"] == null` would be false even
-  // when the tag is absent. Assert the tag did not leak by value instead.
   return shared == "upload" && bTags["src"] != "upload"
 }
 
@@ -32,37 +31,31 @@ node mutateTags(): boolean {
   const x = "mkey"
   setTags(x, { a: 1, b: 2 })
   removeTag(x, "a")
-  const afterRemove = getTags("mkey")
-  // b survives, a is gone (missing key reads back as absent, not == 1).
+  const afterRemove = getTags(x)
   const removedOne = afterRemove["b"] == 2 && afterRemove["a"] != 1
   removeAllTags(x)
-  const cleared = getTags("mkey")
+  const cleared = getTags(x)
   const removedAll = cleared["b"] != 2
   return removedOne && removedAll
 }
 
 node tagReturnsCurrentTags(): boolean {
-  // tag() returns the value's current tags (LLM-tool confirmation).
+  // tag() returns the tags it set, even for a value held in no variable.
   const returned = tag("rkey", "phase", "final")
   return returned["phase"] == "final"
 }
 
-node forkInheritsPrimitiveTag(): boolean {
-  // Primitive (value) tags are durable: a fork branch inherits them.
-  redact("sk-xyz")
+node forkInheritsTag(): boolean {
+  const key = "sk-xyz"
+  redact(key)
   const results = fork(["only"]) as item {
-    const t = getTags("sk-xyz")
+    const t = getTags(key)
     return t["redact"] == true
   }
   return results[0]
 }
 
 node forkInheritsObjectTag(): boolean {
-  // Pins ON-OBJECT tag storage: the fork branch reads the parent's live `o`
-  // by reference (no serialization on the happy path), but through a CLONED
-  // GlobalStore — the old per-store WeakMap would miss here. Serialization
-  // durability itself is pinned by tag-interrupt.agency, where resume revives
-  // the object from checkpoint JSON.
   const o = { id: 1 }
   redact(o)
   const results = fork(["only"]) as item {

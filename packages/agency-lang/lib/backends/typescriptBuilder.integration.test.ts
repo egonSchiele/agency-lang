@@ -95,7 +95,11 @@ describe("match-expression result temp resolution", () => {
     // preceded by `__stack.locals.` (or be the string arg to exitMatch, which
     // does not name the identifier at all). Strip the accessor form, then assert
     // the identifier no longer appears anywhere.
-    const withoutAccessor = out.replaceAll("__stack.locals.__matchval_1", "");
+    // The tag lines name the same slot as a key: `__tagsAt(__stack.locals,
+    // "__matchval_1")`. That is a string, not an identifier.
+    const withoutAccessor = out
+      .replaceAll("__stack.locals.__matchval_1", "")
+      .replaceAll('__stack.locals, "__matchval_1"', "");
     expect(withoutAccessor).not.toMatch(/__matchval_\d+/);
   });
 

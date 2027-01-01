@@ -1,0 +1,19 @@
+import { tag, getTags } from "std::tag"
+
+let counter = "abc"
+
+node main(): any {
+  let local = "abc"
+  tag(local, "kind", "credential")
+  local += "-suffix"
+  tag(counter, "kind", "credential")
+  counter += "-suffix"
+  const record = { field: "abc" }
+  tag(record.field, "kind", "credential")
+  record.field += "-suffix"
+  let fallback: any = null
+  const key = "abc"
+  tag(key, "kind", "credential")
+  fallback ??= key
+  return { local: getTags(local), global: getTags(counter), field: getTags(record.field), fallback: getTags(fallback) }
+}

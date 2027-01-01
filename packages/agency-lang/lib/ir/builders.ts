@@ -466,7 +466,7 @@ export const ts = {
     return { kind: "runnerIfElse", ...opts };
   },
 
-  runnerExitMatch(opts: { matchId: number; value: TsNode }): TsRunnerExitMatch {
+  runnerExitMatch(opts: { matchId: number; value: TsNode; tags?: TsNode }): TsRunnerExitMatch {
     return { kind: "runnerExitMatch", ...opts };
   },
 
@@ -476,6 +476,7 @@ export const ts = {
     itemVar: string;
     body: TsNode[];
     indexVar?: string;
+    roundVar?: string;
   }): TsRunnerLoop {
     return { kind: "runnerLoop", ...opts };
   },
@@ -488,7 +489,13 @@ export const ts = {
     return { kind: "runnerDebugger", ...opts };
   },
 
-  runnerPipe(opts: { id: number; target: TsNode; input: TsNode; fn: TsNode }): TsRunnerPipe {
+  runnerPipe(opts: {
+    id: number;
+    target: TsNode;
+    input: TsNode;
+    fn: TsNode;
+    targetTags?: TsNode;
+  }): TsRunnerPipe {
     return { kind: "runnerPipe", ...opts };
   },
 

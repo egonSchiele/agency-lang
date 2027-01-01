@@ -1,4 +1,5 @@
 import * as path from "path";
+import { heldTags, splitCallTags, tagsOf } from "./tagEmitter.js";
 import type { AgencyNode, AgencyProgram } from "../../types.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { ts } from "../../ir/builders.js";
@@ -165,9 +166,22 @@ export function partitionProgram(program: AgencyProgram, deps: PartitionDeps): P
         valueNode,
         ts.prop(ts.id("__ctx"), "globals"),
       );
+      // The variable takes the tags of the value, as an assignment inside
+      // a function does (tagEmitter.ts).
+      const tagged = globalInitTags(
+        deps.moduleId,
+        stmt.variableName,
+        valueNode,
+        // One global can be assigned twice at top level, so the name of
+        // the constant carries the statement's position.
+        globalInitTagged.length,
+      );
+      const setWithTags = ts.statements([...tagged.before, setNode, tagged.after]);
       globalInitTagged.push({
         varName: stmt.variableName,
-        node: handlerName ? ts.withHandler(deps.buildHandlerArrow(handlerName), setNode) : setNode,
+        node: handlerName
+          ? ts.withHandler(deps.buildHandlerArrow(handlerName), setWithTags)
+          : setWithTags,
       });
       continue;
     }
@@ -408,6 +422,32 @@ export type AssembleSectionsOpts = {
  *   postprocess
  *   __sourceMap export
  */
+/**
+ * The lines around a top-level `name = value` that give the global the
+ * tags of `value`, or clear them. `value` is changed in place when it is a
+ * call, so build the assignment after calling this.
+ */
+function globalInitTags(
+  moduleId: string,
+  name: string,
+  value: TsNode,
+  position: number,
+): { before: TsNode[]; after: TsNode } {
+  const record = ts.raw(`__ctx.globals.moduleRecord(${JSON.stringify(moduleId)})`);
+  const write = (tags: TsNode) =>
+    ts.if(ts.raw("__shadow.on"), ts.call(ts.id("__setTagsAt"), [record, ts.str(name), tags]));
+  const call = splitCallTags(value, `__callTags_${position}`);
+  if (call !== null) {
+    return { before: [call.before], after: write(call.resultTags) };
+  }
+  const tags = tagsOf(value);
+  if (tags === null) {
+    return { before: [], after: write(ts.id("undefined")) };
+  }
+  const held = `__copyTags_${position}`;
+  return { before: [heldTags(held, tags)], after: write(ts.id(held)) };
+}
+
 export function assembleSections(opts: AssembleSectionsOpts): TsNode {
   const sections: TsNode[] = [];
 

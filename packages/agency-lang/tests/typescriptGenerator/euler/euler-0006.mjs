@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -219,15 +219,26 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.sumOfSquares = 0;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "sumOfSquares", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.sum = 0;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "sum", undefined)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.__hoist_0 = await __call(__run, range, {
             type: "positional",
-            args: [1, 101]
+            args: [1, 101],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -239,16 +250,25 @@ if (isAborted(__stack.locals.__hoist_0)) {
             throw __stack.locals.__hoist_0.toError()
           }
         });
-        await runner.loop(4, __run, async (__run) => (__stack.locals.__hoist_0), async (i, _, runner, __run) => {
+        await runner.loop(4, __run, async (__run) => (__stack.locals.__hoist_0), async (i, _, runner, __run, __round_4_4) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.sumOfSquares = __stack.locals.sumOfSquares + i * i;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "sumOfSquares", undefined)
+            }
           });
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.sum = __stack.locals.sum + i;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "sum", undefined)
+            }
           });
         });
         await runner.step(5, __run, async (runner, __run) => {
 __stack.locals.squareOfSum = __stack.locals.sum * __stack.locals.sum;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "squareOfSum", undefined)
+          }
         });
         await runner.step(6, __run, async (runner, __run) => {
 runner.halt({

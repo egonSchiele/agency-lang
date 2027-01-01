@@ -1,0 +1,133 @@
+import { tag, getTags, setTags, removeTag } from "std::tag"
+
+def passThrough(value: string): string {
+  return value
+}
+
+def tagsInside(value: string): any {
+  return getTags(value)
+}
+
+node equalStringsAreSeparate(): any {
+  const first = "Paris"
+  const second = "Paris"
+  tag(first, "source", "guide")
+  const copy = first
+  tag(copy, "reviewed", true)
+  return { first: getTags(first), second: getTags(second), copy: getTags(copy) }
+}
+
+node throughACall(): any {
+  const first = "Paris"
+  tag(first, "source", "guide")
+  const returned = passThrough(first)
+  return { returned: getTags(returned), inside: tagsInside(first) }
+}
+
+node fieldsAndAliases(): any {
+  const key = "abc"
+  tag(key, "kind", "credential")
+  const headers = { Authorization: key, Accept: "json" }
+  const alias = headers
+  const { Authorization } = alias
+  const list = [key, "plain"]
+  return {
+    field: getTags(headers.Authorization),
+    other: getTags(headers.Accept),
+    viaAlias: getTags(alias.Authorization),
+    destructured: getTags(Authorization),
+    item: getTags(list[0]),
+    otherItem: getTags(list[1])
+  }
+}
+
+node overwriteClears(): any {
+  let place = "Paris"
+  tag(place, "source", "guide")
+  place = "Rome"
+  return getTags(place)
+}
+
+def pick(first: string, second: string = "fallback", ...rest: string[]): any {
+  return { first: getTags(first), second: getTags(second), rest0: getTags(rest[0]), rest1: getTags(rest[1]) }
+}
+
+node argumentForms(): any {
+  const a = "one"
+  const b = "two"
+  tag(a, "name", "a")
+  tag(b, "name", "b")
+  return {
+    positional: pick(a, b, b, a),
+    named: pick(second: a, first: b),
+    defaulted: pick(b)
+  }
+}
+
+def choose(flag: boolean, yes: string, no: string): string {
+  const chosen = if flag then yes else no
+  return chosen
+}
+
+node choices(): any {
+  const a = "one"
+  const empty: string | null = null
+  tag(a, "name", "a")
+  const viaNullish = empty ?? a
+  const viaOr = "" || a
+  const viaCall = choose(false, "x", a)
+  const computed = "${a}!"
+  return {
+    viaNullish: getTags(viaNullish),
+    viaOr: getTags(viaOr),
+    viaCall: getTags(viaCall),
+    computed: getTags(computed)
+  }
+}
+
+node nestedAndSpread(): any {
+  const key = "abc"
+  tag(key, "kind", "credential")
+  const inner = { Authorization: key }
+  const outer = { headers: { Authorization: key }, ...inner, plain: "1" }
+  const single = [key]
+  const copied = [...single, "x"]
+  outer.plain = key
+  const moved = outer.headers
+  return {
+    nested: getTags(outer.headers.Authorization),
+    spread: getTags(outer.Authorization),
+    later: getTags(outer.plain),
+    movedField: getTags(moved.Authorization),
+    spreadItem: getTags(copied[0])
+  }
+}
+
+node loopAndMatch(): any {
+  const key = "abc"
+  tag(key, "kind", "credential")
+  const items = [key, "plain"]
+  let seen: any[] = []
+  for (item in items) {
+    const inner = item
+    seen.push(getTags(inner))
+  }
+  const matched = match(1) {
+    1 => key
+    _ => "other"
+  }
+  const result = success(key)
+  const value = if isSuccess(result) then result.value else "none"
+  return { seen: seen, matched: getTags(matched), value: getTags(value) }
+}
+
+node tagApi(): any {
+  const x = "mkey"
+  setTags(x, { a: 1, b: 2 })
+  removeTag(x, "a")
+  const literal = tag("rkey", "phase", "final")
+  const record = { id: 1 }
+  tag(record, "src", "upload")
+  const sameShape = { id: 1 }
+  return { x: getTags(x), literal: literal, record: getTags(record), sameShape: getTags(sameShape) }
+}

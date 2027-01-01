@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -232,7 +232,10 @@ await callHook(__run, {
       await runner.step(1, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, sleep, {
           type: "positional",
-          args: [__stack.args.sleepTime]
+          args: [__stack.args.sleepTime],
+          tags: (__shadow.on ? ({
+            args: [__tagsAt(__stack.args, "sleepTime")]
+          }) : (undefined))
         });
 if (hasInterrupts(__funcResult)) {
           runner.halt(__funcResult)
@@ -501,6 +504,9 @@ __forkBranchStack.release(__bstack);
 
 
           }, "all", __run.stack, true, 1);
+if (__shadow.on) {
+            __setTagsAt(__bstack.locals, "__arms_1", undefined)
+          }
 if (hasInterrupts(__bstack.locals.__arms_1)) {
             runner.halt(__bstack.locals.__arms_1)
             return;
@@ -512,6 +518,9 @@ if (isAborted(__bstack.locals.__arms_1)) {
         });
 await runner.step(1, __run, async (runner, __run) => {
 __bstack.locals.__hoist_0 = await __asyncFinished(__nn(__bstack.locals.__arms_1[1]));
+if (__shadow.on) {
+            __setTagsAt(__bstack.locals, "__hoist_0", undefined)
+          }
 if (hasInterrupts(__bstack.locals.__hoist_0)) {
             runner.halt(__bstack.locals.__hoist_0)
             return;
@@ -527,6 +536,9 @@ await runner.ifElse(2, __run, [
     condition: async (__run) => !__bstack.locals.__hoist_0,
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
+if (__shadow.on) {
+                  __returnTags(__run.tagPass, __tagsAt(__bstack.locals.__arms_1, 1))
+                }
 runner.halt(__nn(__bstack.locals.__arms_1[1]))
 return;
               });
@@ -551,6 +563,9 @@ __forkBranchStack.release(__bstack);
 
 
           }, "all", __run.stack, true, 1);
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__arms_0", undefined)
+          }
 if (hasInterrupts(__stack.locals.__arms_0)) {
             runner.halt({
               ...__state,
@@ -564,6 +579,9 @@ if (isAborted(__stack.locals.__arms_0)) {
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.__hoist_0 = await __asyncFinished(__nn(__stack.locals.__arms_0[1]));
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", undefined)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,

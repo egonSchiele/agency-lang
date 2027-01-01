@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -220,9 +220,15 @@ const __response = __run.ctx.getInterruptResponse(__self.__interruptId_1);
 if (__response) {
   if (__response.type === "approve") {
     if (__response.value !== undefined) {
-      __stack.locals.name = __response.value;;
+      __stack.locals.name = __response.value;
+if (__shadow.on) {
+  __setTagsAt(__stack.locals, "name", undefined)
+};
     } else {
-      __stack.locals.name = true;;
+      __stack.locals.name = true;
+if (__shadow.on) {
+  __setTagsAt(__stack.locals, "name", undefined)
+};
     }
   } else if (__response.type === "reject") {
     // rejected, halt
@@ -243,7 +249,10 @@ if (__response) {
     return;
   }
   if (isApproved(__handlerResult)) {
-    __stack.locals.name = __handlerResult.value;;
+    __stack.locals.name = __handlerResult.value;
+if (__shadow.on) {
+  __setTagsAt(__stack.locals, "name", undefined)
+};
   } else {
     // No handler — propagate interrupt array to TypeScript caller
     // Store interruptId on frame BEFORE checkpoint so it's captured in the snapshot
@@ -271,6 +280,9 @@ __stack.locals.greeting = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "greeting", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.greeting)) {
             runner.halt({

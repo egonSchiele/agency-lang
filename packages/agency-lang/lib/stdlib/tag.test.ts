@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { runInTestContext } from "../runtime/asyncContext.js";
+import { runInTestContext, type Run } from "../runtime/asyncContext.js";
 import { RuntimeContext } from "../runtime/state/context.js";
 import { ThreadStore } from "../runtime/state/threadStore.js";
+import { tagsAt } from "../runtime/state/shadowMetadata.js";
 import { _tag, _setTags, _getTags, _redact, _removeTag, _removeAllTags } from "./tag.js";
 
 function makeCtx() {
@@ -18,64 +19,162 @@ function makeCtx() {
   });
 }
 
-describe("std::tag TS helpers", () => {
-  it("tags and reads back a primitive by value; _tag returns current tags", async () => {
-    const ctx = makeCtx();
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    await runInTestContext(execCtx, execCtx.stateStack, new ThreadStore(), async () => {
+// The functions read the current run, which is only current until the first
+// await. So `body` is a plain function, and every call in it is made before
+// anything is awaited.
+async function inRun(body: (run: Run) => void): Promise<void> {
+  const execCtx = await makeCtx().createExecutionContext({ runId: "r1" });
+  runInTestContext(execCtx, execCtx.stateStack, new ThreadStore(), body);
+}
+
+/** Point the next calls at the variable `name` held in `locals`, the way
+ *  the compiler does for `tag(name, ...)`. */
+function aim(run: Run, locals: object, name: string): void {
+  run.tagPass = { subject: [locals, name] };
+}
+
+describe("std::tag TS helpers, with no variable to change", () => {
+  it("each call works on a location of its own", async () => {
+    await inRun(() => {
       expect(_tag("secret", "color", "blue")).toEqual({ color: "blue" });
-      expect(_getTags("secret")).toEqual({ color: "blue" });
-      expect(_getTags("other")).toEqual({});
+      // The tag was on a location nothing else can reach, so an equal
+      // string has none.
+      expect(_getTags("secret")).toEqual({});
+      expect(_setTags("secret", { a: 1, b: 2 })).toEqual({ a: 1, b: 2 });
+      expect(_removeTag("secret", "a")).toEqual({});
+      expect(_removeAllTags("secret")).toEqual({});
     });
   });
 
-  it("setTags merges multiple tags; removeTag/removeAllTags return remaining", async () => {
-    const ctx = makeCtx();
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    await runInTestContext(execCtx, execCtx.stateStack, new ThreadStore(), async () => {
-      expect(_setTags("v", { a: 1, b: 2 })).toEqual({ a: 1, b: 2 });
-      expect(_removeTag("v", "a")).toEqual({ b: 2 });
-      expect(_removeAllTags("v")).toEqual({});
-      expect(_getTags("v")).toEqual({});
+  it("does not tag the object that was passed", async () => {
+    await inRun(() => {
+      const order = { id: 1 };
+      expect(_tag(order, "source", "upload")).toEqual({ source: "upload" });
+      expect(_getTags(order)).toEqual({});
     });
   });
 
-  it("tags an object by reference", async () => {
-    const ctx = makeCtx();
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    await runInTestContext(execCtx, execCtx.stateStack, new ThreadStore(), async () => {
-      const o = { id: 1 };
-      _tag(o, "source", "upload");
-      expect(_getTags(o)).toEqual({ source: "upload" });
-      expect(_getTags({ id: 1 })).toEqual({}); // distinct reference
-    });
-  });
-
-  it("redact() sets redact:true (via GlobalStore.markRedacted) and returns tags", async () => {
-    const ctx = makeCtx();
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    await runInTestContext(execCtx, execCtx.stateStack, new ThreadStore(), async () => {
+  it("redact() still adds the value to the run's scrub list", async () => {
+    await inRun((run) => {
       expect(_redact("sk-1")).toEqual({ redact: true });
-      expect(_getTags("sk-1")).toEqual({ redact: true });
-      expect(execCtx.globals.isRedacted("sk-1")).toBe(true);
+      expect(run.globals.isRedacted("sk-1")).toBe(true);
+    });
+  });
+});
+
+describe("std::tag TS helpers, changing the caller's variable", () => {
+  it("tag then getTags read the same variable", async () => {
+    await inRun((run) => {
+      const locals = { first: "Paris" };
+      aim(run, locals, "first");
+      expect(_tag(locals.first, "source", "guide")).toEqual({ source: "guide" });
+      expect(_getTags(locals.first)).toEqual({ source: "guide" });
+      expect(tagsAt(locals, "first")).toEqual({ source: "guide" });
     });
   });
 
-  it("_getTags returns a copy, not the live store object", async () => {
-    const ctx = makeCtx();
-    const execCtx = await ctx.createExecutionContext({ runId: "r1" });
-    await runInTestContext(execCtx, execCtx.stateStack, new ThreadStore(), async () => {
-      _tag("k", "a", 1);
-      const t = _getTags("k");
-      (t as Record<string, unknown>)["a"] = 999;
-      expect(_getTags("k")).toEqual({ a: 1 });
+  it("setTags merges with the tags already there", async () => {
+    await inRun((run) => {
+      const locals = { first: "Paris" };
+      aim(run, locals, "first");
+      _tag(locals.first, "source", "guide");
+      expect(_setTags(locals.first, { a: 1, b: 2 })).toEqual({ source: "guide", a: 1, b: 2 });
+      expect(_setTags(locals.first, { a: 5 })).toEqual({ source: "guide", a: 5, b: 2 });
     });
   });
 
-  it("throws outside an Agency frame (stdlib helpers require the active branch)", () => {
-    // These helpers use getRuntimeContext(), the documented strict accessor, so
-    // calling them with no active branch surfaces a clear error rather than
-    // silently writing into a discarded store.
+  it("removeTag removes one tag and returns the rest", async () => {
+    await inRun((run) => {
+      const locals = { first: "Paris" };
+      aim(run, locals, "first");
+      _setTags(locals.first, { a: 1, b: 2 });
+      expect(_removeTag(locals.first, "a")).toEqual({ b: 2 });
+      expect(_removeTag(locals.first, "missing")).toEqual({ b: 2 });
+      expect(_getTags(locals.first)).toEqual({ b: 2 });
+      expect(_removeTag(locals.first, "b")).toEqual({});
+      expect(tagsAt(locals, "first")).toBeUndefined();
+    });
+  });
+
+  it("removeAllTags leaves the variable with none", async () => {
+    await inRun((run) => {
+      const locals = { first: "Paris" };
+      aim(run, locals, "first");
+      _setTags(locals.first, { a: 1, b: 2 });
+      expect(_removeAllTags(locals.first)).toEqual({});
+      expect(_getTags(locals.first)).toEqual({});
+      expect(tagsAt(locals, "first")).toBeUndefined();
+    });
+  });
+
+  it("redact() sets the redact tag and adds the value to the scrub list", async () => {
+    await inRun((run) => {
+      const locals = { apiKey: "sk-1" };
+      aim(run, locals, "apiKey");
+      expect(_redact(locals.apiKey)).toEqual({ redact: true });
+      expect(_getTags(locals.apiKey)).toEqual({ redact: true });
+      expect(run.globals.isRedacted("sk-1")).toBe(true);
+      expect(run.globals.redactionReplacement("sk-1")).toBe("[REDACTED]");
+    });
+  });
+
+  it("redact() with a label keeps the label in both places", async () => {
+    await inRun((run) => {
+      const locals = { apiKey: "sk-2" };
+      aim(run, locals, "apiKey");
+      expect(_redact(locals.apiKey, "[api key]")).toEqual({ redact: "[api key]" });
+      expect(run.globals.redactionReplacement("sk-2")).toBe("[api key]");
+    });
+  });
+
+  it("redact() marks an object, and tags the variable that holds it", async () => {
+    await inRun((run) => {
+      const locals = { creds: { pass: "hunter2" } };
+      aim(run, locals, "creds");
+      expect(_redact(locals.creds)).toEqual({ redact: true });
+      expect(run.globals.isRedacted(locals.creds)).toBe(true);
+      expect(run.globals.isRedacted({ pass: "hunter2" })).toBe(false);
+    });
+  });
+
+  it("two variables that hold equal strings do not share tags", async () => {
+    await inRun((run) => {
+      const locals = { first: "Paris", second: "Paris" };
+      aim(run, locals, "first");
+      _tag(locals.first, "source", "guide");
+      aim(run, locals, "second");
+      expect(_getTags(locals.second)).toEqual({});
+      _tag(locals.second, "source", "map");
+      aim(run, locals, "first");
+      expect(_getTags(locals.first)).toEqual({ source: "guide" });
+    });
+  });
+
+  it("the same name in two records is two variables", async () => {
+    await inRun((run) => {
+      const mine = { city: "Paris" };
+      const yours = { city: "Paris" };
+      aim(run, mine, "city");
+      _tag(mine.city, "source", "guide");
+      aim(run, yours, "city");
+      expect(_getTags(yours.city)).toEqual({});
+    });
+  });
+
+  it("returns a copy, not the stored record", async () => {
+    await inRun((run) => {
+      const locals = { first: "Paris" };
+      aim(run, locals, "first");
+      _tag(locals.first, "a", 1);
+      const tags = _getTags(locals.first);
+      tags["a"] = 999;
+      expect(_getTags(locals.first)).toEqual({ a: 1 });
+    });
+  });
+});
+
+describe("std::tag TS helpers, outside a run", () => {
+  it("throw, because there is no run to read the variable from", () => {
     expect(() => _tag("x", "a", 1)).toThrow();
     expect(() => _getTags("x")).toThrow();
   });

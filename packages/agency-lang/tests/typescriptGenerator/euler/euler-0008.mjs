@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -477,26 +477,48 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.digits = `7316717653133062491922511967442657474235534919493496983520312774506326239578318016984801869478851843858615607891129494954595017379583319528532088055111254069874715852386305071569329096329522744304355766896648950445244523161731856403098711121722383113622298934233803081353362766142828064444866452387493035890729629049156044077239071381051585930796086670172427121883998797908792274921901699720888093776657273330010533678812202354218097512545405947522435258490771167055601360483958644670632441572215539753697817977846174064955149290862569321978468622482839722413756570560574902614079729686524145351004748216637048440319989000889524345065854122758866688116427171479924442928230863465674813919123162824586178664583591245665294765456828489128831426076900422421902267105562632111110937054421750694165896040807198403850962455444362981230987879927244284909188845801561660979191338754992005240636899125607176060588611646710940507754100225698315520005593572972571636269561882670428252483600823257530420752963450`;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "digits", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.maxProduct = 0;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "maxProduct", undefined)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
 __stack.locals.i = 0;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "i", undefined)
+          }
         });
         await runner.whileLoop(4, __run, async (__run) => __stack.locals.i <= __stack.locals.digits.length - 13, async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.product = 1;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "product", undefined)
+            }
           });
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.j = 0;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "j", undefined)
+            }
           });
 await runner.whileLoop(2, __run, async (__run) => __stack.locals.j < 13, async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({
+                args: [__tagsAt(__stack.locals.digits, __stack.locals.i + __stack.locals.j)]
+              }) : (undefined));
 __stack.locals.__hoist_0 = await __call(__run, toDigit, {
                 type: "positional",
-                args: [__nn(__stack.locals.digits[__stack.locals.i + __stack.locals.j])]
+                args: [__nn(__stack.locals.digits[__stack.locals.i + __stack.locals.j])],
+                tags: __callTags
               });
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "__hoist_0", __callTags?.result)
+              }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
                 runner.halt({
                   ...__state,
@@ -510,9 +532,15 @@ if (isAborted(__stack.locals.__hoist_0)) {
             });
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.product = __stack.locals.product * __stack.locals.__hoist_0;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "product", undefined)
+              }
             });
 await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.j = __stack.locals.j + 1;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "j", undefined)
+              }
             });
           });
 await runner.ifElse(3, __run, [
@@ -521,7 +549,11 @@ await runner.ifElse(3, __run, [
     condition: async (__run) => __stack.locals.product > __stack.locals.maxProduct,
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.locals, "product")) : (undefined));
 __stack.locals.maxProduct = __stack.locals.product;
+if (__shadow.on) {
+                    __setTagsAt(__stack.locals, "maxProduct", __copyTags)
+                  }
                 });
     },
   },
@@ -529,6 +561,9 @@ __stack.locals.maxProduct = __stack.locals.product;
 ]);
 await runner.step(4, __run, async (runner, __run) => {
 __stack.locals.i = __stack.locals.i + 1;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "i", undefined)
+            }
           });
         });
         await runner.step(5, __run, async (runner, __run) => {

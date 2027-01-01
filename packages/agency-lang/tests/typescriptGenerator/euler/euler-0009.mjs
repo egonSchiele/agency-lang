@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -218,14 +218,23 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.a = 1;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "a", undefined)
+          }
         });
         await runner.whileLoop(2, __run, async (__run) => __stack.locals.a < 1000, async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.b = __stack.locals.a + 1;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "b", undefined)
+            }
           });
 await runner.whileLoop(1, __run, async (__run) => __stack.locals.b < 1000 - __stack.locals.a, async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.c = 1000 - __stack.locals.a - __stack.locals.b;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "c", undefined)
+              }
             });
 await runner.ifElse(1, __run, [
 
@@ -245,10 +254,16 @@ return;
 ]);
 await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.b = __stack.locals.b + 1;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "b", undefined)
+              }
             });
           });
 await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.a = __stack.locals.a + 1;
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "a", undefined)
+            }
           });
         });
         await runner.step(3, __run, async (runner, __run) => {

@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -334,6 +334,9 @@ let __functionCompleted = false;
   return await __enterCallable(__run, "greet", [], async (__run) => {
     if (!__state.isResume) {
       __stack.args["name"] = __state.data.name;
+      if (__shadow.on) {
+        __copyFieldTags(__stack.args, __state.data)
+      }
     }
     try {
       await __withChildRun(__run, {
@@ -442,10 +445,15 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.__hoist_0 = await __call(__run, decorate, {
             type: "positional",
-            args: [`world`]
+            args: [`world`],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -461,9 +469,11 @@ if (isAborted(__stack.locals.__hoist_0)) {
 const __next = goToNode("greet", {
             messages: __run.threads,
             ctx: __run.ctx,
-            data: {
+            data: __literalTags({
               name: __stack.locals.__hoist_0
-            },
+            }, (__shadow.on ? ((__made) => {
+              __setTagsAt(__made, "name", __tagsAt(__stack.locals, "__hoist_0"))
+            }) : (undefined))),
             run: __state.run
           });
 __run.stack.release(__stack)

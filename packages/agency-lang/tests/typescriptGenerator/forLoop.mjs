@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -219,12 +219,18 @@ await callHook(__run, {
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.items = [`a`, `b`, `c`];
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "items", undefined)
+          }
         });
-        await runner.loop(3, __run, async (__run) => (__stack.locals.items), async (item, _, runner, __run) => {
+        await runner.loop(3, __run, async (__run) => (__stack.locals.items), async (item, _, runner, __run, __round_3_3) => {
 await runner.step(0, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
               type: "positional",
-              args: [item]
+              args: [item],
+              tags: (__shadow.on ? ({
+                args: [__tagsAt(__round_3_3, "item")]
+              }) : (undefined))
             });
 if (hasInterrupts(__funcResult)) {
               runner.halt({
@@ -242,10 +248,15 @@ if (isAborted(__funcResult)) {
 //  Range-based for loop
         });
         await runner.step(5, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.__hoist_0 = await __call(__run, range, {
             type: "positional",
-            args: [0, 5]
+            args: [0, 5],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -257,11 +268,14 @@ if (isAborted(__stack.locals.__hoist_0)) {
             throw __stack.locals.__hoist_0.toError()
           }
         });
-        await runner.loop(6, __run, async (__run) => (__stack.locals.__hoist_0), async (i, _, runner, __run) => {
+        await runner.loop(6, __run, async (__run) => (__stack.locals.__hoist_0), async (i, _, runner, __run, __round_6_6) => {
 await runner.step(0, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
               type: "positional",
-              args: [i]
+              args: [i],
+              tags: (__shadow.on ? ({
+                args: [__tagsAt(__round_6_6, "item")]
+              }) : (undefined))
             });
 if (hasInterrupts(__funcResult)) {
               runner.halt({
@@ -280,12 +294,18 @@ if (isAborted(__funcResult)) {
         });
         await runner.step(8, __run, async (runner, __run) => {
 __stack.locals.names = [`alice`, `bob`];
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "names", undefined)
+          }
         });
-        await runner.loop(9, __run, async (__run) => (__stack.locals.names), async (name, index, runner, __run) => {
+        await runner.loop(9, __run, async (__run) => (__stack.locals.names), async (name, index, runner, __run, __round_9_9) => {
 await runner.step(0, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
               type: "positional",
-              args: [name]
+              args: [name],
+              tags: (__shadow.on ? ({
+                args: [__tagsAt(__round_9_9, "item")]
+              }) : (undefined))
             });
 if (hasInterrupts(__funcResult)) {
               runner.halt({
@@ -301,7 +321,10 @@ if (isAborted(__funcResult)) {
 await runner.step(1, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
               type: "positional",
-              args: [index]
+              args: [index],
+              tags: (__shadow.on ? ({
+                args: [__tagsAt(__round_9_9, "second")]
+              }) : (undefined))
             });
 if (hasInterrupts(__funcResult)) {
               runner.halt({

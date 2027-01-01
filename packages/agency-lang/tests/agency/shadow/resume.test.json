@@ -1,0 +1,88 @@
+{
+  "tests": [
+    {
+      "nodeName": "localsAndFields",
+      "input": "",
+      "expectedOutput": "{\"first\":{\"source\":\"guide\"},\"second\":{},\"field\":{\"source\":\"guide\"},\"otherField\":{},\"viaAlias\":{\"source\":\"guide\"},\"addedThroughAlias\":{\"source\":\"guide\"},\"item\":{\"source\":\"guide\"},\"otherItem\":{},\"global\":{\"source\":\"guide\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "confirm"
+        }
+      ]
+    },
+    {
+      "nodeName": "pausedInsideACall",
+      "input": "",
+      "expectedOutput": "{\"field\":{\"kind\":\"credential\"},\"arg\":{\"kind\":\"credential\"},\"equalArg\":{}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "confirm"
+        }
+      ]
+    },
+    {
+      "nodeName": "pausedInALoop",
+      "input": "",
+      "expectedOutput": "[{\"kind\":\"credential\"},{}]",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "confirm"
+        },
+        {
+          "action": "approve",
+          "expectedMessage": "confirm"
+        }
+      ]
+    },
+    {
+      "nodeName": "pausedInABranch",
+      "input": "",
+      "expectedOutput": "{\"finished\":{\"kind\":\"credential\"},\"paused\":{\"kind\":\"credential\"}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "confirm"
+        }
+      ]
+    },
+    {
+      "nodeName": "redactTagSurvives",
+      "input": "",
+      "expectedOutput": "{\"record\":{\"redact\":true},\"text\":{\"redact\":\"[key]\"},\"literal\":{}}",
+      "evaluationCriteria": [
+        {
+          "type": "exact"
+        }
+      ],
+      "interruptHandlers": [
+        {
+          "action": "approve",
+          "expectedMessage": "confirm"
+        }
+      ]
+    }
+  ]
+}

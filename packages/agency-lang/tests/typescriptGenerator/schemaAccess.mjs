@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -218,17 +218,28 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.s = new Schema(Category);
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "s", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.result = await __callMethod(__run, __stack.locals.s, "parse", {
             type: "positional",
-            args: [`bug`]
+            args: [`bug`],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "result", __callTags?.result)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.result]
+            args: [__stack.locals.result],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "result")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

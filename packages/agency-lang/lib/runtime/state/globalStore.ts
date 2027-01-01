@@ -9,197 +9,108 @@ import { isRuntimeModule } from "./runtimeRecords.js";
 // Value import only; redactForStatelog imports GlobalStore type-only, so this is
 // a one-way runtime edge (no cycle). Keeps the default marker single-sourced.
 import { REDACTED } from "../redactForStatelog.js";
-import { canHoldDurableTag, attachTag, detachTag, readTag } from "./tagSymbol.js";
+import {
+  objectRedaction,
+  restoreFieldTags,
+  setObjectRedaction,
+  storedFieldTags,
+  type FieldTags,
+} from "./shadowMetadata.js";
 
 export type GlobalStoreJSON = {
   store: Record<string, Record<string, any>>;
   initializedModules: string[];
+  /** The tags of each module's variables, by module and then by name, when
+   *  any has one (`shadowMetadata.ts`). */
+  tags?: Record<string, FieldTags>;
 };
 
 export class GlobalStore {
   private store: Record<string, Record<string, any>> = {};
   private initializedModules: Set<string> = new Set();
 
-  // FALLBACK object-tag store for values that can't carry the durable
-  // on-object marker (frozen/sealed or native-typed objects, functions — see
-  // canHoldDurableTag). Keyed by reference; deliberately a WeakMap so it is
-  // (a) excluded from toJSON serialization and (b) reset to empty on clone()
-  // (fromJSON constructs a fresh GlobalStore). Object identity does not
-  // survive the toJSON/fromJSON round-trip, so THESE tags are branch-local.
-  // Plain extensible objects/arrays instead carry the record on the object
-  // itself (tagSymbol.ts) and the TaggedReviver preserves it through every
-  // state round-trip — those tags are durable.
-  private objectTags: WeakMap<object, Record<string, unknown>> = new WeakMap();
-
-  // Tracks whether any WEAKMAP (branch-local) object tag has been set, so
-  // hasAnyTags() can answer without enumerating the (non-enumerable) WeakMap.
-  // Not serialized and starts false on every fresh store, so it resets on
-  // clone()/fromJSON — matching the WeakMap, whose entries also reset. The
-  // durable (on-object) path has its own SERIALIZED flag under __internal
-  // (DURABLE_FLAG_KEY), which rides toJSON/fromJSON/clone.
-  private objectTagsPresent = false;
-
-  private static readonly VALUE_TAGS_KEY = "__valueTags";
-  private static readonly DURABLE_FLAG_KEY = "__hasDurableObjectTags";
+  // The values `redact` was called on, for scrubbing log text. Text and
+  // other primitives are kept by value in a Map under the __internal
+  // module, so they ride toJSON/fromJSON/clone and a checkpoint: a redacted
+  // string stays out of the logs after the variable that held it is gone.
+  // The Map keeps the type of each key (1, "1" and true stay distinct). An
+  // object's marker is kept beside the object (shadowMetadata.ts).
+  //
+  // This is apart from tags on purpose. Tags follow variables, and a log
+  // event holds values, so the log cannot ask which variable a string came
+  // from.
+  private static readonly REDACTIONS_KEY = "__redactions";
+  private static readonly OBJECT_REDACTION_FLAG_KEY = "__hasRedactedObjects";
   static readonly REDACT_TAG = "redact";
 
   private isRef(value: unknown): value is object {
     return (typeof value === "object" && value !== null) || typeof value === "function";
   }
 
-  // A value can carry tags if it is a reference (keyed by identity in the
-  // WeakMap) or a JSON-serializable primitive (keyed by value in the Map).
-  // bigint and symbol are excluded on purpose: a bigint Map key throws during
-  // MapReviver/JSON serialization (breaking clone() and interrupt save), and a
-  // symbol has no stable serializable identity. Tagging one is a silent no-op.
-  private isTaggable(value: unknown): boolean {
-    if (this.isRef(value)) return true;
+  // bigint and symbol are left out on purpose: a bigint Map key throws
+  // during serialization, and a symbol has no form a checkpoint can store.
+  private isScrubbablePrimitive(value: unknown): boolean {
     const kind = typeof value;
     return kind === "string" || kind === "number" || kind === "boolean";
   }
 
-  // Primitive tags, keyed by value. Stored as a Map under the __internal
-  // module so it rides the existing toJSON/fromJSON/clone machinery. The
-  // MapReviver serializes entries as [key, value] pairs through JSON, which
-  // preserves primitive key *types* (1, "1", and true stay distinct).
-  private valueTagMap(): Map<unknown, Record<string, unknown>> {
-    let map = this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.VALUE_TAGS_KEY);
+  private redactions(create: boolean): Map<unknown, string | true> | undefined {
+    let map = this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.REDACTIONS_KEY);
     if (!(map instanceof Map)) {
-      map = new Map();
-      this.set(GlobalStore.INTERNAL_MODULE, GlobalStore.VALUE_TAGS_KEY, map);
-    }
-    return map as Map<unknown, Record<string, unknown>>;
-  }
-
-  // Resolve the tag record for a value. `create` controls whether a missing
-  // record (and its backing store slot) is allocated — reads pass false so a
-  // pure lookup never mutates state. Unifies the primitive (value Map) and
-  // object (WeakMap) paths so setTag/getTagsFor share one code path. Records
-  // are null-prototype so a user-controlled tag key like "__proto__" is stored
-  // as an own data property instead of mutating the prototype chain.
-  private tagsRecordFor(value: unknown, create: boolean): Record<string, unknown> | undefined {
-    if (this.isRef(value)) {
-      // Follow an existing tag wherever it already lives (so an object frozen
-      // AFTER tagging still resolves to its on-object record).
-      const durable = readTag(value);
-      if (durable !== undefined) {
-        // The record may have been created by ANOTHER store (the object
-        // arrived by reference, e.g. from a settled branch). On a write, set
-        // THIS store's flag too — the redaction gate must be locally true,
-        // not dependent on join-propagation ordering. Monotonic + idempotent.
-        if (create) this.setDurableObjectTagFlag();
-        return durable;
-      }
-      const weak = this.objectTags.get(value);
-      if (weak !== undefined) return weak;
       if (!create) return undefined;
-      // Creating: choose the path by current capability.
-      const record = Object.create(null) as Record<string, unknown>;
-      if (canHoldDurableTag(value)) {
-        attachTag(value, record);
-        this.setDurableObjectTagFlag();
-      } else {
-        this.objectTags.set(value, record);
-        this.objectTagsPresent = true;
-      }
-      return record;
+      map = new Map();
+      this.set(GlobalStore.INTERNAL_MODULE, GlobalStore.REDACTIONS_KEY, map);
     }
-    const map = create
-      ? this.valueTagMap()
-      : this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.VALUE_TAGS_KEY);
-    if (!(map instanceof Map)) return undefined;
-    let record = map.get(value);
-    if (!record && create) {
-      record = Object.create(null) as Record<string, unknown>;
-      map.set(value, record);
-    }
-    return record;
-  }
-
-  setTag(value: unknown, key: string, val: unknown): void {
-    // Silently ignore untaggable values (bigint/symbol) — see isTaggable.
-    if (!this.isTaggable(value)) return;
-    const record = this.tagsRecordFor(value, true);
-    // create=true always yields a record; the guard is for the type checker.
-    if (record) record[key] = val;
-  }
-
-  getTagsFor(value: unknown): Record<string, unknown> | undefined {
-    return this.tagsRecordFor(value, false);
-  }
-
-  /** Remove a single tag key from a value. No-op if the value has no tags. */
-  removeTag(value: unknown, key: string): void {
-    const record = this.getTagsFor(value);
-    if (record) delete record[key];
-  }
-
-  /** Remove every tag from a value. */
-  removeAllTags(value: unknown): void {
-    if (this.isRef(value)) {
-      const durable = readTag(value);
-      if (durable !== undefined) {
-        // Prefer detaching the property outright so the object stops
-        // matching the TaggedReviver (no perpetual empty "Tagged" wrapper
-        // in every subsequent serialization) and getTagsFor returns
-        // undefined, consistent with the WeakMap/primitive paths. A
-        // frozen/sealed-after-tag target's property is non-configurable —
-        // deleting it would throw — so fall back to clearing the record's
-        // keys in place; getTagsFor then returns {} (intentional, narrow
-        // asymmetry; isRedacted checks `=== true` and is unaffected).
-        if (!detachTag(value)) {
-          for (const key of Object.keys(durable)) delete durable[key];
-        }
-        return;
-      }
-      this.objectTags.delete(value);
-      return;
-    }
-    const map = this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.VALUE_TAGS_KEY);
-    if (map instanceof Map) map.delete(value);
+    return map as Map<unknown, string | true>;
   }
 
   /**
-   * Mark a value for statelog redaction. Sole *writer* of the redact tag, so
-   * the tag's representation lives in exactly one place. An optional `label`
-   * replaces the default "[REDACTED]" marker in logs (stored as the tag value);
-   * absent, the tag stores `true`. Equivalent to `tag(value, "redact", …)`.
+   * Mark a value for statelog redaction. An optional `label` replaces the
+   * default "[REDACTED]" marker in logs. This is the only writer of the scrub
+   * list. `redact()` in std::tag also sets a `redact` tag on the variable;
+   * that tag is for the program to read and is not what the logs consult.
    */
   markRedacted(value: unknown, label?: string): void {
-    this.setTag(value, GlobalStore.REDACT_TAG, label ?? true);
+    const marker = label ?? true;
+    if (this.isRef(value)) {
+      setObjectRedaction(value, marker);
+      this.setRedactedObjectFlag();
+      return;
+    }
+    if (this.isScrubbablePrimitive(value)) {
+      this.redactions(true)!.set(value, marker);
+    }
   }
 
-  /**
-   * True when a value is marked for redaction — either the default marker
-   * (`true`) or a custom label string.
-   */
+  private markerFor(value: unknown): string | true | undefined {
+    if (this.isRef(value)) return objectRedaction(value);
+    return this.redactions(false)?.get(value);
+  }
+
+  /** True when a value is marked for redaction. */
   isRedacted(value: unknown): boolean {
-    const tag = this.getTagsFor(value)?.[GlobalStore.REDACT_TAG];
-    return tag === true || typeof tag === "string";
+    return this.markerFor(value) !== undefined;
   }
 
   /**
    * The marker string to substitute for a redacted value in state logs — the
    * custom label if one was given, otherwise the default — or `undefined` when
-   * the value is not redacted. The redact tag is read only here and in
-   * `redactedStringsIn`; both statelog serialization paths call these
-   * rather than comparing against one constant.
+   * the value is not redacted.
    */
   redactionReplacement(value: unknown): string | undefined {
-    const tag = this.getTagsFor(value)?.[GlobalStore.REDACT_TAG];
-    if (tag === true) return REDACTED;
-    if (typeof tag === "string") return tag;
-    return undefined;
+    const marker = this.markerFor(value);
+    if (marker === true) return REDACTED;
+    return marker;
   }
 
   /**
    * Scrub redacted string values that appear INSIDE a larger string — an email
    * body interpolating a presigned URL, a prompt embedding redacted base64.
    * Exact-match redaction cannot see composition: the composed string is a new
-   * value with no tag, so without this both statelog paths would log the
-   * secret verbatim. Longer secrets are replaced first so a secret containing
-   * another secret cannot partially survive. Returns the scrubbed text, or
-   * `undefined` when the text contains no redacted string.
+   * value, so without this both statelog paths would log the secret verbatim.
+   * Longer secrets are replaced first so a secret containing another secret
+   * cannot partially survive. Returns the scrubbed text, or `undefined` when
+   * the text contains no redacted string.
    */
   redactContainedStrings(text: string): string | undefined {
     const secrets = this.redactedStringsIn(text);
@@ -216,14 +127,12 @@ export class GlobalStore {
   /** The redacted strings that appear in `text`, longest first, each with the
    *  marker that replaces it. */
   redactedStringsIn(text: string): { value: string; label: string }[] {
-    const map = this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.VALUE_TAGS_KEY);
-    if (!(map instanceof Map)) return [];
+    const map = this.redactions(false);
+    if (map === undefined) return [];
     const secrets: { value: string; label: string }[] = [];
-    for (const [key, record] of map) {
+    for (const [key, marker] of map) {
       if (typeof key !== "string" || key.length === 0 || !text.includes(key)) continue;
-      const tag = (record as Record<string, unknown>)[GlobalStore.REDACT_TAG];
-      if (tag !== true && typeof tag !== "string") continue;
-      secrets.push({ value: key, label: tag === true ? REDACTED : tag });
+      secrets.push({ value: key, label: marker === true ? REDACTED : marker });
     }
     return secrets.sort((a, b) => b.value.length - a.value.length);
   }
@@ -231,51 +140,44 @@ export class GlobalStore {
   /**
    * Copy every *primitive* redaction marker from this store into `target`. Used
    * at fork/race join: a primitive redacted inside a branch (e.g. binary output)
-   * lives only in the branch's cloned store and cannot ride back on the returned
-   * value the way a durable object tag does, so without this the parent would
-   * serialize the branch's returned value for statelog without the tag. Only
+   * lives only in the branch's cloned store, so without this the parent would
+   * serialize the branch's returned value for statelog unscrubbed. Only
    * redaction metadata moves — never program state — so global isolation is
-   * unaffected (redaction can only hide values from logs, never change what the
-   * program computes).
+   * unaffected.
    */
   copyPrimitiveRedactionsInto(target: GlobalStore): void {
-    const map = this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.VALUE_TAGS_KEY);
-    if (!(map instanceof Map)) return;
-    for (const [value, tags] of map as Map<unknown, Record<string, unknown>>) {
-      const tag = tags[GlobalStore.REDACT_TAG];
-      if (tag === true) {
-        target.markRedacted(value);
-      } else if (typeof tag === "string") {
-        target.markRedacted(value, tag);
-      }
+    const map = this.redactions(false);
+    if (map === undefined) return;
+    for (const [value, marker] of map) {
+      target.markRedacted(value, marker === true ? undefined : marker);
     }
   }
 
   /**
-   * Cheap "are there any tags at all?" check so statelog can skip installing
-   * a redaction replacer entirely when nothing is tagged (the common case).
-   * Three signals: the in-memory WeakMap bit (branch-local tags; resets on
-   * clone alongside the WeakMap), the serialized durable flag (on-object
-   * tags; rides clone/interrupt round-trips), and the primitive Map's size.
+   * Cheap "is anything redacted?" check so statelog can skip installing a
+   * redaction replacer entirely when nothing is (the common case).
    */
   hasAnyTags(): boolean {
-    if (this.objectTagsPresent) return true;
     if (this.hasDurableObjectTagFlag()) return true;
-    const m = this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.VALUE_TAGS_KEY);
-    return m instanceof Map && m.size > 0;
+    const map = this.redactions(false);
+    return map !== undefined && map.size > 0;
   }
 
-  /** True when any durable (on-object) tag has been created on or adopted by
-   * this store. Serialized under __internal, so it survives clone/fromJSON. */
+  /** True when an object has been redacted in this store or in a branch that
+   * joined it. Serialized under __internal, so it survives clone/fromJSON. */
   hasDurableObjectTagFlag(): boolean {
-    return this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.DURABLE_FLAG_KEY) === true;
+    return this.get(GlobalStore.INTERNAL_MODULE, GlobalStore.OBJECT_REDACTION_FLAG_KEY) === true;
+  }
+
+  private setRedactedObjectFlag(): void {
+    this.setDurableObjectTagFlag();
   }
 
   /** Set the durable-object-tag presence flag. Monotonic (never reset —
    * over-approximating costs one redaction pass, under-approximating leaks);
    * OR'd into the parent store when a branch settles (see runBatch). */
   setDurableObjectTagFlag(): void {
-    this.set(GlobalStore.INTERNAL_MODULE, GlobalStore.DURABLE_FLAG_KEY, true);
+    this.set(GlobalStore.INTERNAL_MODULE, GlobalStore.OBJECT_REDACTION_FLAG_KEY, true);
   }
 
   get(moduleId: string, varName: string): any {
@@ -296,13 +198,40 @@ export class GlobalStore {
   }
 
   private contents(): GlobalStoreJSON {
-    return { store: this.store, initializedModules: [...this.initializedModules] };
+    const contents: GlobalStoreJSON = {
+      store: this.store,
+      initializedModules: [...this.initializedModules],
+    };
+    const tags: Record<string, FieldTags> = {};
+    for (const moduleId of Object.keys(this.store)) {
+      const fields = storedFieldTags(this.store[moduleId]);
+      if (fields !== undefined) tags[moduleId] = fields;
+    }
+    if (Object.keys(tags).length > 0) contents.tags = tags;
+    return contents;
+  }
+
+  /** The record that holds a module's variables: the object their tags are
+   *  kept beside. Made if the module has no variable yet. */
+  moduleRecord(moduleId: string): Record<string, any> {
+    if (!this.store[moduleId]) this.store[moduleId] = {};
+    return this.store[moduleId];
   }
 
   /** A copy that holds live values, for `clone`. A checkpoint stores
    *  `toTaggedJSON()` instead. */
   toJSON(): GlobalStoreJSON {
-    return JSON.parse(JSON.stringify(this.contents(), nativeTypeReplacer), nativeTypeReviver);
+    // Each module's record is copied field by field, so its own tags travel
+    // in `tags` and are put back by `fromJSON`.
+    const contents = this.contents();
+    const store: GlobalStoreJSON["store"] = {};
+    for (const moduleId of Object.keys(contents.store)) {
+      store[moduleId] = { ...contents.store[moduleId] };
+    }
+    return JSON.parse(
+      JSON.stringify({ ...contents, store }, nativeTypeReplacer),
+      nativeTypeReviver,
+    );
   }
 
   /** The globals as a checkpoint stores them. */
@@ -379,6 +308,9 @@ export class GlobalStore {
     const gs = new GlobalStore();
     gs.store = json.store || {};
     gs.initializedModules = new Set(json.initializedModules || []);
+    for (const moduleId of Object.keys(json.tags ?? {})) {
+      restoreFieldTags(gs.moduleRecord(moduleId), json.tags![moduleId]);
+    }
     return gs;
   }
 

@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -352,9 +352,16 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.n = 5;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "n", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.locals, "n")) : (undefined));
 __stack.locals.__async_arg_0 = __stack.locals.n;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__async_arg_0", __copyTags)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
 __stack.locals.__arms_0 = await runner.fork(3, __run, [`arm_0`, `arm_1`], async (__run, __forkItem, __forkIndex, __forkBranchStack) => {
@@ -384,10 +391,17 @@ await runner.ifElse(0, __run, [
     condition: async (__run) => __eq(__bstack.args.__arm_0, `arm_0`),
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({
+            args: [__tagsAt(__stack.locals, "__async_arg_0")]
+          }) : (undefined));
 __bstack.locals.x = await __call(__run, double, {
             type: "positional",
-            args: [__stack.locals.__async_arg_0]
+            args: [__stack.locals.__async_arg_0],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__bstack.locals, "x", __callTags?.result)
+          }
 if (hasInterrupts(__bstack.locals.x)) {
             runner.halt(__bstack.locals.x)
             return;
@@ -398,9 +412,11 @@ if (isAborted(__bstack.locals.x)) {
           }
         });
 await runner.step(1, __run, async (runner, __run) => {
-runner.halt({
+runner.halt(__literalTags({
             "x": __bstack.locals.x
-          })
+          }, (__shadow.on ? ((__made) => {
+            __setTagsAt(__made, "x", __tagsAt(__bstack.locals, "x"))
+          }) : (undefined))))
 return;
         });
     },
@@ -428,6 +444,9 @@ if (isAborted(__funcResult)) {
         });
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.n = 6;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "n", undefined)
+          }
         });
 await runner.step(2, __run, async (runner, __run) => {
 runner.halt(await __asyncDone({}))
@@ -446,6 +465,9 @@ __forkBranchStack.release(__bstack);
 
 
           }, "all", __run.stack, true, 1);
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__arms_0", undefined)
+          }
 if (hasInterrupts(__stack.locals.__arms_0)) {
             runner.halt({
               ...__state,
@@ -459,6 +481,9 @@ if (isAborted(__stack.locals.__arms_0)) {
         });
         await runner.step(4, __run, async (runner, __run) => {
 __stack.locals.__hoist_0 = await __asyncFinished(__nn(__stack.locals.__arms_0[1]));
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", undefined)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -487,7 +512,11 @@ return;
 
 ]);
         await runner.step(6, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.locals.__arms_0[0], "x")) : (undefined));
 __stack.locals.x = __stack.locals.__arms_0[0].x;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "x", __copyTags)
+          }
         });
         await runner.step(7, __run, async (runner, __run) => {
 runner.halt({

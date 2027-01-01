@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -227,10 +227,15 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.a = await __call(__run, __stack.args.block, {
           type: "positional",
-          args: []
+          args: [],
+          tags: __callTags
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "a", __callTags?.result)
+        }
 if (hasInterrupts(__stack.locals.a)) {
           runner.halt(__stack.locals.a)
           return;
@@ -241,10 +246,15 @@ if (isAborted(__stack.locals.a)) {
         }
       });
       await runner.step(2, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.b = await __call(__run, __stack.args.block, {
           type: "positional",
-          args: []
+          args: [],
+          tags: __callTags
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "b", __callTags?.result)
+        }
 if (hasInterrupts(__stack.locals.b)) {
           runner.halt(__stack.locals.b)
           return;
@@ -256,7 +266,10 @@ if (isAborted(__stack.locals.b)) {
       });
       await runner.step(3, __run, async (runner, __run) => {
 __functionCompleted = true;
-runner.halt([__stack.locals.a, __stack.locals.b])
+runner.halt(__literalTags([__stack.locals.a, __stack.locals.b], (__shadow.on ? ((__made) => {
+          __setTagsAt(__made, 0, __tagsAt(__stack.locals, "a"))
+          __setTagsAt(__made, 1, __tagsAt(__stack.locals, "b"))
+        }) : (undefined))))
 return;
       });
     })
@@ -375,6 +388,7 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.results = await __call(__run, twice, {
             type: "named",
             positionalArgs: [],
@@ -419,8 +433,12 @@ throw __blockError;
 // this stack at the same time (StateStack.release).
 __bsetup.stateStack.release(__bstack);
 }
-            }, params: [], toolDefinition: null }, __toolRegistry)
+            }, params: [], toolDefinition: null }, __toolRegistry),
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "results", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.results)) {
             runner.halt({
               ...__state,
@@ -435,7 +453,10 @@ if (isAborted(__stack.locals.results)) {
         await runner.step(2, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.results]
+            args: [__stack.locals.results],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "results")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

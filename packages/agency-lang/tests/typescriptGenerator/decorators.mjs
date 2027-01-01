@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -250,10 +250,17 @@ if (isAborted(__funcResult)) {
         }
       });
       await runner.step(2, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({
+          args: [__tagsAt(__stack.args.call, "args")]
+        }) : (undefined));
 __stack.locals.result = await __call(__run, __stack.args.block, {
           type: "positional",
-          args: [__stack.args.call.args]
+          args: [__stack.args.call.args],
+          tags: __callTags
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "result", __callTags?.result)
+        }
 if (hasInterrupts(__stack.locals.result)) {
           runner.halt(__stack.locals.result)
           return;
@@ -278,6 +285,9 @@ if (isAborted(__funcResult)) {
         }
       });
       await runner.step(4, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.tagPass, __tagsAt(__stack.locals, "result"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.result)
 return;
@@ -427,12 +437,22 @@ await callHook(__run, {
       });
       await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.last = null;
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "last", undefined)
+        }
       });
       await runner.step(2, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({
+          args: [undefined, __tagsAt(__stack.args, "times")]
+        }) : (undefined));
 __stack.locals.__hoist_0 = await __call(__run, range, {
           type: "positional",
-          args: [0, __stack.args.times]
+          args: [0, __stack.args.times],
+          tags: __callTags
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__hoist_0", __callTags?.result)
+        }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
           runner.halt(__stack.locals.__hoist_0)
           return;
@@ -442,12 +462,19 @@ if (isAborted(__stack.locals.__hoist_0)) {
           return;
         }
       });
-      await runner.loop(3, __run, async (__run) => (__stack.locals.__hoist_0), async (i, _, runner, __run) => {
+      await runner.loop(3, __run, async (__run) => (__stack.locals.__hoist_0), async (i, _, runner, __run, __round_3_3) => {
 await runner.step(0, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({
+            args: [__tagsAt(__stack.args.call, "args")]
+          }) : (undefined));
 __stack.locals.last = await __call(__run, __stack.args.block, {
             type: "positional",
-            args: [__stack.args.call.args]
+            args: [__stack.args.call.args],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "last", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.last)) {
             runner.halt(__stack.locals.last)
             return;
@@ -459,6 +486,9 @@ if (isAborted(__stack.locals.last)) {
         });
       });
       await runner.step(4, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.tagPass, __tagsAt(__stack.locals, "last"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.last)
 return;
@@ -608,14 +638,19 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__call_0 = {
+__stack.locals.__call_0 = __literalTags({
           "name": `plainTwin`,
           "args": {
             "x": __stack.args.x
           },
           "id": "decorators.agency:plainTwin",
           "inToolCall": __run.ctx.hasToolContext(__run)
-        };
+        }, (__shadow.on ? ((__made) => {
+          __setTagsAt(__made["args"], "x", __tagsAt(__stack.args, "x"))
+        }) : (undefined)));
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__call_0", undefined)
+        }
       });
       await runner.step(2, __run, async (runner, __run) => {
 __functionCompleted = true;
@@ -675,7 +710,13 @@ __releaseRebind(__stack, 0);
 // this stack at the same time (StateStack.release).
 __bsetup.stateStack.release(__bstack);
 }
-          }, params: [{ name: "__args", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry)
+          }, params: [{ name: "__args", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry),
+          tags: (__shadow.on ? ({
+            named: {
+              call: __tagsAt(__stack.locals, "__call_0")
+            },
+            forward: __run.tagPass
+          }) : (undefined))
         }))
 return;
       });
@@ -942,7 +983,7 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__call_0 = {
+__stack.locals.__call_0 = __literalTags({
           "name": `researcher`,
           "args": {
             "task": __stack.args.task,
@@ -950,7 +991,13 @@ __stack.locals.__call_0 = {
           },
           "id": "decorators.agency:researcher",
           "inToolCall": __run.ctx.hasToolContext(__run)
-        };
+        }, (__shadow.on ? ((__made) => {
+          __setTagsAt(__made["args"], "task", __tagsAt(__stack.args, "task"))
+          __setTagsAt(__made["args"], "maxCost", __tagsAt(__stack.args, "maxCost"))
+        }) : (undefined)));
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__call_0", undefined)
+        }
       });
       await runner.step(2, __run, async (runner, __run) => {
 __functionCompleted = true;
@@ -985,7 +1032,7 @@ if (runner.halted) {
     }
   });
 await runner.step(1, __run, async (runner, __run) => {
-__bstack.locals.__call_1 = {
+__bstack.locals.__call_1 = __literalTags({
       "name": `researcher`,
       "args": {
         "task": __stack.args.task,
@@ -993,7 +1040,14 @@ __bstack.locals.__call_1 = {
       },
       "id": "decorators.agency:researcher",
       "inToolCall": __stack.locals.__call_0.inToolCall
-    };
+    }, (__shadow.on ? ((__made) => {
+      __setTagsAt(__made["args"], "task", __tagsAt(__stack.args, "task"))
+      __setTagsAt(__made["args"], "maxCost", __tagsAt(__stack.args, "maxCost"))
+      __setTagsAt(__made, "inToolCall", __tagsAt(__stack.locals.__call_0, "inToolCall"))
+    }) : (undefined)));
+if (__shadow.on) {
+      __setTagsAt(__bstack.locals, "__call_1", undefined)
+    }
   });
 await runner.step(2, __run, async (runner, __run) => {
 runner.halt(await __call(__run, retry, {
@@ -1037,6 +1091,9 @@ __bstack.locals.__promptVar = await runPrompt(__run, {
       destructiveSink: __activation,
       checkpointInfo: runner.getCheckpointInfo()
     });
+if (__shadow.on) {
+      __setTagsAt(__bstack.locals, "__promptVar", undefined)
+    }
 // halt if this is an interrupt
 if (hasInterrupts(__bstack.locals.__promptVar)) {
       runner.halt(__bstack.locals.__promptVar)
@@ -1071,7 +1128,13 @@ __releaseRebind(__stack, 1);
 // this stack at the same time (StateStack.release).
 __bsetup.stateStack.release(__bstack);
 }
-      }, params: [{ name: "__args", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry)
+      }, params: [{ name: "__args", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry),
+      tags: (__shadow.on ? ({
+        named: {
+          call: __tagsAt(__bstack.locals, "__call_1")
+        },
+        forward: __run.tagPass
+      }) : (undefined))
     }))
 return;
   });
@@ -1101,7 +1164,13 @@ __releaseRebind(__stack, 0);
 // this stack at the same time (StateStack.release).
 __bsetup.stateStack.release(__bstack);
 }
-          }, params: [{ name: "__args", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry)
+          }, params: [{ name: "__args", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry),
+          tags: (__shadow.on ? ({
+            named: {
+              call: __tagsAt(__stack.locals, "__call_0")
+            },
+            forward: __run.tagPass
+          }) : (undefined))
         }))
 return;
       });
@@ -1243,14 +1312,19 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
-__stack.locals.__call_0 = {
+__stack.locals.__call_0 = __literalTags({
           "name": `positionalAndNamed`,
           "args": {
             "a": __stack.args.a
           },
           "id": "decorators.agency:positionalAndNamed",
           "inToolCall": __run.ctx.hasToolContext(__run)
-        };
+        }, (__shadow.on ? ((__made) => {
+          __setTagsAt(__made["args"], "a", __tagsAt(__stack.args, "a"))
+        }) : (undefined)));
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__call_0", undefined)
+        }
       });
       await runner.step(2, __run, async (runner, __run) => {
 __functionCompleted = true;
@@ -1282,6 +1356,9 @@ if (runner.halted) {
     }
   });
 await runner.step(1, __run, async (runner, __run) => {
+if (__shadow.on) {
+      __returnTags(__run.tagPass, __tagsAt(__stack.args, "a"))
+    }
 runner.halt(__stack.args.a)
 return;
   });
@@ -1311,7 +1388,13 @@ __releaseRebind(__stack, 0);
 // this stack at the same time (StateStack.release).
 __bsetup.stateStack.release(__bstack);
 }
-          }, params: [{ name: "__args", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry)
+          }, params: [{ name: "__args", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry),
+          tags: (__shadow.on ? ({
+            named: {
+              call: __tagsAt(__stack.locals, "__call_0")
+            },
+            forward: __run.tagPass
+          }) : (undefined))
         }))
 return;
       });

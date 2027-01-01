@@ -28,8 +28,10 @@ export const RESULT_ENTRY_LABEL = "result-entry";
  *  before frames recorded which call they belong to, and its values may not
  *  be in tagged form (`toTaggedJSON`). Format 3 stores each object with its
  *  ID (`revivers/objectIds.ts`), which an older version would hand to the
- *  program as a record of its own. */
-export const CHECKPOINT_FORMAT = 3;
+ *  program as a record of its own. Format 4 keeps tags beside variables and
+ *  fields (`state/shadowMetadata.ts`): an older checkpoint keeps them by
+ *  value, and would resume with every tag gone. */
+export const CHECKPOINT_FORMAT = 4;
 
 let globalCheckpointCounter = 0;
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { AgencyFunction, type FuncParam } from "../agencyFunction.js";
-import { attachTag, readTag } from "../state/tagSymbol.js";
+import { setTagsAt, tagsAt } from "../state/shadowMetadata.js";
 import { deepClone } from "../utils.js";
 import {
   functionRefReviver,
@@ -278,14 +278,14 @@ describe("reading values back with one table", () => {
     expect(boundValue(restored.count, "items")).toBe(restored.items);
   });
 
-  it("keeps a durable tag and the identity of the object that has it", () => {
+  it("keeps a field's tags and the identity of the object that holds the field", () => {
     const ids = newObjectIds();
     const order = { items: ["bread"] };
-    attachTag(order, { source: "user" });
+    setTagsAt(order, "items", { source: "user" });
     const stored = throughText({ order: toTaggedJSON(order, ids), same: toTaggedJSON(order, ids) });
     const restored = reviveNative(stored, newRestoreTable());
     expect(restored.order).toBe(restored.same);
-    expect(readTag(restored.order)).toEqual({ source: "user" });
+    expect(tagsAt(restored.order, "items")).toEqual({ source: "user" });
   });
 
   it("reads a value with no tag as it does today", () => {

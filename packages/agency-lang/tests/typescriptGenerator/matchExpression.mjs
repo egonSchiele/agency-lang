@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -202,6 +202,9 @@ let __functionCompleted = false;
   return await __enterCallable(__run, "main", [], async (__run) => {
     if (!__state.isResume) {
       __stack.args["x"] = __state.data.x;
+      if (__shadow.on) {
+        __copyFieldTags(__stack.args, __state.data)
+      }
     }
     try {
       await __withChildRun(__run, {
@@ -250,9 +253,12 @@ return;
     body: async (runner, __run) => {
 await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.__armval_2 = 2;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "__armval_2", undefined)
+                }
               });
 await runner.step(3, __run, async (runner, __run) => {
-runner.exitMatch(1, __stack.locals.__armval_2);
+runner.exitMatch(1, __stack.locals.__armval_2, (__shadow.on ? (__tagsAt(__stack.locals, "__armval_2")) : (undefined)));
 return;
               });
     },
@@ -278,7 +284,11 @@ return;
             });
 }, { matchId: 1 });
         await runner.step(2, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.locals, "__matchval_1")) : (undefined));
 __stack.locals.val = __nn(__stack.locals.__matchval_1);
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "val", __copyTags)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
 runner.halt({

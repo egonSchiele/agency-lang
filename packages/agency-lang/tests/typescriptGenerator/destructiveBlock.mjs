@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -227,6 +227,9 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.tagPass, __tagsAt(__stack.args, "x"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.args.x)
 return;
@@ -359,6 +362,9 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.tagPass, __tagsAt(__stack.args, "p"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.args.p)
 return;
@@ -491,10 +497,17 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({
+          args: [__tagsAt(__stack.args, "x")]
+        }) : (undefined));
 __stack.locals.p = await __call(__run, prep, {
           type: "positional",
-          args: [__stack.args.x]
+          args: [__stack.args.x],
+          tags: __callTags
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "p", __callTags?.result)
+        }
 if (hasInterrupts(__stack.locals.p)) {
           runner.halt(__stack.locals.p)
           return;
@@ -511,7 +524,11 @@ __activation.__destructiveRan = true;
 __functionCompleted = true;
 runner.halt(await __call(__run, _doWrite, {
           type: "positional",
-          args: [__stack.locals.p]
+          args: [__stack.locals.p],
+          tags: (__shadow.on ? ({
+            args: [__tagsAt(__stack.locals, "p")],
+            forward: __run.tagPass
+          }) : (undefined))
         }))
 return;
       });

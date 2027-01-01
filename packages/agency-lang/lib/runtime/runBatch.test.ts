@@ -837,7 +837,7 @@ describe("runBatch — durable object-tag flag propagation", () => {
           // Runs inside the branch ALS frame → branch-local cloned store.
           const branchGlobals = getRuntimeContext().globals;
           expect(branchGlobals).not.toBe(ctx.globals);
-          branchGlobals.setTag({ secret: "s" }, "redact", true);
+          branchGlobals.markRedacted({ secret: "s" });
           return "ok";
         }),
       }),
@@ -852,7 +852,7 @@ describe("runBatch — durable object-tag flag propagation", () => {
         runBatch({
           run,
           ...batchOpts(ctx, async () => {
-            getRuntimeContext().globals.setTag({ secret: "s" }, "redact", true);
+            getRuntimeContext().globals.markRedacted({ secret: "s" });
             throw new Error("branch failed");
           }),
         }),
@@ -867,7 +867,7 @@ describe("runBatch — durable object-tag flag propagation", () => {
       runBatch({
         run,
         ...batchOpts(ctx, async () => {
-          getRuntimeContext().globals.setTag({ secret: "s" }, "redact", true);
+          getRuntimeContext().globals.markRedacted({ secret: "s" });
           return [fakeInterrupt("t", 9)];
         }),
       }),
@@ -882,7 +882,7 @@ describe("runBatch — durable object-tag flag propagation", () => {
       runBatch({
         run,
         ...batchOpts(ctx, async () => {
-          getRuntimeContext().globals.setTag("prim", "redact", true);
+          getRuntimeContext().globals.markRedacted("prim");
           return "ok";
         }),
       }),

@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -235,6 +235,9 @@ await callHook(__run, {
       });
       await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.__hostInfo = __run.ctx.hostEntry(`displayImage`);
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__hostInfo", undefined)
+        }
 if (hasInterrupts(__stack.locals.__hostInfo)) {
           runner.halt(__stack.locals.__hostInfo)
           return;
@@ -251,9 +254,11 @@ if (isAborted(__stack.locals.__hostInfo)) {
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __functionCompleted = true;
-runner.halt(await __run.ctx.hostCall(__run, `displayImage`, {
+runner.halt(await __run.ctx.hostCall(__run, `displayImage`, __literalTags({
                 "path": __stack.args.path
-              }, [], __stack.locals.__hostInfo, true))
+              }, (__shadow.on ? ((__made) => {
+                __setTagsAt(__made, "path", __tagsAt(__stack.args, "path"))
+              }) : (undefined))), [], __stack.locals.__hostInfo, true))
 return;
             });
     },
@@ -398,6 +403,9 @@ await callHook(__run, {
       });
       await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.__hostInfo = __run.ctx.hostEntry(`openUrl`);
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__hostInfo", undefined)
+        }
 if (hasInterrupts(__stack.locals.__hostInfo)) {
           runner.halt(__stack.locals.__hostInfo)
           return;
@@ -433,9 +441,11 @@ if (__response) {
   }
 } else {
   // First run: call handlers, then propagate if unhandled
-  const __handlerResult = await interruptWithHandlers(__run, "app::open", __stack.locals.__hostInfo.message, {
+  const __handlerResult = await interruptWithHandlers(__run, "app::open", __stack.locals.__hostInfo.message, __literalTags({
   "url": __stack.args.url
-}, "./expectedFunction.agency");
+}, (__shadow.on ? ((__made) => {
+  __setTagsAt(__made, "url", __tagsAt(__stack.args, "url"))
+}) : (undefined))), "./expectedFunction.agency");
   if (isRejected(__handlerResult)) {
     
     
@@ -466,9 +476,11 @@ if (__response) {
 ]);
 await runner.step(1, __run, async (runner, __run) => {
 __functionCompleted = true;
-runner.halt(await __run.ctx.hostCall(__run, `openUrl`, {
+runner.halt(await __run.ctx.hostCall(__run, `openUrl`, __literalTags({
                 "url": __stack.args.url
-              }, [`app::open`], __stack.locals.__hostInfo, true))
+              }, (__shadow.on ? ((__made) => {
+                __setTagsAt(__made, "url", __tagsAt(__stack.args, "url"))
+              }) : (undefined))), [`app::open`], __stack.locals.__hostInfo, true))
 return;
             });
     },
@@ -613,6 +625,9 @@ await callHook(__run, {
       });
       await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.__hostInfo = __run.ctx.hostEntry(`note`);
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__hostInfo", undefined)
+        }
 if (hasInterrupts(__stack.locals.__hostInfo)) {
           runner.halt(__stack.locals.__hostInfo)
           return;
@@ -629,9 +644,11 @@ if (isAborted(__stack.locals.__hostInfo)) {
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __functionCompleted = true;
-runner.halt(await __run.ctx.hostCall(__run, `note`, {
+runner.halt(await __run.ctx.hostCall(__run, `note`, __literalTags({
                 "text": __stack.args.text
-              }, [], __stack.locals.__hostInfo, false))
+              }, (__shadow.on ? ((__made) => {
+                __setTagsAt(__made, "text", __tagsAt(__stack.args, "text"))
+              }) : (undefined))), [], __stack.locals.__hostInfo, false))
 return;
             });
     },
@@ -763,10 +780,15 @@ await callHook(__run, {
           })
         });
         await runner.step(1, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.shown = await __call(__run, displayImage, {
             type: "positional",
-            args: [`/tmp/chart.png`]
+            args: [`/tmp/chart.png`],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "shown", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.shown)) {
             runner.halt({
               ...__state,
@@ -780,10 +802,15 @@ if (isAborted(__stack.locals.shown)) {
         });
         await runner.handle(2, __run, async (__run: __Run, __data: any) => approve(), async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.opened = await __call(__run, openUrl, {
               type: "positional",
-              args: [`https://example.com`]
+              args: [`https://example.com`],
+              tags: __callTags
             });
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "opened", __callTags?.result)
+            }
 if (hasInterrupts(__stack.locals.opened)) {
               runner.halt({
                 ...__state,

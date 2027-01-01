@@ -32,7 +32,7 @@ Each compiled Agency file gets a unique module ID (typically the filename, like 
 
 ### The `__internal` module
 
-The `GlobalStore` reserves a special module ID, `GlobalStore.INTERNAL_MODULE` (`"__internal"`), for runtime bookkeeping. It stores token usage statistics under `__tokenStats`, which track token counts and costs across all LLM calls in a single execution, broken down per model. The static factory `GlobalStore.withTokenStats()` creates a new store pre-populated with zeroed-out token stats. `__internal` also holds the value-tag map (`__valueTags`) and the durable-object-tag flag that back the tagging and redaction API below.
+The `GlobalStore` reserves a special module ID, `GlobalStore.INTERNAL_MODULE` (`"__internal"`), for runtime bookkeeping. It stores token usage statistics under `__tokenStats`, which track token counts and costs across all LLM calls in a single execution, broken down per model. The static factory `GlobalStore.withTokenStats()` creates a new store pre-populated with zeroed-out token stats. `__internal` also holds the list of redacted values (`__redactions`) described below.
 
 ## Generated code patterns
 
@@ -127,16 +127,17 @@ class GlobalStore {
 }
 ```
 
-### Value tags and redaction
+### Redaction
 
-The store also tags individual values, which is how `redact` keeps a secret out of the statelog. `setTag` / `getTagsFor` / `removeTag` / `removeAllTags` attach a record of keys to a value, and `markRedacted` / `isRedacted` / `redactionReplacement` / `redactContainedStrings` sit on top of that for redaction.
+The store keeps the list of values the statelog hides: `markRedacted` / `isRedacted` / `redactionReplacement` / `redactContainedStrings`.
 
-Where the record lives depends on the value:
+- A string, number, or boolean is kept by value in a `Map` stored under `__internal` (`__redactions`), so it is saved with the store. Every equal value is hidden.
+- An object or list is marked by reference (`setObjectRedaction` in `lib/runtime/state/shadowMetadata.ts`). The mark is saved with the object, so it survives a checkpoint.
+- A `bigint` or `symbol` cannot be marked. Marking one does nothing.
 
-- A plain extensible object or array carries the record on the object itself (`lib/runtime/state/tagSymbol.ts`). The reviver preserves it through every state round-trip, so these tags are durable.
-- A frozen, sealed, or native-typed object, and any function, falls back to a `WeakMap` keyed by reference. Object identity does not survive `toJSON`/`fromJSON`, so these tags are branch-local.
-- A string, number, or boolean is keyed by value in a `Map` stored under `__internal`, so it rides the normal serialization.
-- A `bigint` or `symbol` cannot be tagged. Tagging one is a silent no-op.
+This list is separate from the tags of `std::tag`. A tag belongs to a variable, and a log event holds values, so the logs need a list of values. See [shadow-metadata.md](./shadow-metadata.md).
+
+The store also holds the tags of global variables. `moduleRecord(moduleId)` returns the object that holds a module's variables, and a global's tags are kept for that object under the variable's name.
 
 ## Where GlobalStore lives at runtime
 

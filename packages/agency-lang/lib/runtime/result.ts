@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { setTagsAt, tagsAt, type TagRecord } from "./state/shadowMetadata.js";
 import { failureDataFor, isAbortError, readCause, RunControlSignal } from "./errors.js";
 import { truncate } from "./truncate.js";
 import { isPlainObject } from "../utils/isPlainObject.js";
@@ -463,13 +464,27 @@ export async function __tryCall(
 
 /** Unwrap a Result: return value on success, evaluate fallback on failure.
  * If the input is not a valid Result, returns it as-is. */
-export function __catchResult(result: any, fallback: () => any): any {
+export function __catchResult(
+  result: any,
+  fallback: () => any,
+  // Where the caller reads the tags of the value it gets: those of the
+  // success's `value` field. A fallback is a new value and has none.
+  tagsOut?: { result?: TagRecord },
+): any {
+  if (tagsOut !== undefined) {
+    tagsOut.result = isSuccess(result) ? tagsAt(result, "value") : undefined;
+  }
   if (!resultValueSchema.safeParse(result).success) return result;
   if (result.success) return result.value;
   return fallback();
 }
 
-export async function __pipeBind(result: any, fn: (value: any) => any): Promise<any> {
+export async function __pipeBind(
+  result: any,
+  fn: (value: any) => any,
+  // The stage's call leaves the tags of what it returned in `result`.
+  tags?: { result?: TagRecord },
+): Promise<any> {
   if (isFailure(result)) return result;
   const value = isSuccess(result) ? result.value : result;
   const output = await fn(value);
@@ -486,5 +501,9 @@ export async function __pipeBind(result: any, fn: (value: any) => any): Promise<
   ) {
     return output;
   }
-  return success(output);
+  const made = success(output);
+  if (tags?.result !== undefined) {
+    setTagsAt(made, "value", tags.result);
+  }
+  return made;
 }

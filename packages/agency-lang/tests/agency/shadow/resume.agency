@@ -1,0 +1,85 @@
+import { tag, getTags, redact } from "std::tag"
+
+// An interrupt that nothing handles saves the whole program in a checkpoint
+// and reads it back. These nodes show that tags come back on the variables
+// and fields that had them, and on nothing else.
+
+def confirm() {
+  return interrupt("confirm")
+}
+
+def pausesWithArgument(headers: any, key: string, same: string): any {
+  const answer = confirm()
+  return {
+    field: getTags(headers.Authorization),
+    arg: getTags(key),
+    equalArg: getTags(same)
+  }
+}
+
+let remembered = "start"
+
+node localsAndFields(): any {
+  const first = "Paris"
+  const second = "Paris"
+  tag(first, "source", "guide")
+  const headers: any = { Authorization: first, Accept: second }
+  const alias = headers
+  const list = [first, second]
+  remembered = first
+  const answer = confirm()
+  alias.Later = first
+  return {
+    first: getTags(first),
+    second: getTags(second),
+    field: getTags(headers.Authorization),
+    otherField: getTags(headers.Accept),
+    viaAlias: getTags(alias.Authorization),
+    addedThroughAlias: getTags(headers.Later),
+    item: getTags(list[0]),
+    otherItem: getTags(list[1]),
+    global: getTags(remembered)
+  }
+}
+
+node pausedInsideACall(): any {
+  const key = "abc"
+  const same = "abc"
+  tag(key, "kind", "credential")
+  const headers = { Authorization: key }
+  return pausesWithArgument(headers, key, same)
+}
+
+node pausedInALoop(): any {
+  const key = "abc"
+  tag(key, "kind", "credential")
+  const items = [key, "plain"]
+  let seen: any[] = []
+  for (item in items) {
+    const answer = confirm()
+    seen.push(getTags(item))
+  }
+  return seen
+}
+
+node pausedInABranch(): any {
+  const key = "abc"
+  tag(key, "kind", "credential")
+  const results = fork(["finishes", "pauses"]) as name {
+    const mine = key
+    if (name == "pauses") {
+      const answer = confirm()
+    }
+    return mine
+  }
+  return { finished: getTags(results[0]), paused: getTags(results[1]) }
+}
+
+node redactTagSurvives(): any {
+  const record = { id: 1 }
+  redact(record)
+  const text = "sk-resume-secret"
+  redact(text, "[key]")
+  const answer = confirm()
+  return { record: getTags(record), text: getTags(text), literal: getTags("sk-resume-secret") }
+}

@@ -60,6 +60,7 @@
  *    returning — letting runBatch then call `setResultOnBranch(key,
  *    undefined)` would overwrite the meaningful value with undefined.
  */
+import { setTagsAt, shadow, type TagPass, type TagRecord } from "./state/shadowMetadata.js";
 import { freshState, lineageOf, withRun, type Run } from "./asyncContext.js";
 import type { SpanContext, StatelogClient } from "../statelogClient.js";
 import type { DecisionCollector, DecisionScope } from "./decision/collector.js";
@@ -217,6 +218,11 @@ type Task<T> = {
   branch: BranchState;
   startedAt: number;
   cached: boolean;
+  /** What the branch's `return` leaves the tags of its value in
+   *  (state/shadowMetadata.ts). A branch is not an Agency call, so the
+   *  batch gives it a pass of its own; without one the branch's `return`
+   *  would write to the pass of the function the batch is in. */
+  tagPass?: TagPass;
 };
 
 /** (Re)compose the branch's abort signal from the parent stack's signal
@@ -401,7 +407,11 @@ function startInvoke<T>(
         shareThreads,
         decisions,
         spans,
-        (branchRun) => t.child.invoke(branchRun, t.branch.stack, signal),
+        (branchRun) => {
+          t.tagPass = {};
+          branchRun.tagPass = t.tagPass;
+          return t.child.invoke(branchRun, t.branch.stack, signal);
+        },
       ),
     )
     .then((value) => {
@@ -745,7 +755,9 @@ async function runBranches<T>(opts: RunBatchOpts<T>): Promise<RunBatchResult<T>>
     } else {
       if (!cached) hooks?.onBranchEnd?.(child.key, i, "success", timeMs, value);
       if (recordOutcomes) {
-        parentFrame.setResultOnBranch(child.key, value as any);
+        // A result read back from the branch keeps the tags saved with it.
+        const tags = cached ? tasks[i].branch.result?.tags : tasks[i].tagPass?.result;
+        parentFrame.setResultOnBranch(child.key, value as any, tags);
       }
     }
   }
@@ -769,11 +781,16 @@ async function runBranches<T>(opts: RunBatchOpts<T>): Promise<RunBatchResult<T>>
     allBranches.map((b) => b.stack),
     mode === "sequential" ? "sum" : "max",
   );
+  // Each value takes the tags its branch returned it with, as the item of
+  // the list the fork gives back.
+  const values = settled.map((s) => (s as PromiseFulfilledResult<T>).value);
+  if (shadow.on) {
+    tasks.forEach((t, index) => {
+      setTagsAt(values, index, t.cached ? t.branch.result?.tags : t.tagPass?.result);
+    });
+  }
   parentFrame.popBranches();
-  return {
-    kind: "values",
-    values: settled.map((s) => (s as PromiseFulfilledResult<T>).value),
-  };
+  return { kind: "values", values };
 }
 
 /** Mode "race" first-time path: launch every child, await the first
@@ -1005,7 +1022,11 @@ async function runRaceResume<T>(
         shareThreads,
         undefined,
         spans,
-        (branchRun) => child.invoke(branchRun, branch.stack, signal),
+        (branchRun) => {
+          // A pass of its own: see `Task.tagPass`.
+          branchRun.tagPass = {};
+          return child.invoke(branchRun, branch.stack, signal);
+        },
       ),
     );
   } catch (err) {

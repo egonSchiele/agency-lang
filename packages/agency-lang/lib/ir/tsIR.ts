@@ -241,6 +241,10 @@ export interface TsSpread {
 export interface TsIdentifier {
   kind: "identifier";
   name: string;
+  /** For a name that is not a frame variable but whose value has tags kept
+   *  somewhere: a `for` loop's variable, whose tags are on the record of the
+   *  round (tagEmitter.ts). `container` is an expression, written as text. */
+  tagsHeldAt?: { container: string; key: string };
 }
 
 export interface TsStringLiteral {
@@ -370,6 +374,8 @@ export interface TsRunnerExitMatch {
   kind: "runnerExitMatch";
   matchId: number;
   value: TsNode;
+  /** The tags of `value`, when it can have any (tagEmitter.ts). */
+  tags?: TsNode;
 }
 
 /** runner.loop(id, items, async (item, index, runner) => { body }) */
@@ -379,6 +385,9 @@ export interface TsRunnerLoop {
   items: TsNode;
   itemVar: string;
   indexVar?: string;
+  /** The name the body gives the record of the current round, which holds
+   *  the tags of the loop's variables (tagEmitter.ts). */
+  roundVar?: string;
   body: TsNode[];
 }
 
@@ -403,6 +412,9 @@ export interface TsRunnerPipe {
   target: TsNode;
   input: TsNode;
   fn: TsNode;
+  /** `[container, key]` of `target`, so the runner can clear the tags an
+   *  earlier value left there (tagEmitter.ts). */
+  targetTags?: TsNode;
 }
 
 /** No-op node — produces no output. Used for AST nodes handled elsewhere (e.g. imports collected in a separate pass). */

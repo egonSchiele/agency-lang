@@ -1,0 +1,82 @@
+import { tag, getTags } from "std::tag"
+
+def fallible(value: string): Result<string> {
+  return success(value)
+}
+
+def unwrap(value: string): Result<string> {
+  const inner = fallible(value)?
+  return success(inner)
+}
+
+def shout(value: string): string {
+  return value
+}
+
+def twice(value: string, block: (string) -> string): string {
+  return block(value)
+}
+
+def describeBoth(first: string, second: string): any {
+  return { first: getTags(first), second: getTags(second) }
+}
+
+let shared = "start"
+
+node results(): any {
+  const key = "abc"
+  tag(key, "kind", "credential")
+  const unwrapped = unwrap(key) catch "none"
+  const caught = fallible(key) catch "none"
+  const pipedResult = success(key) |> shout
+  const piped = pipedResult catch "none"
+  let compound: string | null = null
+  compound = compound ?? key
+  return {
+    unwrapped: getTags(unwrapped),
+    caught: getTags(caught),
+    piped: getTags(piped),
+    compound: getTags(compound)
+  }
+}
+
+node callsAndBlocks(): any {
+  const key = "abc"
+  tag(key, "kind", "credential")
+  const fromBlock = twice(key) as inner {
+    return inner
+  }
+  const bound = describeBoth.partial(first: key)
+  shared = key
+  const fromGlobal = shared
+  return {
+    fromBlock: getTags(fromBlock),
+    bound: bound("plain"),
+    global: getTags(shared),
+    fromGlobal: getTags(fromGlobal)
+  }
+}
+
+node sender(): any {
+  const key = "abc"
+  tag(key, "kind", "credential")
+  const headers = { Authorization: key }
+  goto receiver(headers, key)
+}
+
+node receiver(headers: any, plain: string): any {
+  return { field: getTags(headers.Authorization), arg: getTags(plain) }
+}
+
+node branches(): any {
+  const key = "abc"
+  tag(key, "kind", "credential")
+  const results = fork(["a", "b"]) as item {
+    const mine = key
+    if (item == "a") {
+      return mine
+    }
+    return "plain"
+  }
+  return { first: getTags(results[0]), second: getTags(results[1]), inBranch: getTags(key) }
+}

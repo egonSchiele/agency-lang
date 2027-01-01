@@ -277,6 +277,14 @@ export { __checkParams, __descriptorCheck, __schemaCheck } from "./paramChecks.j
 export { __paramSchema } from "./paramSchema.js";
 export { __takeArgOverrides } from "./argOverrides.js";
 export { __storeArguments } from "./storeArguments.js";
+export {
+  shadow as __shadow,
+  tagsAt as __tagsAt,
+  setTagsAt as __setTagsAt,
+  copyFieldTags as __copyFieldTags,
+  literalTags as __literalTags,
+  returnTags as __returnTags,
+} from "./state/shadowMetadata.js";
 export { __rebindParameters, __releaseRebind } from "./rebind.js";
 export type { RebindSpec } from "./rebind.js";
 export type { CheckOutcome, ParamCheck, ParamChecks } from "./paramChecks.js";

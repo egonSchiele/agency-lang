@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -344,6 +344,9 @@ await callHook(__run, {
         })
       });
       await runner.step(1, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.tagPass, __tagsAt(__stack.args, "n"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.args.n)
 return;
@@ -629,6 +632,9 @@ __stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(_
           earlier: [],
           isArgument: true
         });
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "__hoist_0", undefined)
+        }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
           runner.halt(__stack.locals.__hoist_0)
           return;
@@ -651,6 +657,9 @@ try {
             earlier: [__stack.locals.__hoist_0],
             isArgument: true
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_1", undefined)
+          }
 if (hasInterrupts(__stack.locals.__hoist_1)) {
             runner.halt(__stack.locals.__hoist_1)
             return;
@@ -671,7 +680,10 @@ __activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__se
 try {
           __stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, wipeBoth, {
             type: "positional",
-            args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
+            args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals.__hoist_0, "value"), __tagsAt(__stack.locals.__hoist_1, "value")]
+            }) : (undefined))
           }), {
             checkpoint: __run.ctx.getResultCheckpoint(),
             functionName: "twoArguments",
@@ -680,6 +692,9 @@ try {
           }, {
             earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "r", undefined)
+          }
 if (hasInterrupts(__stack.locals.r)) {
             runner.halt(__stack.locals.r)
             return;
@@ -697,6 +712,9 @@ if (isAborted(__stack.locals.r)) {
 __activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__self.r) ? (__self.r.destructiveRan) : (true));
       });
       await runner.step(4, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.tagPass, __tagsAt(__stack.locals, "r"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.r)
 return;
@@ -818,6 +836,9 @@ __stack.locals.__hoist_0 = await __tryCall(__run.log, async () => await __call(_
             earlier: [],
             isArgument: true
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", undefined)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -838,6 +859,9 @@ try {
               earlier: [__stack.locals.__hoist_0],
               isArgument: true
             });
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "__hoist_1", undefined)
+            }
 if (hasInterrupts(__stack.locals.__hoist_1)) {
               runner.halt({
                 ...__state,
@@ -860,10 +884,16 @@ __activation.__destructiveRan = __activation.__destructiveRan || (isFailure(__se
 try {
             __stack.locals.r = await __tryCall(__run.log, async () => await __call(__run, wipeBoth, {
               type: "positional",
-              args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value]
+              args: [__stack.locals.__hoist_0.value, __stack.locals.__hoist_1.value],
+              tags: (__shadow.on ? ({
+                args: [__tagsAt(__stack.locals.__hoist_0, "value"), __tagsAt(__stack.locals.__hoist_1, "value")]
+              }) : (undefined))
             }), undefined, {
               earlier: [__stack.locals.__hoist_0, __stack.locals.__hoist_1]
             });
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "r", undefined)
+            }
 if (hasInterrupts(__stack.locals.r)) {
               runner.halt({
                 ...__state,

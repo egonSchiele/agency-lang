@@ -184,6 +184,14 @@ import {
 import { PipeChainEmitter } from "./typescriptBuilder/pipeChainEmitter.js";
 import { AssignmentEmitter, type AssignmentTarget } from "./typescriptBuilder/assignmentEmitter.js";
 import {
+  callTags,
+  compoundAssignWithTags,
+  literalWithFieldTags,
+  matchExitTags,
+  returnTagsLine,
+  successWithValueTags,
+} from "./typescriptBuilder/tagEmitter.js";
+import {
   assembleSections,
   displayModuleId,
   partitionProgram,
@@ -334,6 +342,8 @@ export class TypeScriptBuilder {
   /** The names that mean a `for` loop's variable at the point being
    *  compiled. Read it through `isLoopVar`. */
   private loopVars: string[] = [];
+  /** Where the tags of each `for` loop variable in scope are kept. */
+  private loopVarTags: Record<string, { container: string; key: string }> = {};
   private insideHandlerBody: boolean = false;
   // Handler bodies emit all their statements into a single arrow-function
   // scope (unlike node/function bodies, where each statement is wrapped in
@@ -442,6 +452,7 @@ export class TypeScriptBuilder {
       buildStateConfig: () => this.buildStateConfig(),
       resolveBlockFrameVar: (blockDepth: number) => this.scopes.blockFrameVar(blockDepth),
       isLoopVar: (name: string) => this.isLoopVar(name),
+      statementTemp: (name: string) => this.statementTemp(name),
     });
     this.finalize = new FinalizeCodegen(this.scopes, moduleId, (body, stepBase) =>
       this.processBodyAsParts(body, stepBase),
@@ -1143,7 +1154,7 @@ export class TypeScriptBuilder {
       const keyCode = kv.key.replace(/"/g, '\\"');
       return ts.set(`"${keyCode}"`, this.processNode(kv.value));
     });
-    return ts.obj(entries);
+    return literalWithFieldTags(ts.obj(entries));
   }
 
   private processAgencyArray(node: AgencyArray): TsNode {
@@ -1153,7 +1164,7 @@ export class TypeScriptBuilder {
       }
       return this.processNode(item);
     });
-    return ts.arr(items);
+    return literalWithFieldTags(ts.arr(items));
   }
 
   private generateLiteral(literal: Literal): TsNode {
@@ -1232,7 +1243,7 @@ export class TypeScriptBuilder {
               ts.scopedVar(literal.value, this.matchValFrameScope(), this.moduleId),
             ]);
           }
-          return ts.id(literal.value);
+          return isLoopVar ? this.loopVarRead(literal.value) : ts.id(literal.value);
         }
         const blockFrameVar =
           literal.scope === "block" || literal.scope === "blockArgs"
@@ -1424,7 +1435,16 @@ export class TypeScriptBuilder {
       // outer parens around the arrow are required — without them JS
       // parses `(__v) => (...)(args)` as an arrow whose body invokes
       // `__v(args)`, never running the IIFE.
-      return ts.raw(`((__v) => (${this.str(setCall)}, __v))(${this.str(newValueExpr)})`);
+      const assigned = ts.raw(`((__v) => (${this.str(setCall)}, __v))(${this.str(newValueExpr)})`);
+      return (
+        compoundAssignWithTags({
+          target: getNode,
+          read: this.str(getNode),
+          operator: node.operator,
+          right: rightNode,
+          assignment: this.str(assigned),
+        }) ?? assigned
+      );
     }
     // For a compound assignment (`x[i] += v`, `??=`, ...) the left operand is
     // also the assignment target, so it must stay a raw lvalue — never wrapped
@@ -1449,10 +1469,22 @@ export class TypeScriptBuilder {
       const negated = node.operator === "!=" || node.operator === "!==";
       return negated ? ts.not(eq) : eq;
     }
-    return ts.binOp(leftNode, node.operator, rightNode, {
+    const binOp = ts.binOp(leftNode, node.operator, rightNode, {
       parenLeft: this.needsParensLeft(node.left, node.operator),
       parenRight: this.needsParensRight(node.right, node.operator),
     });
+    if (COMPOUND_ASSIGN_TO_BINARY[node.operator] === undefined) {
+      return binOp;
+    }
+    return (
+      compoundAssignWithTags({
+        target: leftNode,
+        read: this.str(leftNode),
+        operator: node.operator,
+        right: rightNode,
+        assignment: this.str(binOp),
+      }) ?? binOp
+    );
   }
 
   private processRegexMatchExpression(node: BinOpExpression): TsNode {
@@ -1673,6 +1705,13 @@ export class TypeScriptBuilder {
     return this.loopVars.includes(name);
   }
 
+  /** A read of a `for` loop's variable. It is a parameter of the loop body
+   *  and has no slot on a frame, so its tags are found on the round. */
+  private loopVarRead(name: string): TsNode {
+    const tagsHeldAt = Object.hasOwn(this.loopVarTags, name) ? this.loopVarTags[name] : undefined;
+    return { ...ts.id(name), tagsHeldAt };
+  }
+
   private processForLoopWithSteps(node: ForLoop): TsNode {
     const id = this.steps.currentId();
 
@@ -1680,15 +1719,27 @@ export class TypeScriptBuilder {
     // before the loop is put back after it, so an inner loop that uses an
     // outer loop's name does not remove the outer loop's entry.
     const outerLoopVars = this.loopVars;
+    const outerLoopVarTags = this.loopVarTags;
     this.loopVars = [...outerLoopVars, ...loopVarNames(node)];
 
     const subKey = this.steps.joined();
+    // The body reads the tags of the loop's variables from the record of
+    // the round, which `runner.loop` passes it under this name.
+    const roundVar = `__round_${subKey.replace(/[^\w]/g, "_")}_${id}`;
+    this.loopVarTags = { ...outerLoopVarTags };
+    if (typeof node.itemVar === "string") {
+      this.loopVarTags[node.itemVar] = { container: roundVar, key: "item" };
+    }
+    if (node.indexVar !== undefined) {
+      this.loopVarTags[node.indexVar] = { container: roundVar, key: "second" };
+    }
 
     this.steps.pushLoop(subKey);
     const bodyNodes = this.processBodyAsParts(node.body);
     this.steps.popLoop();
 
     this.loopVars = outerLoopVars;
+    this.loopVarTags = outerLoopVarTags;
 
     // For range form, build an array expression: Array.from({length: end - start}, (_, i) => i + start)
     // Actually, the Runner's loop() takes an array of items. For range loops,
@@ -1717,6 +1768,7 @@ export class TypeScriptBuilder {
       items: iterableNode,
       itemVar: node.itemVar as string,
       indexVar: node.indexVar,
+      roundVar,
       body: bodyNodes,
     });
   }
@@ -1813,7 +1865,7 @@ export class TypeScriptBuilder {
     if (this.insidePlainMatchExpr) {
       return ts.return(value);
     }
-    return ts.runnerExitMatch({ matchId: node.matchId, value });
+    return ts.runnerExitMatch({ matchId: node.matchId, value, tags: matchExitTags(value) });
   }
 
   /**
@@ -3142,7 +3194,7 @@ export class TypeScriptBuilder {
     shouldAwait: boolean,
     options?: { stateStack?: TsNode },
   ): TsNode {
-    const descriptor = this.buildCallDescriptor(node);
+    const descriptor = this.buildCallDescriptor(node, this.names.isStdTagFunction(functionName));
 
     const calleeBlockFrameVar =
       node.scope === "block" || node.scope === "blockArgs"
@@ -3200,14 +3252,22 @@ export class TypeScriptBuilder {
     }
 
     const call = $.id(functionName).call(argNodes).done();
-    return shouldAwait ? ts.await(call) : call;
+    const awaited = shouldAwait ? ts.await(call) : call;
+    return functionName === "success" ? successWithValueTags(awaited, argNodes[0]) : awaited;
   }
 
   /**
    * Build a CallType descriptor TsNode for an Agency function call.
    * Determines whether to emit positional or named call type based on arguments.
    */
-  private buildCallDescriptor(node: Pick<FunctionCall, "arguments" | "block">): TsNode {
+  private buildCallDescriptor(
+    node: Pick<FunctionCall, "arguments" | "block">,
+    // A call to a function of `std::tag`, which changes the variable passed
+    // as its first argument. Those functions are the only ones that reach
+    // into their caller, so they are found by where they were imported from
+    // and not by name: a program's own `def tag(...)` is an ordinary function.
+    isStdTagCall = false,
+  ): TsNode {
     const args = node.arguments;
     const hasNamedArgs = args.some((a) => a.type === "namedArgument");
 
@@ -3243,6 +3303,14 @@ export class TypeScriptBuilder {
       if (node.block) {
         descriptor.blockArg = this.processBlockArgument(node);
       }
+      const tags = callTags({
+        positional: positionalNodes,
+        named: namedEntries,
+        subject: isStdTagCall ? positionalNodes[0] : undefined,
+      });
+      if (tags !== null) {
+        descriptor.tags = tags;
+      }
       return ts.obj(descriptor);
     }
 
@@ -3258,11 +3326,19 @@ export class TypeScriptBuilder {
       (arg): arg is Expression | SplatExpression => arg.type !== "namedArgument",
     );
     const argNodes = this.processResolvedArgs(positionalArgs);
-
-    return ts.obj({
+    const descriptor: Record<string, TsNode> = {
       type: ts.str("positional"),
       args: ts.arr(argNodes),
+    };
+    const tags = callTags({
+      positional: argNodes,
+      named: {},
+      subject: isStdTagCall ? argNodes[0] : undefined,
     });
+    if (tags !== null) {
+      descriptor.tags = tags;
+    }
+    return ts.obj(descriptor);
   }
 
   private processForkCall(node: FunctionCall): TsNode {
@@ -3382,7 +3458,7 @@ export class TypeScriptBuilder {
           entries[p.name] = argNodes[i];
         }
       });
-      dataNode = ts.obj(entries);
+      dataNode = literalWithFieldTags(ts.obj(entries));
     } else if (argNodes.length > 0) {
       const entries = $(ts.id(`__${functionName}NodeParams`))
         .map(ts.raw(`(k, i) => [k, [${argNodes.map((n) => this.str(n)).join(", ")}][i]]`))
@@ -3500,7 +3576,7 @@ export class TypeScriptBuilder {
     // the host check: a default is an expression and may call a function.
     const entryStmts: TsNode[] = [];
     if (parameters.length > 0) {
-      const paramStmts = parameters.map((p) => {
+      const paramStmts: TsNode[] = parameters.map((p) => {
         const incoming = $(ts.runtime.state).prop("data").prop(p.name).done();
         const value = p.defaultValue
           ? ts.ternary(
@@ -3511,6 +3587,11 @@ export class TypeScriptBuilder {
           : incoming;
         return ts.assign($(ts.stack("args")).index(ts.str(p.name)).done(), value);
       });
+      // The arguments arrive as the fields of `data`, with the tags the
+      // `goto` put on them (generateNodeCallExpression).
+      paramStmts.push(
+        ts.if(ts.raw("__shadow.on"), ts.raw("__copyFieldTags(__stack.args, __state.data)")),
+      );
       entryStmts.push(ts.if(ts.raw("!__state.isResume"), ts.statements(paramStmts)));
     }
 
@@ -3708,7 +3789,7 @@ export class TypeScriptBuilder {
       if (this.isFinalizeInterceptedReturn(node.value)) {
         return this.finalize.interceptedReturn(valueNode, (v) => ts.runnerHalt(v));
       }
-      return ts.runnerHalt(valueNode);
+      return this.withReturnTags(valueNode, ts.runnerHalt(valueNode));
     }
 
     if (this.isInsideGraphNode) {
@@ -3752,7 +3833,17 @@ export class TypeScriptBuilder {
         ts.functionReturn(this.maybeWrapReturnValidation(v)),
       );
     }
-    return ts.functionReturn(this.maybeWrapReturnValidation(valueNode));
+    return this.withReturnTags(
+      valueNode,
+      ts.functionReturn(this.maybeWrapReturnValidation(valueNode)),
+    );
+  }
+
+  /** A function's or block's `return value`, after the line that hands
+   *  the tags of `value` to the caller (tagEmitter.ts). */
+  private withReturnTags(value: TsNode, returnStatement: TsNode): TsNode {
+    const tagsLine = returnTagsLine(value);
+    return tagsLine === null ? returnStatement : ts.statements([tagsLine, returnStatement]);
   }
 
   /** In a finalize-bearing scope, a direct-call return must stop at the

@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -370,14 +370,19 @@ await callHook(__run, {
 //  Reordered named args
         });
         await runner.step(2, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.a = await __call(__run, greet, {
             type: "named",
             positionalArgs: [],
             namedArgs: {
               greeting: `Hi`,
               name: `world`
-            }
+            },
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "a", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.a)) {
             runner.halt({
               ...__state,
@@ -391,14 +396,19 @@ if (isAborted(__stack.locals.a)) {
 //  Skip middle param with named args
         });
         await runner.step(3, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.b = await __call(__run, greet, {
             type: "named",
             positionalArgs: [],
             namedArgs: {
               name: `world`,
               punctuation: `.`
-            }
+            },
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "b", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.b)) {
             runner.halt({
               ...__state,
@@ -412,13 +422,18 @@ if (isAborted(__stack.locals.b)) {
 //  Mixed positional + named
         });
         await runner.step(4, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.c = await __call(__run, greet, {
             type: "named",
             positionalArgs: [`world`],
             namedArgs: {
               punctuation: `?`
-            }
+            },
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "c", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.c)) {
             runner.halt({
               ...__state,

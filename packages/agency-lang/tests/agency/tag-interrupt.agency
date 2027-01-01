@@ -29,8 +29,9 @@ node arrayTagSurvivesResume(): boolean {
 }
 
 node primitiveTagSurvivesResume(): boolean {
-  redact("sk-resume-secret")
+  const key = "sk-resume-secret"
+  redact(key)
   const r = confirm()
-  const t = getTags("sk-resume-secret")
-  return t["redact"] == true
+  // The tag is on `key`. An equal string held nowhere has none.
+  return getTags(key)["redact"] == true && getTags("sk-resume-secret")["redact"] != true
 }

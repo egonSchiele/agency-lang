@@ -30,7 +30,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -179,10 +179,15 @@ async function __initializeGlobals(__run) {
     return;
   }
   __ctx.globals.markInitialized("setLLMClient.agency")
-  __ctx.globals.set("setLLMClient.agency", "client", await __call(__run, SimpleOpenAIClient, {
+  const __callTags_0 = (__shadow.on ? ({}) : (undefined));
+__ctx.globals.set("setLLMClient.agency", "client", await __call(__run, SimpleOpenAIClient, {
     type: "positional",
-    args: []
+    args: [],
+    tags: __callTags_0
   }))
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("setLLMClient.agency"), "client", __callTags_0?.result)
+  }
   await setLLMClient(__run.globals.get("setLLMClient.agency", "client"))
 }
 __registerGlobalsInit("setLLMClient.agency", __initializeGlobals);
@@ -232,6 +237,9 @@ __stack.locals.result = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "result", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.result)) {
             runner.halt({
@@ -244,7 +252,10 @@ if (hasInterrupts(__stack.locals.result)) {
         await runner.step(2, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.result]
+            args: [__stack.locals.result],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "result")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

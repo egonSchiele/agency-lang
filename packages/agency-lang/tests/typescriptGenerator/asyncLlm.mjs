@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -252,6 +252,9 @@ __bstack.locals.x = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__bstack.locals, "x", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__bstack.locals.x)) {
             runner.halt(__bstack.locals.x)
@@ -259,9 +262,11 @@ if (hasInterrupts(__bstack.locals.x)) {
           }
         });
 await runner.step(1, __run, async (runner, __run) => {
-runner.halt({
+runner.halt(__literalTags({
             "x": __bstack.locals.x
-          })
+          }, (__shadow.on ? ((__made) => {
+            __setTagsAt(__made, "x", __tagsAt(__bstack.locals, "x"))
+          }) : (undefined))))
 return;
         });
     },
@@ -317,6 +322,9 @@ __bstack.locals.y = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__bstack.locals, "y", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__bstack.locals.y)) {
             runner.halt(__bstack.locals.y)
@@ -324,9 +332,11 @@ if (hasInterrupts(__bstack.locals.y)) {
           }
         });
 await runner.step(1, __run, async (runner, __run) => {
-runner.halt({
+runner.halt(__literalTags({
             "y": __bstack.locals.y
-          })
+          }, (__shadow.on ? ((__made) => {
+            __setTagsAt(__made, "y", __tagsAt(__bstack.locals, "y"))
+          }) : (undefined))))
 return;
         });
     },
@@ -357,6 +367,9 @@ __forkBranchStack.release(__bstack);
 
 
           }, "all", __run.stack, true, 1);
+if (__shadow.on) {
+            __setTagsAt(__bstack.locals, "__arms_1", undefined)
+          }
 if (hasInterrupts(__bstack.locals.__arms_1)) {
             runner.halt(__bstack.locals.__arms_1)
             return;
@@ -368,6 +381,9 @@ if (isAborted(__bstack.locals.__arms_1)) {
         });
 await runner.step(1, __run, async (runner, __run) => {
 __bstack.locals.__hoist_0 = await __asyncFinished(__nn(__bstack.locals.__arms_1[1]));
+if (__shadow.on) {
+            __setTagsAt(__bstack.locals, "__hoist_0", undefined)
+          }
 if (hasInterrupts(__bstack.locals.__hoist_0)) {
             runner.halt(__bstack.locals.__hoist_0)
             return;
@@ -383,6 +399,9 @@ await runner.ifElse(2, __run, [
     condition: async (__run) => !__bstack.locals.__hoist_0,
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
+if (__shadow.on) {
+                  __returnTags(__run.tagPass, __tagsAt(__bstack.locals.__arms_1, 1))
+                }
 runner.halt(__nn(__bstack.locals.__arms_1[1]))
 return;
               });
@@ -391,12 +410,18 @@ return;
 
 ]);
 await runner.step(3, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__bstack.locals.__arms_1[0], "y")) : (undefined));
 __bstack.locals.y = __bstack.locals.__arms_1[0].y;
+if (__shadow.on) {
+            __setTagsAt(__bstack.locals, "y", __copyTags)
+          }
         });
 await runner.step(4, __run, async (runner, __run) => {
-runner.halt(await __asyncDone({
+runner.halt(await __asyncDone(__literalTags({
             "y": __bstack.locals.y
-          }))
+          }, (__shadow.on ? ((__made) => {
+            __setTagsAt(__made, "y", __tagsAt(__bstack.locals, "y"))
+          }) : (undefined)))))
 return;
         });
     },
@@ -412,6 +437,9 @@ __forkBranchStack.release(__bstack);
 
 
           }, "all", __run.stack, true, 1);
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__arms_0", undefined)
+          }
 if (hasInterrupts(__stack.locals.__arms_0)) {
             runner.halt({
               ...__state,
@@ -425,6 +453,9 @@ if (isAborted(__stack.locals.__arms_0)) {
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.__hoist_0 = await __asyncFinished(__nn(__stack.locals.__arms_0[1]));
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", undefined)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -453,15 +484,26 @@ return;
 
 ]);
         await runner.step(4, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.locals.__arms_0[0], "x")) : (undefined));
 __stack.locals.x = __stack.locals.__arms_0[0].x;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "x", __copyTags)
+          }
         });
         await runner.step(5, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.locals.__arms_0[1], "y")) : (undefined));
 __stack.locals.y = __stack.locals.__arms_0[1].y;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "y", __copyTags)
+          }
         });
         await runner.step(6, __run, async (runner, __run) => {
 runner.halt({
             messages: __run.threads,
-            data: [__stack.locals.x, __stack.locals.y]
+            data: __literalTags([__stack.locals.x, __stack.locals.y], (__shadow.on ? ((__made) => {
+              __setTagsAt(__made, 0, __tagsAt(__stack.locals, "x"))
+              __setTagsAt(__made, 1, __tagsAt(__stack.locals, "y"))
+            }) : (undefined)))
           })
 return;
         });

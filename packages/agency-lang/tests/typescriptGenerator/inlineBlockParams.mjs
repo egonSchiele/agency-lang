@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -231,13 +231,23 @@ await callHook(__run, {
       });
       await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.results = [];
+if (__shadow.on) {
+          __setTagsAt(__stack.locals, "results", undefined)
+        }
       });
-      await runner.loop(2, __run, async (__run) => (__stack.args.items), async (item, _, runner, __run) => {
+      await runner.loop(2, __run, async (__run) => (__stack.args.items), async (item, _, runner, __run, __round_2_2) => {
 await runner.step(0, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({
+            args: [__tagsAt(__round_2_2, "item")]
+          }) : (undefined));
 __stack.locals.result = await __call(__run, __stack.args.block, {
             type: "positional",
-            args: [item]
+            args: [item],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "result", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.result)) {
             runner.halt(__stack.locals.result)
             return;
@@ -248,13 +258,23 @@ if (isAborted(__stack.locals.result)) {
           }
         });
 await runner.step(1, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.results = await __callMethod(__run, __stack.locals.results, "concat", {
             type: "positional",
-            args: [[__stack.locals.result]]
+            args: [__literalTags([__stack.locals.result], (__shadow.on ? ((__made) => {
+              __setTagsAt(__made, 0, __tagsAt(__stack.locals, "result"))
+            }) : (undefined)))],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "results", __callTags?.result)
+          }
         });
       });
       await runner.step(3, __run, async (runner, __run) => {
+if (__shadow.on) {
+          __returnTags(__run.tagPass, __tagsAt(__stack.locals, "results"))
+        }
 __functionCompleted = true;
 runner.halt(__stack.locals.results)
 return;
@@ -383,8 +403,14 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.items = [1, 2, 3];
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "items", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({
+            args: [__tagsAt(__stack.locals, "items")]
+          }) : (undefined));
 __stack.locals.doubled = await __call(__run, mapItems, {
             type: "named",
             positionalArgs: [__stack.locals.items],
@@ -429,8 +455,12 @@ throw __blockError;
 // this stack at the same time (StateStack.release).
 __bsetup.stateStack.release(__bstack);
 }
-            }, params: [{ name: "x", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry)
+            }, params: [{ name: "x", hasDefault: false, defaultValue: undefined, variadic: false }], toolDefinition: null }, __toolRegistry),
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "doubled", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.doubled)) {
             runner.halt({
               ...__state,

@@ -386,7 +386,9 @@ export function printTs(node: TsNode, indent = 0): string {
       const fn = printTs(node.fn, indent);
       // The stage is wrapped so that it is built inside a body that declares
       // `__run`: the stage's own calls then use the run of this step.
-      return `${target} = await runner.pipe(${node.id}, __run, ${input}, async (__pipeValue, __run) => (${fn})(__pipeValue));`;
+      const targetTags =
+        node.targetTags === undefined ? "" : `, ${printTs(node.targetTags, indent)}`;
+      return `${target} = await runner.pipe(${node.id}, __run, ${input}, async (__pipeValue, __run, __pipeTags) => (${fn})(__pipeValue)${targetTags});`;
     }
 
     case "runnerIfElse": {
@@ -420,7 +422,8 @@ export function printTs(node: TsNode, indent = 0): string {
       // the first line is supplied by the caller (printBody); continuation
       // lines are un-indented, matching the runnerHalt/functionReturn case.
       const value = printTs(node.value, indent);
-      return `runner.exitMatch(${node.matchId}, ${value});\nreturn;`;
+      const tags = node.tags === undefined ? "" : `, ${printTs(node.tags, indent)}`;
+      return `runner.exitMatch(${node.matchId}, ${value}${tags});\nreturn;`;
     }
 
     case "runnerLoop": {
@@ -440,7 +443,7 @@ export function printTs(node: TsNode, indent = 0): string {
       const items = printTs(node.items, indent + 1);
       const idxVar = node.indexVar ?? "_";
       const body = node.body.map((n) => printTs(n, indent + 1)).join("\n");
-      return `await runner.loop(${node.id}, __run, async (__run) => (${items}), async (${node.itemVar}, ${idxVar}, runner, __run) => {\n${body}\n${ind(indent)}});`;
+      return `await runner.loop(${node.id}, __run, async (__run) => (${items}), async (${node.itemVar}, ${idxVar}, runner, __run${node.roundVar === undefined ? "" : `, ${node.roundVar}`}) => {\n${body}\n${ind(indent)}});`;
     }
 
     case "runnerWhileLoop": {

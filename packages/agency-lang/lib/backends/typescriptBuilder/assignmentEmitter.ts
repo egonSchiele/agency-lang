@@ -4,6 +4,7 @@ import type { AccessChainElement } from "../../types/access.js";
 import type { FunctionCall } from "../../types/function.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { $, ts } from "../../ir/builders.js";
+import { heldTags, splitCallTags, tagLocation, tagsOf, writeTags } from "./tagEmitter.js";
 
 /** What an assignment writes to: `x`, or a field such as `task.summary`. */
 export type AssignmentTarget = Pick<
@@ -28,6 +29,8 @@ export type AssignmentEmitterDeps = {
   resolveBlockFrameVar: (blockDepth: number) => string | undefined;
   /** True when the name means a `for` loop's variable at this point. */
   isLoopVar: (name: string) => boolean;
+  /** The name of a `const` the current statement can keep a value in. */
+  statementTemp: (name: string) => string;
 };
 
 /**
@@ -73,10 +76,45 @@ export class AssignmentEmitter {
     ) {
       return this.sliceAssign(scope, varName, value, accessChain, blockDepth);
     }
-    if (scope === "global" && (!accessChain || accessChain.length === 0)) {
-      return ts.globalSet(this.deps.moduleId, varName, value);
+    const target = this.lhs(scope, varName, accessChain, blockDepth);
+    const tagged = this.tagsForAssignment(target, value);
+    const assign =
+      scope === "global" && (!accessChain || accessChain.length === 0)
+        ? ts.globalSet(this.deps.moduleId, varName, value)
+        : ts.assign(target, value);
+    if (tagged === null) {
+      return assign;
     }
-    return ts.assign(this.lhs(scope, varName, accessChain, blockDepth), value);
+    return ts.statements([...tagged.before, assign, tagged.after]);
+  }
+
+  /**
+   * The lines that make the target's tags those of the value assigned to
+   * it: the tags of the variable or field it was copied from, the tags of
+   * what a call returned, or none. See tagEmitter.ts.
+   */
+  private tagsForAssignment(
+    target: TsNode,
+    value: TsNode,
+  ): { before: TsNode[]; after: TsNode } | null {
+    if (tagLocation(target) === null) {
+      return null;
+    }
+    const call = splitCallTags(value, this.deps.statementTemp("__callTags"));
+    if (call !== null) {
+      const after = writeTags(target, call.resultTags);
+      return after === null ? null : { before: [call.before], after };
+    }
+    const tags = tagsOf(value);
+    if (tags === null) {
+      const after = writeTags(target, null);
+      return after === null ? null : { before: [], after };
+    }
+    // Read before the assignment, because the value can mention the target:
+    // after `node = node.next`, `node.next` names a different place.
+    const held = this.deps.statementTemp("__copyTags");
+    const after = writeTags(target, ts.id(held));
+    return after === null ? null : { before: [heldTags(held, tags)], after };
   }
 
   /** Build the assignment target node (no value) for `scope.varName.chain`.

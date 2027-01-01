@@ -193,7 +193,7 @@ async function callMethodForOutcome(
       if (descriptor.type !== "named") {
         throw new Error(".partial() requires named arguments, e.g. fn.partial(a: 5)");
       }
-      return obj.partial(descriptor.namedArgs);
+      return obj.partial(descriptor.namedArgs, descriptor.tags?.named);
     }
     if (prop === "describe") {
       if (descriptor.type !== "positional" || descriptor.args.length !== 1) {

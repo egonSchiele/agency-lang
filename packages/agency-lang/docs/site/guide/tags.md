@@ -33,9 +33,56 @@ removeAllTags(x)
 
 All of these functions return the value's current tags.
 
-## What you can tag
+## Tags follow variables
 
-You can add tags to primitives, arrays and objects. Tags on other kinds of objects (eg Date, Map, Set) are best-effort and currently may not survive an interrupt.
+A tag belongs to a variable, a record field, or a list item. It does not
+belong to the value stored there. Two variables that hold equal strings have
+separate tags:
+
+```ts
+const first = "Paris"
+const second = "Paris"
+tag(first, "source", "guide")
+
+getTags(first)    // { source: "guide" }
+getTags(second)   // {}
+```
+
+A copy takes the tags with it. These all copy tags:
+
+```ts
+const copy = first                       // plain assignment
+const headers = { Authorization: first } // into a record field
+const items = [first]                    // into a list
+const again = headers.Authorization      // back out of a field
+const chosen = maybe ?? first            // ??, ||, and if-expressions
+const [head] = items                     // destructuring
+for (item in items) { }                  // the loop variable
+send(first)                              // the parameter inside send
+const result = identity(first)           // a value a function returns unchanged
+```
+
+A value your program computes is a new value, and it has no tags:
+
+```ts
+const greeting = "Hello, ${first}"   // no tags
+const longer = first + "!"           // no tags
+const upper = first.toUpperCase()    // no tags
+```
+
+Three limits to know:
+
+- **List methods move values, not tags.** A tag on a list item stays at its
+  position. After `items.reverse()`, `items.sort()`, or `items.map(...)`, the
+  tags no longer match the values. Do not reorder a list whose items you have
+  tagged.
+- **A `static` variable cannot be tagged.** `tag` on one does nothing. Copy it
+  into a `const` or `let` first.
+- **TypeScript code does not see tags.** A value that passes through an
+  imported TypeScript function comes back with no tags.
+
+Tags are saved when a program pauses on an interrupt, and they are back on the
+same variables when it resumes.
 
 ## Redaction
 
@@ -51,9 +98,14 @@ def callApi(apiKey: string) {
 }
 ```
 
-`redact(x)` is shorthand for `tag(x, "redact", true)`.
+`redact(x)` does two things. It sets a `redact` tag on `x`, which follows
+copies like any other tag, so your own code can check `getTags(copy).redact`.
+It also adds the value to the list the logs hide. The logs go by that list,
+so every equal value is hidden in the logs, whichever variable holds it.
+Setting the tag yourself with `tag(x, "redact", true)` does not hide anything
+in the logs, and removing the tag does not show the value again.
 
-Four limits to know:
+Five limits to know:
 
 - **Child processes.** When you pass a redacted value to a program you start with `run` or
   `runFile`, it stays redacted in that program's logs.

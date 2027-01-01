@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -181,6 +181,9 @@ async function __initializeGlobals(__run) {
   __ctx.globals.set("llmConfigParam.agency", "config", {
     "model": `gemini-2.5-flash-lite`
   })
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("llmConfigParam.agency"), "config", undefined)
+  }
 }
 __registerGlobalsInit("llmConfigParam.agency", __initializeGlobals);
 async function __registerTopLevelCallbacks(__run) {
@@ -231,6 +234,9 @@ __stack.locals.foo = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "foo", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.foo)) {
             runner.halt({
@@ -256,6 +262,9 @@ __stack.locals.foo2 = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "foo2", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.foo2)) {
             runner.halt({
@@ -268,7 +277,10 @@ if (hasInterrupts(__stack.locals.foo2)) {
         await runner.step(3, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.foo, __stack.locals.foo2]
+            args: [__stack.locals.foo, __stack.locals.foo2],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "foo"), __tagsAt(__stack.locals, "foo2")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

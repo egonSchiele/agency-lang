@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -219,6 +219,9 @@ await callHook(__run, {
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.flag = true;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "flag", undefined)
+          }
         });
         await runner.ifElse(3, __run, [
 
@@ -227,16 +230,24 @@ __stack.locals.flag = true;
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.result = `condition was true`;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "result", undefined)
+                }
               });
     },
   },
 
 ]);
         await runner.step(4, __run, async (runner, __run) => {
+const __callTags = (__shadow.on ? ({}) : (undefined));
 __stack.locals.__hoist_0 = await __call(__run, isReady, {
             type: "positional",
-            args: []
+            args: [],
+            tags: __callTags
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "__hoist_0", __callTags?.result)
+          }
 if (hasInterrupts(__stack.locals.__hoist_0)) {
             runner.halt({
               ...__state,
@@ -255,6 +266,9 @@ if (isAborted(__stack.locals.__hoist_0)) {
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.status = `ready`;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "status", undefined)
+                }
               });
     },
   },
@@ -267,6 +281,9 @@ __stack.locals.status = `ready`;
 __stack.locals.obj = {
             "active": true
           };
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "obj", undefined)
+          }
         });
         await runner.ifElse(8, __run, [
 
@@ -275,6 +292,9 @@ __stack.locals.obj = {
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.message = `object is active`;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "message", undefined)
+                }
               });
     },
   },
@@ -285,6 +305,9 @@ __stack.locals.message = `object is active`;
         });
         await runner.step(10, __run, async (runner, __run) => {
 __stack.locals.outer = true;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "outer", undefined)
+          }
         });
         await runner.ifElse(11, __run, [
 
@@ -293,6 +316,9 @@ __stack.locals.outer = true;
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.inner = false;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "inner", undefined)
+                }
               });
 await runner.ifElse(1, __run, [
 
@@ -301,6 +327,9 @@ await runner.ifElse(1, __run, [
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.nested = `both true`;
+if (__shadow.on) {
+                        __setTagsAt(__stack.locals, "nested", undefined)
+                      }
                     });
     },
   },
@@ -321,6 +350,9 @@ __stack.locals.nested = `both true`;
         });
         await runner.step(13, __run, async (runner, __run) => {
 __stack.locals.condition = true;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "condition", undefined)
+          }
         });
         await runner.ifElse(14, __run, [
 
@@ -329,12 +361,21 @@ __stack.locals.condition = true;
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.a = 1;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "a", undefined)
+                }
               });
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.b = 2;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "b", undefined)
+                }
               });
 await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.c = 3;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "c", undefined)
+                }
               });
     },
   },
@@ -345,6 +386,9 @@ __stack.locals.c = 3;
         });
         await runner.step(16, __run, async (runner, __run) => {
 __stack.locals.value = false;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "value", undefined)
+          }
         });
         await runner.ifElse(17, __run, [
 
@@ -353,9 +397,15 @@ __stack.locals.value = false;
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.x = 10;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "x", undefined)
+                }
               });
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.y = 20;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "y", undefined)
+                }
               });
     },
   },
@@ -371,6 +421,9 @@ __stack.locals.y = 20;
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.result = `yes`;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "result", undefined)
+                }
               });
     },
   },
@@ -378,6 +431,9 @@ __stack.locals.result = `yes`;
 ], async (runner, __run) => {
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.result = `no`;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "result", undefined)
+              }
             });
 });
         await runner.step(20, __run, async (runner, __run) => {
@@ -390,6 +446,9 @@ __stack.locals.result = `no`;
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.result = `one`;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "result", undefined)
+                }
               });
     },
   },
@@ -399,6 +458,9 @@ __stack.locals.result = `one`;
     body: async (runner, __run) => {
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.result = `two`;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "result", undefined)
+                }
               });
     },
   },
@@ -406,6 +468,9 @@ __stack.locals.result = `two`;
 ], async (runner, __run) => {
 await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.result = `other`;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "result", undefined)
+              }
             });
 });
       })

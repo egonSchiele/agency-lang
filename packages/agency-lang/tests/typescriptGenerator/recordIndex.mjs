@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -220,17 +220,30 @@ __stack.locals.votes = {
             "alice": `approve`,
             "bob": `reject`
           };
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "votes", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.votes[`carol`] = `approve`;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals.votes, `carol`, undefined)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
+const __copyTags = (__shadow.on ? (__tagsAt(__stack.locals.votes, `alice`)) : (undefined));
 __stack.locals.v = __nn(__stack.locals.votes[`alice`]);
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "v", __copyTags)
+          }
         });
         await runner.step(4, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.v]
+            args: [__stack.locals.v],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "v")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -243,11 +256,14 @@ if (isAborted(__funcResult)) {
             throw __funcResult.toError()
           }
         });
-        await runner.loop(5, __run, async (__run) => (__stack.locals.votes), async (k, _, runner, __run) => {
+        await runner.loop(5, __run, async (__run) => (__stack.locals.votes), async (k, _, runner, __run, __round_5_5) => {
 await runner.step(0, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
               type: "positional",
-              args: [k]
+              args: [k],
+              tags: (__shadow.on ? ({
+                args: [__tagsAt(__round_5_5, "item")]
+              }) : (undefined))
             });
 if (hasInterrupts(__funcResult)) {
               runner.halt({

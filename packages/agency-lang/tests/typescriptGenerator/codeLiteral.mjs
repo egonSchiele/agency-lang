@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -216,20 +216,35 @@ await callHook(__run, {
         });
         await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.exprKind = __codeLiteral("1 + 2", "expr");
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "exprKind", undefined)
+          }
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.stmtsKind = __codeLiteral("const a = 1\nprint(a)", "statements");
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "stmtsKind", undefined)
+          }
         });
         await runner.step(3, __run, async (runner, __run) => {
 __stack.locals.programKind = __codeLiteral("def g(n: number): number {\n  return n * 2\n}", "program");
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "programKind", undefined)
+          }
         });
         await runner.step(4, __run, async (runner, __run) => {
 __stack.locals.holed = __codeLiteral("const x: number = #count\n#steps", "statements");
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "holed", undefined)
+          }
         });
         await runner.step(5, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.exprKind]
+            args: [__stack.locals.exprKind],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "exprKind")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -245,7 +260,10 @@ if (isAborted(__funcResult)) {
         await runner.step(6, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.stmtsKind]
+            args: [__stack.locals.stmtsKind],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "stmtsKind")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -261,7 +279,10 @@ if (isAborted(__funcResult)) {
         await runner.step(7, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.programKind]
+            args: [__stack.locals.programKind],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "programKind")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -277,7 +298,10 @@ if (isAborted(__funcResult)) {
         await runner.step(8, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [__stack.locals.holed]
+            args: [__stack.locals.holed],
+            tags: (__shadow.on ? ({
+              args: [__tagsAt(__stack.locals, "holed")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

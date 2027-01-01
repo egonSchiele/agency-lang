@@ -4,6 +4,7 @@ import type { AccessChainElement, ValueAccess } from "../../types/access.js";
 import type { TsNode } from "../../ir/tsIR.js";
 import { ts } from "../../ir/builders.js";
 import type { ScopeManager } from "./scopeManager.js";
+import { tagLocation } from "./tagEmitter.js";
 
 /**
  * Callbacks PipeChainEmitter needs from the parent TypeScriptBuilder.
@@ -47,6 +48,20 @@ export type PipeChainEmitterDeps = {
  *   - {@link expand}           — turn an assignment + stages into runner nodes
  *   - {@link bind}             — lower a bare `lhs |> rhs` expression
  */
+/**
+ * The descriptor of a stage's call: the piped value as its one argument.
+ * `__pipeTags` is the third parameter of the stage, given by `runner.pipe`:
+ * the tags of the piped value going in, and a place for the tags of what
+ * the stage returns (state/shadowMetadata.ts).
+ */
+function pipeStageDescriptor(pipeArg: TsNode): TsNode {
+  return ts.obj({
+    type: ts.str("positional"),
+    args: ts.arr([pipeArg]),
+    tags: ts.id("__pipeTags"),
+  });
+}
+
 export class PipeChainEmitter {
   private counter = 0;
 
@@ -99,6 +114,7 @@ export class PipeChainEmitter {
       stmt.variableName,
       stmt.accessChain,
     );
+    const targetLocation = tagLocation(targetVar);
     const nodes: TsNode[] = [];
 
     nodes.push(
@@ -126,6 +142,10 @@ export class PipeChainEmitter {
         target: targetVar,
         input: tempVar,
         fn: this.buildPipeLambda(stages[lastIdx]),
+        targetTags:
+          targetLocation === null
+            ? undefined
+            : ts.arr([targetLocation.container, targetLocation.key]),
       }),
     );
 
@@ -154,7 +174,7 @@ export class PipeChainEmitter {
       // call the method first to produce a function, then invoke with piped value
       if (lastElement?.kind === "methodCall" && lastElement.functionCall.arguments.length > 0) {
         const fnExpr = this.deps.processNode(stage);
-        const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
+        const descriptor = pipeStageDescriptor(pipeArg);
         const config = this.deps.buildStateConfig();
         const callArgs: TsNode[] = [fnExpr, descriptor];
         if (config) callArgs.push(config);
@@ -172,7 +192,7 @@ export class PipeChainEmitter {
             ? lastEl.functionCall.functionName
             : null;
       if (propName) {
-        const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
+        const descriptor = pipeStageDescriptor(pipeArg);
         const config = this.deps.buildStateConfig();
         const callArgs: TsNode[] = [receiver, ts.str(propName), descriptor];
         if (config) callArgs.push(config);
@@ -181,7 +201,7 @@ export class PipeChainEmitter {
       }
       // Fallback for non-property access (e.g. index): use __call
       const callee = this.deps.processNode(stage);
-      const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
+      const descriptor = pipeStageDescriptor(pipeArg);
       const config = this.deps.buildStateConfig();
       const callArgs: TsNode[] = [callee, descriptor];
       if (config) callArgs.push(config);
@@ -218,7 +238,7 @@ export class PipeChainEmitter {
 
     if (stage.type === "variableName") {
       const callee = this.deps.processNode(stage);
-      const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
+      const descriptor = pipeStageDescriptor(pipeArg);
       const config = this.deps.buildStateConfig();
       const callArgs: TsNode[] = [callee, descriptor];
       if (config) callArgs.push(config);
@@ -236,7 +256,7 @@ export class PipeChainEmitter {
       if (lastElement?.kind === "methodCall" && lastElement.functionCall.arguments.length > 0) {
         // e.g. map.partial(func: \x -> x * 2) — call the method, then invoke result with piped value
         const fnExpr = this.deps.processNode(stage);
-        const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
+        const descriptor = pipeStageDescriptor(pipeArg);
         const config = this.deps.buildStateConfig();
         const callArgs: TsNode[] = [fnExpr, descriptor];
         if (config) callArgs.push(config);
@@ -252,14 +272,14 @@ export class PipeChainEmitter {
             ? lastEl.functionCall.functionName
             : null;
       if (propName) {
-        const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
+        const descriptor = pipeStageDescriptor(pipeArg);
         const config = this.deps.buildStateConfig();
         const callArgs: TsNode[] = [receiver, ts.str(propName), descriptor];
         if (config) callArgs.push(config);
         return ts.await(ts.call(ts.id("__callMethod"), [ts.runtime.run, ...callArgs]));
       }
       const callee = this.deps.processNode(stage);
-      const descriptor = ts.obj({ type: ts.str("positional"), args: ts.arr([pipeArg]) });
+      const descriptor = pipeStageDescriptor(pipeArg);
       const config = this.deps.buildStateConfig();
       const callArgs: TsNode[] = [callee, descriptor];
       if (config) callArgs.push(config);

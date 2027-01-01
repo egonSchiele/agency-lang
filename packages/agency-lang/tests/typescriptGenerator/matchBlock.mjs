@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -220,6 +220,9 @@ await callHook(__run, {
         });
         await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.action = `start`;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "action", undefined)
+          }
         });
         await runner.ifElse(3, __run, [
 
@@ -312,6 +315,9 @@ if (isAborted(__funcResult)) {
         });
         await runner.step(5, __run, async (runner, __run) => {
 __stack.locals.statusCode = 200;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "statusCode", undefined)
+          }
         });
         await runner.ifElse(6, __run, [
 
@@ -404,9 +410,15 @@ if (isAborted(__funcResult)) {
         });
         await runner.step(8, __run, async (runner, __run) => {
 __stack.locals.grade = `A`;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "grade", undefined)
+          }
         });
         await runner.step(9, __run, async (runner, __run) => {
 __stack.locals.points = 0;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "points", undefined)
+          }
         });
         await runner.ifElse(10, __run, [
 
@@ -415,6 +427,9 @@ __stack.locals.points = 0;
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.a = 100;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "a", undefined)
+                }
               });
     },
   },
@@ -424,6 +439,9 @@ __stack.locals.a = 100;
     body: async (runner, __run) => {
 await runner.step(1, __run, async (runner, __run) => {
 __stack.locals.b = 85;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "b", undefined)
+                }
               });
     },
   },
@@ -433,6 +451,9 @@ __stack.locals.b = 85;
     body: async (runner, __run) => {
 await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.c = 70;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "c", undefined)
+                }
               });
     },
   },
@@ -442,6 +463,9 @@ __stack.locals.c = 70;
     body: async (runner, __run) => {
 await runner.step(3, __run, async (runner, __run) => {
 __stack.locals.d = 55;
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "d", undefined)
+                }
               });
     },
   },
@@ -449,6 +473,9 @@ __stack.locals.d = 55;
 ], async (runner, __run) => {
 await runner.step(4, __run, async (runner, __run) => {
 __stack.locals.e = 0;
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "e", undefined)
+              }
             });
 });
         await runner.step(11, __run, async (runner, __run) => {
@@ -456,6 +483,9 @@ __stack.locals.e = 0;
         });
         await runner.step(12, __run, async (runner, __run) => {
 __stack.locals.level = `debug`;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "level", undefined)
+          }
         });
         await runner.ifElse(13, __run, [
 
@@ -553,6 +583,9 @@ if (isAborted(__funcResult)) {
         });
         await runner.step(15, __run, async (runner, __run) => {
 __stack.locals.resultType = `array`;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "resultType", undefined)
+          }
         });
         await runner.ifElse(16, __run, [
 
@@ -561,6 +594,9 @@ __stack.locals.resultType = `array`;
     body: async (runner, __run) => {
 await runner.step(0, __run, async (runner, __run) => {
 __stack.locals.data1 = [1, 2, 3];
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "data1", undefined)
+                }
               });
     },
   },
@@ -573,6 +609,9 @@ __stack.locals.data2 = {
                   "x": 1,
                   "y": 2
                 };
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "data2", undefined)
+                }
               });
     },
   },
@@ -580,6 +619,9 @@ __stack.locals.data2 = {
 ], async (runner, __run) => {
 await runner.step(2, __run, async (runner, __run) => {
 __stack.locals.data3 = [];
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "data3", undefined)
+              }
             });
 });
         await runner.step(17, __run, async (runner, __run) => {
@@ -587,6 +629,9 @@ __stack.locals.data3 = [];
         });
         await runner.step(18, __run, async (runner, __run) => {
 __stack.locals.format = `json`;
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "format", undefined)
+          }
         });
         await runner.ifElse(19, __run, [
 
@@ -598,6 +643,9 @@ __stack.locals.output1 = {
                   "type": `xml`,
                   "ext": `.xml`
                 };
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "output1", undefined)
+                }
               });
     },
   },
@@ -610,6 +658,9 @@ __stack.locals.output2 = {
                   "type": `json`,
                   "ext": `.json`
                 };
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "output2", undefined)
+                }
               });
     },
   },
@@ -622,6 +673,9 @@ __stack.locals.output3 = {
                   "type": `csv`,
                   "ext": `.csv`
                 };
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "output3", undefined)
+                }
               });
     },
   },
@@ -632,6 +686,9 @@ __stack.locals.output4 = {
                 "type": `unknown`,
                 "ext": ``
               };
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "output4", undefined)
+              }
             });
 });
       })

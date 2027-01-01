@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -179,23 +179,56 @@ async function __initializeGlobals(__run) {
   }
   __ctx.globals.markInitialized("splat.agency")
   __ctx.globals.set("splat.agency", "arr1", [1, 2])
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("splat.agency"), "arr1", undefined)
+  }
   __ctx.globals.set("splat.agency", "arr2", [3, 4])
-  __ctx.globals.set("splat.agency", "combined", [...__run.globals.get("splat.agency", "arr1"), ...__run.globals.get("splat.agency", "arr2")])
-  __ctx.globals.set("splat.agency", "withExtra", [...__run.globals.get("splat.agency", "arr1"), 5, 6])
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("splat.agency"), "arr2", undefined)
+  }
+  __ctx.globals.set("splat.agency", "combined", __literalTags([...__run.globals.get("splat.agency", "arr1"), ...__run.globals.get("splat.agency", "arr2")], (__shadow.on ? ((__made) => {
+    __copyFieldTags(__made, __run.globals.get("splat.agency", "arr1"), 0)
+  }) : (undefined))))
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("splat.agency"), "combined", undefined)
+  }
+  __ctx.globals.set("splat.agency", "withExtra", __literalTags([...__run.globals.get("splat.agency", "arr1"), 5, 6], (__shadow.on ? ((__made) => {
+    __copyFieldTags(__made, __run.globals.get("splat.agency", "arr1"), 0)
+  }) : (undefined))))
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("splat.agency"), "withExtra", undefined)
+  }
   __ctx.globals.set("splat.agency", "obj1", {
     "a": 1
   })
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("splat.agency"), "obj1", undefined)
+  }
   __ctx.globals.set("splat.agency", "obj2", {
     "b": 2
   })
-  __ctx.globals.set("splat.agency", "merged", {
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("splat.agency"), "obj2", undefined)
+  }
+  __ctx.globals.set("splat.agency", "merged", __literalTags({
     ...__run.globals.get("splat.agency", "obj1"),
     ...__run.globals.get("splat.agency", "obj2")
-  })
-  __ctx.globals.set("splat.agency", "withKey", {
+  }, (__shadow.on ? ((__made) => {
+    __copyFieldTags(__made, __run.globals.get("splat.agency", "obj1"))
+    __copyFieldTags(__made, __run.globals.get("splat.agency", "obj2"))
+  }) : (undefined))))
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("splat.agency"), "merged", undefined)
+  }
+  __ctx.globals.set("splat.agency", "withKey", __literalTags({
     ...__run.globals.get("splat.agency", "obj1"),
     "c": 3
-  })
+  }, (__shadow.on ? ((__made) => {
+    __copyFieldTags(__made, __run.globals.get("splat.agency", "obj1"))
+  }) : (undefined))))
+if (__shadow.on) {
+    __setTagsAt(__ctx.globals.moduleRecord("splat.agency"), "withKey", undefined)
+  }
 }
 __registerGlobalsInit("splat.agency", __initializeGlobals);
 async function __registerTopLevelCallbacks(__run) {

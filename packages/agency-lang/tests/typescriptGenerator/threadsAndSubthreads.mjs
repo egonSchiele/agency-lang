@@ -29,7 +29,7 @@ import {
   registerModuleFingerprint as __registerModuleFingerprint,
   head, tail, empty,
   success, failure, runtimeFailure, isSuccess, isFailure, stampFailureBoundary, markDestructiveWork, __pipeBind, __tryCall, __catchResult, __eq, __nn, __requireLength, __asyncDone, __asyncFinished,
-  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __takeArgOverrides, __rebindParameters, __releaseRebind,
+  Schema, __validateType, __invalidArgument, __validateChain, __validateChainRecursive, __withUseSiteValidators, __coarseTypeTest, __checkParams, __schemaCheck, __descriptorCheck, __paramSchema, __storeArguments, __shadow, __tagsAt, __setTagsAt, __copyFieldTags, __literalTags, __returnTags, __takeArgOverrides, __rebindParameters, __releaseRebind,
   AgencyFunction as __AgencyFunction, UNSET as __UNSET,
   __call, __callMethod, withRun as __withRun, withChildRun as __withChildRun, detachedRun as __detachedRun, runInBootstrapFrame as __runInBootstrapFrame,
   functionRefReviver as __functionRefReviver,
@@ -233,6 +233,9 @@ __stack.locals.res1 = await runPrompt(__run, {
             destructiveSink: __activation,
             checkpointInfo: runner.getCheckpointInfo()
           });
+if (__shadow.on) {
+            __setTagsAt(__stack.locals, "res1", undefined)
+          }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res1)) {
             runner.halt(__stack.locals.res1)
@@ -254,6 +257,9 @@ __stack.locals.res2 = await runPrompt(__run, {
               destructiveSink: __activation,
               checkpointInfo: runner.getCheckpointInfo()
             });
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "res2", undefined)
+            }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res2)) {
               runner.halt(__stack.locals.res2)
@@ -275,6 +281,9 @@ __stack.locals.res3 = await runPrompt(__run, {
                 destructiveSink: __activation,
                 checkpointInfo: runner.getCheckpointInfo()
               });
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "res3", undefined)
+              }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res3)) {
                 runner.halt(__stack.locals.res3)
@@ -297,6 +306,9 @@ __stack.locals.res5 = await runPrompt(__run, {
                 destructiveSink: __activation,
                 checkpointInfo: runner.getCheckpointInfo()
               });
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "res5", undefined)
+              }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res5)) {
                 runner.halt(__stack.locals.res5)
@@ -320,6 +332,9 @@ __stack.locals.res4 = await runPrompt(__run, {
               destructiveSink: __activation,
               checkpointInfo: runner.getCheckpointInfo()
             });
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "res4", undefined)
+            }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res4)) {
               runner.halt(__stack.locals.res4)
@@ -331,7 +346,10 @@ if (hasInterrupts(__stack.locals.res4)) {
       await runner.step(2, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
           type: "positional",
-          args: [`res1`, __stack.locals.res1]
+          args: [`res1`, __stack.locals.res1],
+          tags: (__shadow.on ? ({
+            args: [undefined, __tagsAt(__stack.locals, "res1")]
+          }) : (undefined))
         });
 if (hasInterrupts(__funcResult)) {
           runner.halt(__funcResult)
@@ -345,7 +363,10 @@ if (isAborted(__funcResult)) {
       await runner.step(3, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
           type: "positional",
-          args: [`res2`, __stack.locals.res2]
+          args: [`res2`, __stack.locals.res2],
+          tags: (__shadow.on ? ({
+            args: [undefined, __tagsAt(__stack.locals, "res2")]
+          }) : (undefined))
         });
 if (hasInterrupts(__funcResult)) {
           runner.halt(__funcResult)
@@ -359,7 +380,10 @@ if (isAborted(__funcResult)) {
       await runner.step(4, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
           type: "positional",
-          args: [`res3`, __stack.locals.res3]
+          args: [`res3`, __stack.locals.res3],
+          tags: (__shadow.on ? ({
+            args: [undefined, __tagsAt(__stack.locals, "res3")]
+          }) : (undefined))
         });
 if (hasInterrupts(__funcResult)) {
           runner.halt(__funcResult)
@@ -373,7 +397,10 @@ if (isAborted(__funcResult)) {
       await runner.step(5, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
           type: "positional",
-          args: [`res4`, __stack.locals.res4]
+          args: [`res4`, __stack.locals.res4],
+          tags: (__shadow.on ? ({
+            args: [undefined, __tagsAt(__stack.locals, "res4")]
+          }) : (undefined))
         });
 if (hasInterrupts(__funcResult)) {
           runner.halt(__funcResult)
@@ -387,7 +414,10 @@ if (isAborted(__funcResult)) {
       await runner.step(6, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
           type: "positional",
-          args: [`res5`, __stack.locals.res5]
+          args: [`res5`, __stack.locals.res5],
+          tags: (__shadow.on ? ({
+            args: [undefined, __tagsAt(__stack.locals, "res5")]
+          }) : (undefined))
         });
 if (hasInterrupts(__funcResult)) {
           runner.halt(__funcResult)
@@ -520,6 +550,9 @@ __stack.locals.res1 = await runPrompt(__run, {
               destructiveSink: __activation,
               checkpointInfo: runner.getCheckpointInfo()
             });
+if (__shadow.on) {
+              __setTagsAt(__stack.locals, "res1", undefined)
+            }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res1)) {
               runner.halt({
@@ -544,6 +577,9 @@ __stack.locals.res2 = await runPrompt(__run, {
                 destructiveSink: __activation,
                 checkpointInfo: runner.getCheckpointInfo()
               });
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "res2", undefined)
+              }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res2)) {
                 runner.halt({
@@ -568,6 +604,9 @@ __stack.locals.res3 = await runPrompt(__run, {
                   destructiveSink: __activation,
                   checkpointInfo: runner.getCheckpointInfo()
                 });
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "res3", undefined)
+                }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res3)) {
                   runner.halt({
@@ -593,6 +632,9 @@ __stack.locals.res5 = await runPrompt(__run, {
                   destructiveSink: __activation,
                   checkpointInfo: runner.getCheckpointInfo()
                 });
+if (__shadow.on) {
+                  __setTagsAt(__stack.locals, "res5", undefined)
+                }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res5)) {
                   runner.halt({
@@ -619,6 +661,9 @@ __stack.locals.res4 = await runPrompt(__run, {
                 destructiveSink: __activation,
                 checkpointInfo: runner.getCheckpointInfo()
               });
+if (__shadow.on) {
+                __setTagsAt(__stack.locals, "res4", undefined)
+              }
 // halt if this is an interrupt
 if (hasInterrupts(__stack.locals.res4)) {
                 runner.halt({
@@ -633,7 +678,10 @@ if (hasInterrupts(__stack.locals.res4)) {
         await runner.step(2, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [`res1`, __stack.locals.res1]
+            args: [`res1`, __stack.locals.res1],
+            tags: (__shadow.on ? ({
+              args: [undefined, __tagsAt(__stack.locals, "res1")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -649,7 +697,10 @@ if (isAborted(__funcResult)) {
         await runner.step(3, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [`res2`, __stack.locals.res2]
+            args: [`res2`, __stack.locals.res2],
+            tags: (__shadow.on ? ({
+              args: [undefined, __tagsAt(__stack.locals, "res2")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -665,7 +716,10 @@ if (isAborted(__funcResult)) {
         await runner.step(4, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [`res3`, __stack.locals.res3]
+            args: [`res3`, __stack.locals.res3],
+            tags: (__shadow.on ? ({
+              args: [undefined, __tagsAt(__stack.locals, "res3")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -681,7 +735,10 @@ if (isAborted(__funcResult)) {
         await runner.step(5, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [`res4`, __stack.locals.res4]
+            args: [`res4`, __stack.locals.res4],
+            tags: (__shadow.on ? ({
+              args: [undefined, __tagsAt(__stack.locals, "res4")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({
@@ -697,7 +754,10 @@ if (isAborted(__funcResult)) {
         await runner.step(6, __run, async (runner, __run) => {
 const __funcResult = await __call(__run, print, {
             type: "positional",
-            args: [`res5`, __stack.locals.res5]
+            args: [`res5`, __stack.locals.res5],
+            tags: (__shadow.on ? ({
+              args: [undefined, __tagsAt(__stack.locals, "res5")]
+            }) : (undefined))
           });
 if (hasInterrupts(__funcResult)) {
             runner.halt({

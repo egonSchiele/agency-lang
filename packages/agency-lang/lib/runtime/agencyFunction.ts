@@ -425,25 +425,30 @@ export class AgencyFunction {
     return result;
   }
 
-  /** What this call carries to the function's frame: the tags of each
-   *  argument by parameter name, found with the same binding pass as the
-   *  values. A variadic parameter's tags go straight onto the list that
-   *  holds its values. */
+  /**
+   * What this call carries to the function's frame: the tags of each
+   * argument by parameter name. A variadic parameter's tags go straight onto
+   * the list that holds its values.
+   *
+   * The tags are bound to parameters by `resolveArgs`, the function that
+   * bound the values, given a descriptor of the same shape with each
+   * argument's tags where its value was. So a tag lands on the parameter its
+   * value landed on, whatever the rules for defaults, aliases, blocks and
+   * variadics are. This runs after the values bound, on the same keys and
+   * counts, so it cannot fail where they did not. If it ever throws, the
+   * call fails: a call that went on without its tags would lose them with
+   * no sign.
+   */
   private tagPassFor(descriptor: CallType, args: unknown[]): TagPass {
     const tags = descriptor.tags;
     const tagPass: TagPass = {};
     if (tags === undefined || (tags.args === undefined && tags.named === undefined)) {
-      if (this._isBound) tagPass.args = this.argTagsByName([], args, true);
+      if (this._isBound) {
+        tagPass.args = this.argTagsByName([], args, true);
+      }
       return tagPass;
     }
-    let bound: unknown[];
-    try {
-      bound = this.resolveArgs(this.tagDescriptor(descriptor, tags));
-    } catch {
-      // The values bound, so this does not happen. If it did, the call
-      // would go on with no tags, which only ever hides less from a log.
-      return tagPass;
-    }
+    const bound = this.resolveArgs(this.tagDescriptor(descriptor, tags));
     tagPass.args = this.argTagsByName(bound, args, this._isBound);
     return tagPass;
   }
@@ -468,6 +473,9 @@ export class AgencyFunction {
       positionalArgs: positional(descriptor.positionalArgs.length),
       namedArgs: named,
       blockArg: descriptor.blockArg === undefined ? undefined : false,
+      // The values were bound with this setting, so the tags are too: a
+      // model's alias key names the same parameter in both.
+      forgiveAliases: descriptor.forgiveAliases,
     };
   }
 

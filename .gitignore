@@ -2,6 +2,9 @@
 **/agency.local.json
 **/node_modules/*
 .*
+!/.perry/
+/.perry/*
+!/.perry/environments.yaml
 # Re-include .github: the broad dot-rule above would otherwise silently
 # swallow new workflow files (tracked ones only survive because tracking
 # overrides ignore).

@@ -62,9 +62,10 @@ default. Corepack shims do the same where Corepack is enabled. CI's
 is why the per-workflow `version: 9` pins were removed. Never reintroduce
 one, or that workflow resolves dependencies with the cooldown off.
 
-The unprotected case is a global pnpm older than 10. It ignores both the
-field and the settings, so if `pnpm --version` inside the repo does not print
-12.4.2, upgrade it.
+A global pnpm older than 10 ignores both the field and the settings. The
+repo-root `"engines": { "pnpm": ">=10.16" }` field is there for that case:
+pnpm fails an install when its own version is outside that range. If
+`pnpm --version` inside the repo does not print 12.4.2, upgrade it.
 
 The pinned pnpm is itself subject to the cooldown in spirit: the lockfile's
 first document resolves `pnpm` and its `@pnpm/exe.*` binaries at the pinned

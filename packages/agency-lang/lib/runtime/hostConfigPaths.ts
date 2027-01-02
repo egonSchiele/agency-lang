@@ -5,8 +5,11 @@ import type { AgencyConfig } from "../config/config.js";
 
 /** The config fields a run's `hostConfig` option applies, as dotted paths.
  *  They are the fields `applyRuntimeConfigOverridesToContextArgs` applies,
- *  except `traceFile` and `traceDir`: a run truncates its trace file before
- *  its execution context exists, so a `hostConfig` cannot move it. */
+ *  with two differences. `traceFile` and `traceDir` are left out: a run
+ *  truncates its trace file before its execution context exists, so a
+ *  `hostConfig` cannot move it. `sandbox.trustedModules` is added:
+ *  `createExecutionContext` reads it from `hostConfig` itself, so that no
+ *  environment variable can set it. */
 export const HOST_CONFIG_PATHS: string[] = [
   "log",
   "observability",
@@ -26,6 +29,7 @@ export const HOST_CONFIG_PATHS: string[] = [
   "sandbox.unansweredChildInterrupts",
   "sandbox.restrictChildModelCalls",
   "sandbox.containChildren",
+  "sandbox.trustedModules",
 ];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

@@ -309,6 +309,11 @@ export class RuntimeContext<T> {
    *  takes its list from `SubprocessRunInfo`. See
    *  `effectiveTrustedModules` in `lib/compiler/trustedModules.ts`. Defaults to `[]`. */
   trustedModules: TrustedModules[];
+  /** The `sandbox.trustedModules` in this run's `hostConfig`, as the host
+   *  wrote them. It replaces the list above for the run. Not serialized, so
+   *  the caller passes `hostConfig` again on a resume. Undefined when the
+   *  host set none. */
+  hostTrustedModules?: TrustedModules[];
   /** The expected functions this program cannot run without, from the
    *  entry module and everything it imports, baked in at compile time.
    *  `createExecutionContext` refuses a host that lacks one. See
@@ -631,6 +636,9 @@ export class RuntimeContext<T> {
     execCtx.maxToolSchemaChars = effective.maxToolSchemaChars;
     execCtx.providerModules = effective.providerModules ?? this.providerModules;
     execCtx.trustedModules = this.trustedModules;
+    // Straight from `hostConfig`, and not through the merge above, which an
+    // environment variable feeds too.
+    execCtx.hostTrustedModules = invocation.hostConfig?.sandbox?.trustedModules;
     execCtx.unansweredChildInterrupts =
       effective.unansweredChildInterrupts ?? this.unansweredChildInterrupts;
     execCtx.restrictChildModelCalls =

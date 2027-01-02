@@ -6,7 +6,9 @@ import {
   validateClosure,
   snapshotValidatedClosureForTest,
   ClosureValidationError,
+  withGeneratedEntry,
 } from "./closureValidator.js";
+import { compileValidatedClosure } from "./compileValidatedClosure.js";
 import { safeDeleteDirectoryWithin } from "../utils.js";
 
 function makeDir(prefix: string): string {
@@ -514,6 +516,40 @@ describe("validateClosure with trusted modules", () => {
       ]);
       expect(snap.trustedImports).toEqual({
         "main.agency": { "./tools/tools.agency": compiled },
+      });
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  // `runFunction` on a trusted file adds an adapter that imports it.
+  test("an adapter loads a trusted entry from its compiled file", () => {
+    const dir = makeDir(".cv-adapter-");
+    try {
+      const { trustedModules, compiled } = layout(dir);
+      const entry = { file: "tools/tools.agency" };
+      const closure = validateClosure({ entry, dir, trustedModules });
+      const adapter = 'import { shoutViaJs } from "./tools/tools.agency"\n';
+      const snap = snapshotValidatedClosureForTest(withGeneratedEntry(closure, adapter));
+      expect(Object.values(snap.trustedImports)).toEqual([{ "./tools/tools.agency": compiled }]);
+
+      // Nobody checked this file, and the host has no compiled file for it.
+      const reached = 'import { Loud } from "./shared/types.agency"\n';
+      expect(() => withGeneratedEntry(closure, reached)).toThrow("not in a trusted folder itself");
+    } finally {
+      cleanup(dir);
+    }
+  });
+
+  test("a trusted entry is never compiled as a program", () => {
+    const dir = makeDir(".cv-entry-");
+    try {
+      const { trustedModules } = layout(dir);
+      const entry = { file: "tools/tools.agency" };
+      const result = compileValidatedClosure(validateClosure({ entry, dir, trustedModules }));
+      expect(result).toMatchObject({
+        success: false,
+        errors: [expect.stringContaining("can't be started as a program itself")],
       });
     } finally {
       cleanup(dir);

@@ -1,0 +1,5 @@
+import { shoutViaJs } from "./pack/tools.agency"
+
+export node main(): string {
+  return shoutViaJs("from a file")
+}

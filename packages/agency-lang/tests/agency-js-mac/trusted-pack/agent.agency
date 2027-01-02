@@ -1,0 +1,91 @@
+import { AgencySource, compile, describe, learn, run, runCode, runFile, runFunction, test, typecheck } from "std::agency"
+import { Json } from "std::validation"
+// Not called here. Importing them makes the test runner compile them, as a
+// host's build would.
+import { shoutViaJs } from "./pack/tools.agency"
+import { whisperViaJs } from "./other/tools.agency"
+
+static const PACK: AgencySource = { kind: "file", dir: ".", filename: "pack/tools.agency" }
+static const USES_PACK = """import { shoutViaJs } from "./pack/tools.agency"
+export node main(): string { return shoutViaJs("from text") }
+"""
+static const USES_OTHER = """import { whisperViaJs } from "./other/tools.agency"
+export node main(): string { return whisperViaJs("HI") }
+"""
+static const SKIPS_THE_AGENCY_FILE = """import { shout } from "./pack/helper.mjs"
+export node main(): string { return shout("hi") }
+"""
+
+def learned(): Result<any> {
+  const tools = learn(PACK, ["shoutViaJs"])?
+  const tool = tools[0]
+  return tool("learned")
+}
+
+def start(how: string, file: string): Result<any> {
+  return match (how) {
+    "runFunction" => runFunction(PACK, "shoutViaJs", { text: "called" })
+    "pausing" => runFunction(PACK, "shoutOnceAsked", { text: "asked" })
+    "writing" => runFunction(PACK, "writeUnasked", { file: file })
+    "learn" => learned()
+    "runFile" => runFile(".", "usesPack.agency", "main")
+    "packAsProgram" => runFile(".", "pack/tools.agency", "main")
+    "runCode" => runCode(USES_PACK, dir: ".")
+    "otherPack" => runCode(USES_OTHER, dir: ".")
+    "helperDirectly" => runCode(SKIPS_THE_AGENCY_FILE, dir: ".")
+    "test" => test(".", "usesPack.agency", [{ node: "main", expected: "FROM A FILE!" }])
+    _ => failure("no such way: ${how}")
+  }
+}
+
+/** Runs the pack one way. Approves every start, or refuses one that loads a
+  trusted file. Says what it was asked about. */
+export node use(how: string, file: string = "", refuse: boolean = false): Json {
+  const shown: string[][] = []
+  handle {
+    const result = start(how, file)
+    if (result is failure(error)) {
+      return { error: "${error}", shown: shown }
+    }
+    return { value: result.value, shown: shown }
+  } with (intr) {
+    if (intr.effect == "std::run") {
+      shown.push(intr.data.trustedModules)
+      if (refuse && intr.data.trustedModules.length > 0) {
+        return reject("no host code")
+      }
+      return approve()
+    }
+    if (intr.effect == "app::goAhead") {
+      return propagate()
+    }
+    return approve()
+  }
+}
+
+/** Whether the checks that run nothing accept the pack. */
+export node checks(): Json {
+  const text = read("pack/tools.agency")? with approve
+  const report = typecheck(USES_PACK, [], ".", true)
+  const described = describe(text, ".", "pack/tools.agency")
+  return {
+    typecheck: isSuccess(report) && report.value.errors.length == 0,
+    describe: isSuccess(described)
+  }
+}
+
+effect app::goAhead {}
+
+/** Compiles now and runs after a pause, as a resumed run does. */
+export node compileThenPause(): Json {
+  const program = compile(USES_PACK, ".") with approve
+  if (program is failure(error)) {
+    return "not compiled: ${error}"
+  }
+  interrupt app::goAhead("ready?")
+  const ran = run(program.value, "main") with approve
+  if (ran is failure(error)) {
+    return "not run: ${error}"
+  }
+  return ran.value.data
+}

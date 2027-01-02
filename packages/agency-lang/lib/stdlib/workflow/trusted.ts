@@ -1,17 +1,16 @@
 /**
- * The only callers that compile against the trusted-modules list
+ * The compiles that may use the trusted-modules list from `agency.json`
  * (docs/dev/runtime/trusted-modules.md). `stdlib/workflow.agency` imports
- * these from TypeScript, a path sandboxed code cannot import, so a trusted
- * module is reachable only through a tool list the host passed to
+ * these from TypeScript, a path sandboxed code cannot import, so those
+ * modules are reachable only through a tool list the host passed to
  * `std::workflow`. The public `compile`, `typecheck`, and `describe` in
- * `std::agency` pass an empty list.
+ * `std::agency` use a list only when the run's `hostConfig` names one.
  *
- * None of them takes a list: each reads the one this process was given
- * (the config at the root, the parent's in a subprocess), so no caller can
- * widen it.
+ * None of them takes a list: each asks `trustedModulesFor`, so no caller
+ * can widen it.
  */
 import { currentRun } from "../../runtime/asyncContext.js";
-import { effectiveTrustedModules } from "../../compiler/trustedModules.js";
+import { trustedModulesFor } from "../../compiler/trustedModules.js";
 import {
   compileWithTrustedModules,
   describeWithTrustedModules,
@@ -19,16 +18,16 @@ import {
 } from "../agency.js";
 
 export function _compileTrusted(source: string, dir: string, strict: boolean) {
-  const trusted = effectiveTrustedModules(currentRun().ctx);
+  const trusted = trustedModulesFor(currentRun().ctx, "workflow");
   return compileWithTrustedModules(source, dir, strict, trusted);
 }
 
 export function _typecheckTrusted(source: string, dir: string, strict: boolean) {
-  const trusted = effectiveTrustedModules(currentRun().ctx);
+  const trusted = trustedModulesFor(currentRun().ctx, "workflow");
   return typecheckWithTrustedModules(source, dir, strict, trusted);
 }
 
 export function _describeTrusted(source: string, dir: string, filename: string) {
-  const trusted = effectiveTrustedModules(currentRun().ctx);
+  const trusted = trustedModulesFor(currentRun().ctx, "workflow");
   return describeWithTrustedModules(source, dir, filename, trusted);
 }

@@ -1,6 +1,11 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import type { AgencyConfig } from "../config/config.js";
 import { _compile, _subprocessDepth, compileWithTrustedModules } from "./agency.js";
-import { effectiveTrustedModules } from "../compiler/trustedModules.js";
+import {
+  allTrustedModules,
+  effectiveTrustedModules,
+  trustedModulesFor,
+} from "../compiler/trustedModules.js";
 import { readdirSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "fs";
 import { join, relative } from "path";
 import { setSubprocessRunInfo } from "../runtime/subprocessRunInfo.js";
@@ -102,6 +107,51 @@ describe("effectiveTrustedModules", () => {
   });
 });
 
+describe("the trusted modules in a run's hostConfig", () => {
+  let base: string;
+  const entry = (name: string) => ({ source: join(base, name), compiled: join(base, name) });
+  beforeEach(() => {
+    base = realpathSync(mkdtempSync(join(process.cwd(), ".htm-")));
+    mkdirSync(join(base, "baked"));
+    mkdirSync(join(base, "pack"));
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    safeDeleteDirectoryWithin(process.cwd(), base);
+  });
+
+  const runOf = (sandbox: NonNullable<AgencyConfig["sandbox"]>) =>
+    makeContext([entry("baked")]).createExecutionContext({ runId: "r", hostConfig: { sandbox } });
+
+  it("serve every caller, and replace the baked list, which serves workflows only", async () => {
+    const plain = await runOf({});
+    expect(trustedModulesFor(plain, "any")).toEqual([]);
+    expect(trustedModulesFor(plain, "workflow")).toEqual([entry("baked")]);
+
+    const granted = await runOf({ containChildren: true, trustedModules: [entry("pack")] });
+    expect(trustedModulesFor(granted, "any")).toEqual([entry("pack")]);
+    expect(trustedModulesFor(granted, "workflow")).toEqual([entry("pack")]);
+    // Both are the host's code, so no child may change either.
+    expect(allTrustedModules(granted)).toEqual([entry("pack"), entry("baked")]);
+  });
+
+  it("need containChildren, and absolute paths", async () => {
+    const loose = await runOf({ trustedModules: [entry("pack")] });
+    expect(() => trustedModulesFor(loose, "any")).toThrow("also needs sandbox.containChildren");
+    const relativeEntry = { source: "pack", compiled: "pack" };
+    const unclear = await runOf({ containChildren: true, trustedModules: [relativeEntry] });
+    expect(() => trustedModulesFor(unclear, "any")).toThrow("is not an absolute path");
+  });
+
+  it("can't come from an environment variable", async () => {
+    const sandbox = { containChildren: true, trustedModules: [entry("pack")] };
+    vi.stubEnv("AGENCY_CONFIG_OVERRIDES", JSON.stringify({ sandbox }));
+    const run = await runOf({});
+    expect(run.containChildren).toBe(true);
+    expect(trustedModulesFor(run, "any")).toEqual([]);
+  });
+});
+
 describe("_compile", () => {
   it("returns code text and writes nothing to disk", () => {
     const result = _compile("node main() { return 42 }");
@@ -126,7 +176,7 @@ describe("_compile", () => {
 });
 
 describe("compile and trusted modules", () => {
-  it("compileWithTrustedModules uses the list, and the public _compile never does", () => {
+  it("compileWithTrustedModules uses the list, and the public _compile has none without a hostConfig", () => {
     const dir = realpathSync(mkdtempSync(join(process.cwd(), ".ctm-")));
     try {
       mkdirSync(join(dir, "tools"));

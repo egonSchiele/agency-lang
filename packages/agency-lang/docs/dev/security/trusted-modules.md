@@ -8,6 +8,10 @@ against is in `docs/dev/security/goal.md`.
 
 ## What does not change
 
+This doc is about the list in `agency.json`, except where it names the other
+one: a list in a run's `hostConfig`, which every function may use and which
+only works with `sandbox.containChildren`. Decision 7 is about that one.
+
 A host that does not set `sandbox.trustedModules` gets exactly the old
 behaviour. The list is empty by default, and `--agency-only` never passes one.
 
@@ -38,7 +42,7 @@ say that a trusted module is outside the sandbox by declaration.
 
 Sandboxed code reaches host JavaScript only through function values the
 host itself handed to `std::workflow`, and those values cannot be forged or
-relabelled. Five decisions hold that up. Each closes one way the feature
+relabelled. Six decisions hold that up. Each closes one way the feature
 could have granted more than a workflow needs.
 
 ### 1. No `trustedModules` parameter on `run`
@@ -62,7 +66,8 @@ The parameter would also not do what it claims. `run` takes a program that
 was already compiled, so a list it took would never reach the compile.
 
 The rule: no function takes a list from Agency code. The root's list is its
-config, and a child's comes from its parent under decision 5.
+config or its `hostConfig`, and a child's comes from its parent under
+decision 5.
 
 ### 2. Only `std::workflow` compiles against the list
 
@@ -79,8 +84,8 @@ the tools the host passed in `tools` (decision 6 of the workflows spec), and
 `checkWorkflow` refuses a step naming any other tool.
 
 The rule: only `std::workflow`'s TypeScript helpers compile, typecheck, and
-describe with the list. The public functions in `std::agency` pass an empty
-list. The end-to-end test pins this: a `compile` of a program that imports
+describe with the `agency.json` list. The public functions in `std::agency`
+get none. The end-to-end test pins this: a `compile` of a program that imports
 a trusted module is refused under a config that trusts it.
 
 ### 3. A compiled program says which trusted files it loads
@@ -214,7 +219,7 @@ both, and `run` refuses a record that changed, before it asks anyone
 (`docs/dev/runtime/checkpoint-integrity.md`, "Compiled programs"). So the
 prompt's list is truthful, and an empty list means no host code is
 reachable. A mark can still name a file outside every entry, when the config
-changed after the program was compiled. It then passes down nothing.
+changed after the program was compiled. Then the program doesn't start.
 
 ### 6. The list does not depend on the working directory
 
@@ -225,6 +230,32 @@ loads (`docs/dev/runtime/trusted-modules.md`, "The config"). Resolved against
 the working directory, a process started in another folder that has its own
 `src/agent` would trust that folder. An entry that is not absolute at run
 time is refused, never resolved against the working directory.
+
+### 7. A list for one run relies on the sandbox, not on what code can import
+
+With a list in `hostConfig`, decision 2 doesn't hold: any program in the run,
+one a model wrote included, can import any export of a trusted module. What
+holds instead is the operating system. `trustedModulesFor` gives out that list
+only when `sandbox.containChildren` is on, and then every program of the run
+starts in the host's sandbox with none of its keys.
+
+So three things the host chooses are the limits, and they are the only ones:
+
+- **The sandbox's folders and sites.** A pack's TypeScript can do anything the
+  sandbox allows, and it asks nobody.
+- **The host's functions.** A pack's TypeScript can send the message that
+  calls one without raising its interrupt. So the host should provide only
+  functions the pack may call freely, and check their arguments itself.
+- **The pack's exports.** A program can call any exported function in any
+  order. A pack that checks in one function and writes in another should
+  export only a function that does both.
+
+`std::run` still shows each trusted file before a program starts, so a policy
+or a person can refuse a program that loads one.
+
+`spawn` doesn't get the list. It starts a file with `agency run`, which allows
+TypeScript already, and outside the sandbox. A host that contains its children
+controls it with a policy rule for `std::spawn`.
 
 ### Where the threat model's edge is
 

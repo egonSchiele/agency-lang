@@ -65,21 +65,63 @@ project not built yet: the list still resolves, and a tool under that entry
 fails at the validator with the compiled file it looked for, so a workflow
 over other tools keeps working.
 
+## A list for one run
+
+A TypeScript program can also name trusted modules when it starts a run:
+
+```ts
+const pack = "/Users/me/packs/aws";
+await main({
+  host: nodeHost({ sandbox }),
+  hostConfig: {
+    sandbox: {
+      containChildren: true,
+      trustedModules: [{ source: `${pack}/src`, compiled: `${pack}/dist` }],
+    },
+  },
+});
+```
+
+It differs from the `agency.json` list in four ways:
+
+- **Every function may use it**, not only workflows: `compile`, `typecheck`,
+  `describe`, `run`, `runFile`, `runCode`, `runFunction`, `learn`, `test` and
+  `testFile`.
+- **It needs `sandbox.containChildren`.** Any program in the run can import
+  these modules, so each one has to run in the host's sandbox
+  (`subprocess-ipc.md`, "A child in the host's sandbox").
+- **It replaces the `agency.json` list** for the run, for workflows too. An
+  empty list trusts nothing.
+- **Its paths are absolute.** There is no config file for a relative path to
+  be relative to.
+
+`createExecutionContext` reads it straight from `hostConfig`. It does not go
+through the merge that other fields do, because `AGENCY_CONFIG_OVERRIDES`
+feeds that merge, and a program that set that variable could otherwise trust
+its own files. A served request can't set it either
+(`docs/dev/hosting/per-invocation-config.md`). A checkpoint doesn't save it,
+so the host passes it on every resume.
+
 ## Who compiles against the list
 
-Only `std::workflow` does. Three TypeScript helpers in
+`trustedModulesFor(ctx, caller)` answers that, and every import check asks it.
+A `"workflow"` caller gets the list the run has, whichever it is. Any other
+caller gets a list only when the run's `hostConfig` named it. So a new
+function in `std::agency` that compiles something calls `runTrustedModules()`
+in `lib/stdlib/agency.ts` and needs no rule of its own.
+
+The `agency.json` list is only for workflows. Three TypeScript helpers in
 `lib/stdlib/workflow/trusted.ts` read the list and call the compiler:
 
 - `_compileTrusted` for the strict compile in `_checked`
 - `_typecheckTrusted` for the strict typecheck in `_checked`
 - `_describeTrusted` for `describeGroup`, which `catalog` and `_signatures` use
 
-The public `compile`, `typecheck`, `describe`, `run`, `runFile`, and `runCode`
-in `std::agency` pass an empty list, so they refuse a trusted module as they
-did before. Sandboxed code cannot import the three helpers, because they are
+With only that list, the public functions in `std::agency` have none, and
+refuse a trusted module. Sandboxed code cannot import the three helpers, because they are
 TypeScript. It also cannot build a workflow over a trusted tool, because it
-cannot import the tool's module to get the function value. So a trusted module
-is reachable only through a tool list the host passed to `std::workflow`.
+cannot import the tool's module to get the function value. So a module
+in that list is reachable only through a tool list the host passed to `std::workflow`.
 
 The `agency workflow` commands call describe from TypeScript with no run. They
 resolve `io.config.sandbox.trustedModules` themselves, against the config's folder (`lib/cli/workflow/commands.ts`),
@@ -91,7 +133,8 @@ imports would point into the source tree, where nothing is built.
 Nothing takes a list as an argument from Agency code. `effectiveTrustedModules`
 is the one function that says which list a process may use:
 
-- at the root, the context's baked list, whose paths are already absolute
+- at the root, the list in the run's `hostConfig`, or else the context's
+  baked list, whose paths are already absolute
 - in a subprocess, the list the bootstrap seeded from the parent
 
 ## What the validator does at a trusted module
@@ -112,6 +155,10 @@ directory, the validator runs the trust branch:
    imports are not read.
 
 A file entry gets the same branch, so `describe` of a trusted module works.
+So does `runFunction` on one: the program it generates imports the host's
+compiled file (`withGeneratedEntry`). A trusted file can't be a program of its
+own, as in `runFile(dir, "tools.agency", "main")`. Nothing compiles it, so
+that is refused with a message that names `runFunction`.
 
 Two rules keep this from letting validated code through:
 
@@ -154,6 +201,10 @@ in checkpoints like the rest of the value.
 - The `std::run` interrupt shows it in its data, so a policy can refuse a
   program that loads host code, and a person can see the paths before
   approving.
+- `startableProgram` refuses a program with a marked file outside the run's
+  list, before anyone is asked and again right before it starts. So a run
+  resumed with the folder left out, or after a config change, doesn't start
+  it. This covers workflows too.
 - `materializeCompiledScript` checks each path is a regular file before it
   writes anything. A checkpoint resumed on a machine without the build fails
   with the path named.
@@ -187,8 +238,7 @@ a workflow can run a nested workflow over tools from any entry; otherwise it
 gets an empty list. A program compiled without the list, as the public
 `compile` and `runCode` compile, has an empty mark, so a model-written
 program and everything it runs compile with no list. The mark is part of
-what `compile` signs, so the calling program cannot change it. A mark naming
-a file outside every entry, as after a config change, passes down nothing. A
+what `compile` signs, so the calling program cannot change it. A
 child never widens the list. `configOverrides` does not carry it:
 `parentConfigOverrides` copies an allow-list of fields, and `sandbox` is not
 one of them. The other `sandbox` field, `unansweredChildInterrupts`, is not
@@ -223,8 +273,8 @@ over a tool loaded from `dist/` names `src/agent/lists.agency`.
 - `lib/compiler/closureValidator.ts`: the trust branch and the mirror walk
 - `lib/compiler/compileValidatedClosure.ts`, `lib/compiler/compile.ts`: the
   mirror, the rewrite, the init awaits, and the mark
-- `lib/stdlib/agency.ts`: the `...WithTrustedModules` helpers the public
-  functions call with `[]`
+- `lib/stdlib/agency.ts`: `runTrustedModules()`, which the public functions
+  ask, and the `...WithTrustedModules` helpers
 - `lib/stdlib/workflow/trusted.ts`: the three helpers `std::workflow` uses
 - `lib/cli/workflow/driver.ts`: the driver's import of a trusted module's
   compiled file
@@ -233,5 +283,7 @@ over a tool loaded from `dist/` names `src/agent/lists.agency`.
 - `tests/agency-js/trusted-modules/`: the end-to-end test, with separate
   source and compiled directories, a grandchild, and a model-written program
   whose fake tool is refused
+- `tests/agency-js-mac/trusted-pack/`: a list in `hostConfig`, used through
+  each function, in a real sandbox
 - `lib/cli/workflow/workflow.spawn.test.ts`: the `agency workflow` commands
   on a project whose tools are built apart from their sources

@@ -63,17 +63,26 @@ import type { AgencyMultiLineComment, AgencyProgram, AgencyNode } from "../types
 import type { ImportStatement } from "../types/importStatement.js";
 import { _write } from "./builtins.js";
 import { isAgencyOnly } from "../runtime/agencyOnly.js";
-import { getRuntimeContext } from "../runtime/asyncContext.js";
+import { currentRunOrNone, getRuntimeContext } from "../runtime/asyncContext.js";
 import { compiledProgram, type CompiledProgramValue } from "../runtime/compiledProgram.js";
 import { startableProgram } from "../runtime/childStart.js";
 import { currentHost } from "../runtime/currentHost.js";
-import type { TrustedModules } from "../compiler/trustedModules.js";
+import { trustedModulesFor, type TrustedModules } from "../compiler/trustedModules.js";
 
 /** Whether source is checked as `--agency-only` checks a program: when the
  *  caller asks with `strict`, and always when this program is itself under
  *  `--agency-only`, since the source came from a program nobody trusts. */
 function needsNameChecks(strict: boolean): boolean {
   return strict || isAgencyOnly();
+}
+
+/** The trusted modules a program compiled with `std::agency` may import:
+ *  none, unless the run's `hostConfig` names some. With no run current there
+ *  is no `hostConfig`. */
+export function runTrustedModules(): TrustedModules[] {
+  // run-read-ok: with no run current there is no list.
+  const run = currentRunOrNone();
+  return run === undefined ? [] : trustedModulesFor(run.ctx, "any");
 }
 
 function compileToProgram(
@@ -106,9 +115,10 @@ function compileToProgram(
   return compiledProgram(result, host);
 }
 
-/** `compile` with a trusted-modules list. Only std::workflow passes a
- *  non-empty one (`_compileTrusted` in lib/stdlib/workflow/index.ts); the
- *  public `compile` passes `[]`. See docs/dev/runtime/trusted-modules.md. */
+/** `compile` with a trusted-modules list, for std::workflow
+ *  (`_compileTrusted` in lib/stdlib/workflow/trusted.ts). The public
+ *  `compile` takes `runTrustedModules()`. See
+ *  docs/dev/runtime/trusted-modules.md. */
 export function compileWithTrustedModules(
   source: string,
   dir: string,
@@ -123,14 +133,15 @@ export function _compile(
   dir: string = "",
   strict: boolean = false,
 ): CompiledProgramValue {
-  return compileToProgram({ source }, dir, strict, []);
+  return compileToProgram({ source }, dir, strict, runTrustedModules());
 }
 
 /** The local files `source` imports from `dir`, and the files those import,
  *  for the question `compile` asks about each. Throws when the program could
  *  not be compiled for what it imports. */
 export function _importedFiles(source: string, dir: string): { dir: string; filename: string }[] {
-  const closure = openValidatedClosure(validateClosure({ entry: { source }, dir }));
+  const trustedModules = runTrustedModules();
+  const closure = openValidatedClosure(validateClosure({ entry: { source }, dir, trustedModules }));
   return Object.keys(closure.modules)
     .filter((moduleId) => moduleId !== closure.entryModuleId)
     .map((moduleId) => ({ dir: dirname(moduleId), filename: basename(moduleId) }));
@@ -163,7 +174,7 @@ export function _compileFile(dir: string, filename: string): CompiledProgramValu
   // sandboxed compile then reads the file itself as part of validation.
   // No interrupt precedes this, so the caller's spelling resolves.
   resolveInSandbox(dir, filename, root);
-  return compileToProgram({ file: filename }, dir, false, []);
+  return compileToProgram({ file: filename }, dir, false, runTrustedModules());
 }
 
 /** Backs the check `run` makes before it asks: nobody is asked about a
@@ -195,11 +206,11 @@ export function _typecheck(
   dir: string = "",
   strict: boolean = false,
 ): TypeCheckReport {
-  return typecheckWithTrustedModules(source, dir, strict, []);
+  return typecheckWithTrustedModules(source, dir, strict, runTrustedModules());
 }
 
 /** `typecheck` with a trusted-modules list, which only the strict import
- *  check reads. Only std::workflow passes a non-empty one. */
+ *  check reads. */
 export function typecheckWithTrustedModules(
   source: string,
   dir: string,
@@ -341,12 +352,11 @@ function isInternalExport(name: string): boolean {
  *  come back as thin "reexport" entries whose effects carry the
  *  "unknown" sentinel — never a silent omission. */
 export function _describe(source: string, dir: string = "", filename: string = ""): ModuleInfo {
-  return describeWithTrustedModules(source, dir, filename, []);
+  return describeWithTrustedModules(source, dir, filename, runTrustedModules());
 }
 
 /** `describe` with a trusted-modules list, so a trusted module's imports of
- *  TypeScript do not refuse it. Only std::workflow and the `agency workflow`
- *  commands pass a non-empty one. */
+ *  TypeScript do not refuse it. */
 export function describeWithTrustedModules(
   source: string,
   dir: string,

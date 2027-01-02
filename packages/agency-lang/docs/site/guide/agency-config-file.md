@@ -248,7 +248,7 @@ with the directory your build writes their compiled JavaScript to.
 | `sandbox.restrictChildModelCalls` | `false`, the default: a child process may send a model call anywhere. `true`: a child's model calls use only your program's servers and API keys, and carry only data the child already holds. A call that breaks this fails, and nobody is asked. `setEnv` fails too. It covers model calls only, so set `sandbox.unansweredChildInterrupts` to `"propagate"` with it. See [Code you run in a child process](/guide/handlers#code-you-run-in-a-child-process). |
 | `sandbox.containChildren` | `false`, the default: a child process can read and write what your program can. `true`: it starts in the sandbox your TypeScript program gave `nodeHost`, without your keys. macOS only. A child that can't be put in the sandbox isn't started. See [Running a child in a sandbox](/guide/handlers#running-a-child-in-a-sandbox). |
 
-A program that starts a run from TypeScript can set the last three options
+A program that starts a run from TypeScript can set any of these options
 for that run with the `hostConfig` option, and must pass them again on every
 resume.
 
@@ -260,10 +260,13 @@ own test file cannot approve its own actions through it. See
 A run that was started with `"propagate"` or `containChildren` keeps it when
 it is resumed, even if the resume leaves the setting out.
 
-The workflow's subprocess loads your compiled files instead of compiling the
-source, so build your project before you run a workflow. Only workflows read
-this list. `compile`, `run`, and `runCode` from `std::agency` still refuse a
-trusted module.
+The subprocess loads your compiled files instead of compiling the source, so
+build your project before you run one.
+
+Only workflows read this list in `agency.json`. To let `runFunction`, `learn`,
+`runCode` and the other functions in `std::agency` use trusted modules, name
+them from TypeScript for one run. See
+[Letting a child use TypeScript](/guide/handlers#letting-a-child-use-typescript).
 
 ## Docs, packing, and the log viewer
 

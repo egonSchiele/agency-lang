@@ -198,6 +198,26 @@ describe("startableProgram", () => {
     expect(() => startableProgram(ctx, program())).toThrow("no sandbox it can put a program in");
   });
 
+  it("refuses a program that loads a file this run doesn't trust", async () => {
+    const pack = path.join(root, "pack");
+    mkdirSync(pack);
+    const loads = (file: string) =>
+      compiledProgram(
+        { success: true, moduleId: "m", code: "1", trustedModules: [file] } as any,
+        nodeHost(),
+      );
+    const entry = { source: pack, compiled: pack };
+    const ctx = await runContext({
+      sandbox: { containChildren: true, trustedModules: [entry] },
+    });
+    expect(startableProgram(ctx, loads(path.join(pack, "a.js"))).moduleId).toBe("m");
+    expect(() => startableProgram(ctx, loads("/etc/a.js"))).toThrow("It loads /etc/a.js");
+    const without = await runContext(contained);
+    expect(() => startableProgram(without, loads(path.join(pack, "a.js")))).toThrow(
+      "not in a folder this run trusts",
+    );
+  });
+
   it("refuses a program of a program that is itself contained", async () => {
     setSubprocessRunInfo({ depth: 1, insideSandbox: true });
     const ctx = await runContext({});

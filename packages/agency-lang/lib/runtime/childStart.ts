@@ -7,7 +7,11 @@
 import type { ForkOptions } from "child_process";
 import { randomBytes } from "crypto";
 import path from "path";
-import { effectiveTrustedModules, type TrustedModules } from "../compiler/trustedModules.js";
+import {
+  allTrustedModules,
+  effectiveTrustedModules,
+  type TrustedModules,
+} from "../compiler/trustedModules.js";
 import type { AgencyConfig } from "../config/config.js";
 import { AGENCY_CARRIER_ON, AGENCY_ONLY } from "../constants.js";
 import { sandboxHosts, shellSandboxOf, type Host, type ShellSandbox } from "../host/host.js";
@@ -20,6 +24,7 @@ import {
 import { sandboxProxyFor, type SandboxProxy } from "../host/node/sandboxProxy.js";
 import { sandboxedTarget, type ProfileSandbox } from "../host/node/seatbelt.js";
 import { expandPath } from "../stdlib/expandPath.js";
+import { isStrictDescendant } from "../utils.js";
 import { agencyHomeDir, signingKeyDir } from "./agencyHome.js";
 import { agencyOnlyNodeFlags, isAgencyOnly } from "./agencyOnly.js";
 import { CAPABILITY_LOG_SETTING } from "./capabilityLog.js";
@@ -94,7 +99,25 @@ export function startableProgram(
   if (ctx.containChildren) {
     requireSandbox(ctx.host);
   }
+  requireTrustedFiles(ctx, program.trustedModules ?? []);
   return program;
+}
+
+/** Throw when the program loads a file this run doesn't trust. It was
+ *  compiled when the run did: before a resume whose host left the folder
+ *  out, or in another program. */
+function requireTrustedFiles(ctx: RuntimeContext<any>, files: string[]): void {
+  if (files.length === 0) {
+    return;
+  }
+  const folders = effectiveTrustedModules(ctx).map((entry) => entry.compiled);
+  const stray = files.find((file) => !folders.some((folder) => isStrictDescendant(folder, file)));
+  if (stray !== undefined) {
+    throw new Error(
+      `This program was not started. It loads ${stray}, which is not in a folder this run trusts. ` +
+        "The host names those folders in sandbox.trustedModules, and a hostConfig that does must be passed on every resume.",
+    );
+  }
 }
 
 /** The host's sandbox, or a throw. A program is never started without the
@@ -182,7 +205,7 @@ function sandboxFor(args: ChildStartArgs): ProfileSandbox {
     packageRoot: args.packageRoot,
     agencyHome: agencyHomeDir(ctx.host),
     signingKeys: signingKeyDir(ctx.host),
-    hostCode: effectiveTrustedModules(ctx).flatMap((entry) => [entry.source, entry.compiled]),
+    hostCode: allTrustedModules(ctx).flatMap((entry) => [entry.source, entry.compiled]),
     loads: args.trustedModules.map((entry) => entry.compiled),
   });
 }

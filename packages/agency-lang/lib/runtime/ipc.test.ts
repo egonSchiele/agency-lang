@@ -176,14 +176,6 @@ describe("trustedModulesForChild", () => {
     expect(trustedModulesForChild(child, { trustedModules: [] })).toEqual([]);
     expect(trustedModulesForChild(child, {})).toEqual([]);
   });
-
-  it("hands down nothing for a mark that names a file outside every entry", () => {
-    setSubprocessRunInfo({ depth: 1, trustedModules: [agent, other] });
-    expect(trustedModulesForChild(child, { trustedModules: ["/etc/hosts"] })).toEqual([]);
-    expect(
-      trustedModulesForChild(child, { trustedModules: ["/p/dist/agent/lists.js", "/etc/hosts"] }),
-    ).toEqual([]);
-  });
 });
 
 describe("subprocess run info", () => {

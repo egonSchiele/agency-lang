@@ -69,7 +69,7 @@ Applied per-invocation: `observability`, `budget`, `maxCallDepth`,
 Every other `AgencyConfig` field is deliberately **inert** in this channel,
 because the projection never copies it. That includes `log.logFile`,
 `log.debugMode`, `traceFile`, `traceDir`, and every `client.*` field such as
-`defaultModel` and `providerModules`, and both `sandbox` fields. A request
+`defaultModel` and `providerModules`, and every `sandbox` field. A request
 that could set `sandbox.unansweredChildInterrupts` to `"pass"` would let a
 caller's own run approve what its child programs do, after the host turned
 that off with `hostConfig` (`docs/dev/runtime/subprocess-ipc.md`); a test

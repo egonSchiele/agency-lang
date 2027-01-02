@@ -41,6 +41,7 @@ The two sides are matched by name. `run` gets the call's arguments by parameter 
 
 - **Check the arguments.** Agency does not check them against the declaration, so `run` should.
 - **Return a plain value, and throw on an error.** A thrown error becomes a failure in the Agency code. When the declaration returns a `Result`, the value comes back wrapped in a success. A return type like `Result<string> | null` is refused: write `Result<string | null>`.
+- **Assume any call can come.** If you let child processes use [your own TypeScript](/guide/handlers#letting-a-child-use-typescript), it can call these functions without raising their interrupts. Provide only functions it may call freely.
 - **Use JSON values.** The arguments and the returned value are copied through JSON.
 - **Pass the host again on a resume.** A resume does not remember it:
 

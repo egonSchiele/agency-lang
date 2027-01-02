@@ -55,6 +55,10 @@ type ValidatedModule = {
   /** True for a trusted module and every `.agency` file reachable from
    *  one: mirrored for the typechecker, never compiled. */
   trusted: boolean;
+  /** The host's compiled file for a trusted module. Null for a module that
+   *  is checked, and for one outside every trusted folder that a trusted
+   *  module imports. */
+  compiledFile: string | null;
   /** Each import specifier this module writes that resolved to a trusted
    *  module, mapped to that module's absolute compiled path. The compiler
    *  rewrites those imports to these paths. */
@@ -99,7 +103,9 @@ export function openValidatedClosure(closure: ValidatedClosure): ValidatedClosur
 }
 
 /** Add a compiler-generated adapter without reopening any validated source.
- * Its local imports must name files already in the snapshot. */
+ * Its local imports must name files already in the snapshot. One that names
+ * a trusted module loads the host's compiled file, as an import the
+ * validator walked would. */
 export function withGeneratedEntry(closure: ValidatedClosure, source: string): ValidatedClosure {
   const data = openValidatedClosure(closure);
   const parsed = parseAgency(source, {}, false);
@@ -107,6 +113,7 @@ export function withGeneratedEntry(closure: ValidatedClosure, source: string): V
     throw new ClosureValidationError(["The generated entry must be Agency source without splices"]);
   }
   const paths = Object.values(data.modules).map((module) => module.relPath);
+  const trustedImports: Record<string, string> = {};
   for (const imported of getAllImports(parsed.result)) {
     if (importKind(imported.path) === "stdlib") continue;
     const relative = path.posix.normalize(imported.path);
@@ -114,6 +121,10 @@ export function withGeneratedEntry(closure: ValidatedClosure, source: string): V
       throw new ClosureValidationError([
         `Generated entry imports '${imported.path}', which is outside the validated closure`,
       ]);
+    }
+    const target = Object.values(data.modules).find((module) => module.relPath === relative);
+    if (target?.trusted === true) {
+      trustedImports[imported.path] = builtFileOf(target);
     }
   }
   const entryModuleId = `<adapter:${nanoid()}>`;
@@ -124,9 +135,24 @@ export function withGeneratedEntry(closure: ValidatedClosure, source: string): V
     entryModuleId,
     modules: {
       ...data.modules,
-      [entryModuleId]: { source, relPath, trusted: false, trustedImports: {} },
+      [entryModuleId]: { source, relPath, trusted: false, compiledFile: null, trustedImports },
     },
   }) as unknown as ValidatedClosure;
+}
+
+/** The compiled file of a trusted module the adapter imports, or a throw. */
+function builtFileOf(module: ValidatedModule): string {
+  if (module.compiledFile === null) {
+    throw new ClosureValidationError([
+      `'${module.relPath}' is imported by a trusted module, but is not in a trusted folder itself`,
+    ]);
+  }
+  if (!isRegularFile(module.compiledFile)) {
+    throw new ClosureValidationError([
+      `'${module.relPath}' is a trusted module whose compiled file '${module.compiledFile}' does not exist; build it first`,
+    ]);
+  }
+  return module.compiledFile;
 }
 
 /** Test-only projection: names only, never source or mirror layout. */
@@ -348,6 +374,11 @@ class ClosureWalker {
     }
   }
 
+  private hostFileFor(filePath: string): string | null {
+    const entry = trustedEntryFor(filePath, this.trusted);
+    return entry === null ? null : compiledPathFor(filePath, entry);
+  }
+
   /** Read and parse one file under the root and record it. Null after
    *  recording a violation. */
   private readModule(
@@ -374,6 +405,7 @@ class ClosureWalker {
       source,
       relPath: toPosixRelPath(this.root as string, filePath),
       trusted,
+      compiledFile: trusted ? this.hostFileFor(filePath) : null,
       trustedImports: {},
     };
     return parsed.result;
@@ -462,8 +494,9 @@ export function validateClosure(args: ValidateClosureArgs): ValidatedClosure {
         `entry '${args.entry.file}' goes through a symlink ('${resolved}' is really '${entryModuleId}'); sandboxed files must be regular files`,
       ]);
     }
-    // A trusted module as the entry is the `describe` case: it is read for
-    // its signatures and mirrored, never checked or compiled.
+    // A trusted module as the entry is read for its signatures and
+    // mirrored, never checked or compiled. `describe` stops there, and
+    // `runFunction` adds an adapter that imports it.
     const label = `entry '${args.entry.file}'`;
     const trustedEntry = trustedEntryFor(entryModuleId, args.trustedModules ?? []);
     if (trustedEntry === null) {
@@ -485,6 +518,7 @@ export function validateClosure(args: ValidateClosureArgs): ValidatedClosure {
       source: args.entry.source,
       relPath: pickEntryRelPath(),
       trusted: false,
+      compiledFile: null,
       trustedImports: {},
     };
     walker.walkParsed(null, parsed.result, walker.modules[entryModuleId]);

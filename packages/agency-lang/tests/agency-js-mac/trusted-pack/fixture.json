@@ -1,0 +1,90 @@
+{
+  "runFunction": {
+    "answer": "CALLED!",
+    "shown": [
+      [
+        "pack/tools.js"
+      ]
+    ]
+  },
+  "learn": {
+    "answer": "LEARNED!",
+    "shown": [
+      [
+        "pack/tools.js"
+      ],
+      [
+        "pack/tools.js"
+      ]
+    ]
+  },
+  "runFile": {
+    "answer": "FROM A FILE!",
+    "shown": [
+      [
+        "pack/tools.js"
+      ]
+    ]
+  },
+  "runCode": {
+    "answer": "FROM TEXT!",
+    "shown": [
+      [
+        "pack/tools.js"
+      ]
+    ]
+  },
+  "test": {
+    "answer": {
+      "pass": true,
+      "cases": [
+        {
+          "node": "main",
+          "pass": true,
+          "feedback": ""
+        }
+      ]
+    },
+    "shown": [
+      [
+        "pack/tools.js"
+      ]
+    ]
+  },
+  "checks": {
+    "typecheck": true,
+    "describe": true
+  },
+  "checksWithoutTheGrant": {
+    "typecheck": false,
+    "describe": false
+  },
+  "pausedInPack": "ASKED!",
+  "unaskedWriteInside": {
+    "answer": "wrote",
+    "shown": [
+      [
+        "pack/tools.js"
+      ]
+    ]
+  },
+  "unaskedWriteOutside": {
+    "answer": "EPERM",
+    "shown": [
+      [
+        "pack/tools.js"
+      ]
+    ]
+  },
+  "withoutTheGrant": "only .agency files may be imported",
+  "anotherPack": "only .agency files may be imported",
+  "helperDirectly": "only .agency files may be imported",
+  "packAsProgram": "can't be started as a program itself",
+  "refusedByPerson": "no host code",
+  "relativePath": "is not an absolute path",
+  "notContained": "also needs sandbox.containChildren",
+  "resumedWithTheGrant": "FROM TEXT!",
+  "resumedWithoutTheGrant": "refused",
+  "environmentCannotGrant": "only .agency files may be imported",
+  "wroteOutside": false
+}

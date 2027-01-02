@@ -316,7 +316,7 @@ This limits where a call goes. It does not limit what a model provider does with
 
 ### Running a child in a sandbox
 
-On macOS, a TypeScript program that hosts your agent can start every child process inside a sandbox. The operating system then limits which files the child reads and writes and which sites it reaches, whatever its code does.
+On macOS, a TypeScript program that hosts your agent can start the programs it runs with `run`, `runCode` and similar functions inside a sandbox. The operating system then limits which files the child reads and writes and which sites it reaches, whatever its code does.
 
 ```ts
 import { nodeHost } from "agency-lang/runtime";
@@ -343,6 +343,8 @@ This child reads and writes in `/Users/me/agent-work`, and reaches `api.example.
 
 - **The child has none of your keys.** They are left out of its environment and its settings, so `llm()` fails in it. Give it a [function your host provides](/guide/expected-functions) for work that needs a key.
 - **It can't start another program**, so `run` and `runCode` fail in it.
+- **It can't change installed packages.** The `node_modules` folders that Agency is installed in stay read-only, so `npm install` fails there.
+- **`spawn` is not covered.** It starts a program outside the sandbox when your main program calls it. Reject `std::spawn` in your policy if your agent shouldn't use it.
 - **There is no fallback.** If the host has no sandbox, or the computer isn't a Mac, the child isn't started and `run` returns a failure. Pass the same `host` on every resume.
 
 `unansweredChildInterrupts`, `restrictChildModelCalls` and `containChildren` cover child processes only. An agent you [connected to](/guide/connecting-agents) still decides with its own handlers and policy first.

@@ -304,7 +304,7 @@ With the setting off, a child starts as it always did, whether or not the host h
 **What the child may touch** is the host's sandbox with a few changes (`childSandbox` in `lib/host/node/childSandbox.ts`):
 
 - It may also read what Node and Agency need to start: Node, the system libraries, the agency-lang package and its `node_modules`, the child's own compiled program, and the compiled folders of the trusted modules it loads. Nothing is added to what it may write.
-- It can never write Agency's home or any trusted module's folder, even inside a writable folder. Programs about to start are written in the home, and trusted code runs in the parent, so a child that changed either would run code outside the sandbox. The folders above them can't be renamed, which would swap one for another.
+- It can never write Agency's home, any trusted module's folder, the agency-lang package, or a `node_modules` folder above that package, even inside a writable folder. The host runs code from all of them, so a child that changed one would run code outside the sandbox. This means a child can't run `npm install` in a project that has agency-lang in its `node_modules`. The folders above them can't be renamed, which would swap one for another.
 - It can't read the folder of keys Agency signs programs and checkpoints with.
 
 The folder the child starts in is not added. Agency code picks it with `run(cwd:)`, so adding it would let a program widen the sandbox. A folder the sandbox can't read is refused with an error that names it.
@@ -318,6 +318,8 @@ The folder the child starts in is not added. Agency code picks it with `run(cwd:
 **It can't start another program.** `run` and the functions built on it fail. `spawn` and `startJob` are refused in every child process, contained or not.
 
 **Sites it was refused** reach the host's `onSandboxBlocked` when the child ends, through `HostSubprocess.reportBlockedSite`. Inside the child, a refused site is a plain network error: the line `exec` adds to a command's output, which names the site, isn't there.
+
+**A message the parent can't read ends the child's run.** A contained child may send anything over IPC. `attachSessionHandlers` catches what `handleChildMessage` throws, stops the child, and fails that one `run`.
 
 **A resume stays contained.** The checkpoint saves the setting, as it does for the two settings above, so a resume can turn it on and never off. The sandbox itself is not saved. The host passes it on every resume, and a resume without one starts nothing.
 

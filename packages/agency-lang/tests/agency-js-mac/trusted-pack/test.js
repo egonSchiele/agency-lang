@@ -72,6 +72,8 @@ try {
     unaskedWriteOutside: using("writing", trusted, outside),
     withoutTheGrant: reason(ONLY_AGENCY, using("runCode", untrusted)),
     anotherPack: reason(ONLY_AGENCY, using("otherPack")),
+    nested: using("nested"),
+    nestedOtherPack: reason(ONLY_AGENCY, using("nestedOtherPack")),
     helperDirectly: reason(ONLY_AGENCY, using("helperDirectly")),
     packAsProgram: reason("can't be started as a program itself", using("packAsProgram")),
     refusedByPerson: reason("no host code", using("runFunction", trusted, "", true)),

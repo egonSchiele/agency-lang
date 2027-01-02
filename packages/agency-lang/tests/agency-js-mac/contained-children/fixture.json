@@ -5,6 +5,12 @@
   "shellWroteNothingOutside": true,
   "wroteNothingInAgencyHome": true,
   "shellWroteNothingInAgencyHome": true,
+  "nestedWritesInside": "worked",
+  "nestedWroteNothingOutside": true,
+  "nestedShellWroteNothingOutside": true,
+  "nestedWroteNothingInAgencyHome": true,
+  "nestedPaused": "resumed",
+  "ranWhatItCompiledBeforeThePause": "ran what it compiled",
   "withItsOwnLog": "nothing to do",
   "resumedWithSandbox": "nothing to do",
   "resumedWithoutTheSetting": "nothing to do",
@@ -19,12 +25,19 @@
   "envWasRead": true,
   "blockedSiteFails": true,
   "blocked": [
-    "blocked.test"
+    "blocked.test",
+    "nested-blocked.test"
   ],
   "leftTheSandbox": "refused",
-  "nested": "refused",
+  "nestedReadsSecret": false,
+  "keysInNestedEnvironment": [],
+  "nestedEnvWasRead": true,
+  "nestedBlockedSiteFails": true,
+  "nestedLeftTheSandbox": "refused",
+  "hostRunsWhatAChildSigned": "refused",
   "ownLogStarts": 1,
   "onLogHeardTwice": 0,
   "childrenLogged": true,
+  "nestedChildrenLogged": true,
   "keysInLog": []
 }

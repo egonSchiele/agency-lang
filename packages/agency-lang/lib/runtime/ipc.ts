@@ -14,7 +14,11 @@ import { agencyHomeDir } from "./agencyHome.js";
 import { rmSync, writeFileSync, mkdirSync, lstatSync, symlinkSync, unlinkSync } from "fs";
 import { nanoid } from "nanoid";
 import type { AgencyConfig } from "../config/config.js";
-import { effectiveTrustedModules, type TrustedModules } from "../compiler/trustedModules.js";
+import {
+  effectiveTrustedModules,
+  trustIsOpen,
+  type TrustedModules,
+} from "../compiler/trustedModules.js";
 import {
   childStart,
   startableProgram,
@@ -1496,6 +1500,9 @@ async function invokeSubprocess(args: {
   let subprocessSessionId = "";
   try {
     const saved = loadSubprocessPayload(args.parentFrame);
+    // One stable session id per logical child run: minted at first fork,
+    // reused from the payload on every resume segment.
+    subprocessSessionId = saved?.subprocessSessionId || nanoid();
     const start = await childStart({
       ...args.settings,
       ctx: args.ctx,
@@ -1504,10 +1511,8 @@ async function invokeSubprocess(args: {
       runDir: runFolderOf(scriptPath, tempRoot) ?? dirname(scriptPath),
       packageRoot: agencyPackageRoot,
       trustedModules: args.trustedModules,
+      sessionId: subprocessSessionId,
     });
-    // One stable session id per logical child run: minted at first fork,
-    // reused from the payload on every resume segment.
-    subprocessSessionId = saved?.subprocessSessionId || nanoid();
     // Emitted (and awaited) BEFORE the fork so this line lands in the log
     // ahead of any child events — it is what introduces the subprocessRun
     // span to the log viewer, and the child's span parentage resolves
@@ -1535,6 +1540,7 @@ async function invokeSubprocess(args: {
         ...(args.childDepth !== undefined ? { depth: args.childDepth } : {}),
         ...(args.cappedMaxDepth !== undefined ? { maxDepth: args.cappedMaxDepth } : {}),
         trustedModules: args.trustedModules,
+        trustIsOpen: trustIsOpen(args.ctx),
         underPolicy: isUnderPolicy(args.branchRun),
         inToolCall: args.ctx.hasToolContext(args.branchRun),
         hostFunctions: providedHostFunctions(args.ctx),
@@ -1629,22 +1635,28 @@ export async function _run(
 
 /** `_run` for a run the caller already holds. Generated code wraps this one
  *  as an AgencyFunction, whose body is handed the run first. */
-/** The list a child may compile against: this process's whole list when
- *  the child's program is marked as loading a trusted file, and none
- *  otherwise. `startableProgram` has checked that each marked file is in the
- *  list. A program that loads host code is
- *  a host program, and a trusted tool inside it may run a nested workflow
- *  over tools from any entry. A program compiled without the list, such as
- *  one a model wrote and ran with `runCode`, carries an empty mark, so
- *  neither it nor any program it runs can reach a trusted directory. The
- *  mark is part of what `compile` signs, so the calling program cannot
- *  change it. Throws when a config entry does not resolve. */
+/** The list a child may compile against.
+ *
+ *  When a `hostConfig` named the list, every child gets it: any program in
+ *  the run may use it, and each one runs in the host's sandbox.
+ *
+ *  For the list in `agency.json`, a child gets it whole when its program is
+ *  marked as loading a trusted file (`startableProgram` has checked that
+ *  the file is in the list), and none of it otherwise. A program that loads
+ *  host code is a host program, and a trusted tool inside it may run a
+ *  nested workflow over tools from any entry. A program compiled without the
+ *  list, such as one a model wrote and ran with `runCode`, carries an empty
+ *  mark, so neither it nor any program it runs can reach a trusted
+ *  directory. The mark is part of what `compile` signs, so the calling
+ *  program cannot change it.
+ *
+ *  Throws when a config entry does not resolve. */
 export function trustedModulesForChild(
   ctx: RuntimeContext<any>,
   compiled: { trustedModules?: string[] },
 ): TrustedModules[] {
   const loadsHostCode = (compiled.trustedModules ?? []).length > 0;
-  return loadsHostCode ? effectiveTrustedModules(ctx) : [];
+  return loadsHostCode || trustIsOpen(ctx) ? effectiveTrustedModules(ctx) : [];
 }
 
 export async function _runFor(

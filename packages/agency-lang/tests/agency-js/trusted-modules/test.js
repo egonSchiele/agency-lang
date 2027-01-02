@@ -8,6 +8,8 @@
 // compiled file is missing.
 import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "fs";
 import path from "path";
+import { nodeHost } from "agency-lang/runtime";
+import { containedConfig, containedHost } from "../containment.mjs";
 
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist/unbuilt", { recursive: true });
@@ -33,6 +35,7 @@ const {
   nested,
 } = await import("./agent.js");
 
+const invocation = { host: nodeHost(containedHost()), hostConfig: containedConfig() };
 const relative = (file) => path.relative(process.cwd(), file);
 const refusal = (outcome) =>
   outcome.ok
@@ -42,13 +45,13 @@ const refusal = (outcome) =>
       : outcome.error;
 
 try {
-  const run = (await runsWithTrust()).data;
-  const untrusted = (await refusedWithoutTrust()).data;
-  const missing = (await missingCompiled()).data;
-  const scope = (await scopeIsWorkflowsOnly()).data;
-  const listed = (await catalogTrusted()).data;
-  const forged = (await forgedToolFromRunCode()).data;
-  const deep = (await nested()).data;
+  const run = (await runsWithTrust(invocation)).data;
+  const untrusted = (await refusedWithoutTrust(invocation)).data;
+  const missing = (await missingCompiled(invocation)).data;
+  const scope = (await scopeIsWorkflowsOnly(invocation)).data;
+  const listed = (await catalogTrusted(invocation)).data;
+  const forged = (await forgedToolFromRunCode(invocation)).data;
+  const deep = (await nested(invocation)).data;
 
   writeFileSync(
     "__result.json",

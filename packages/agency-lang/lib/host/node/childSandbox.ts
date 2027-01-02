@@ -115,6 +115,15 @@ export function childSandbox(sandbox: ShellSandbox, place: ChildPlace): ProfileS
   };
 }
 
+/** `sandbox`, for a child that may also read and write `folder`. */
+export function withPrivateFolder(sandbox: ProfileSandbox, folder: string): ProfileSandbox {
+  return {
+    ...sandbox,
+    readable: [...sandbox.readable, folder],
+    writable: [...sandbox.writable, folder],
+  };
+}
+
 /** Whether `sandbox` lets a program read `folder`. Node can't start in a
  *  folder it can't read. */
 export function sandboxReads(sandbox: ProfileSandbox, folder: string): boolean {

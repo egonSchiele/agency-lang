@@ -204,9 +204,8 @@ the sandbox records no source file, so `toolRefs` refuses it, and the only
 function values with one are the standard library's. The fake was the one
 way around that.
 
-The rule: `_runFor` hands the whole list down when every file the child's
-program is marked as loading sits under a trusted compiled directory
-(decision 3), and nothing otherwise. A program that loads host code is a
+The rule: `_runFor` hands the whole list down when the child's program is
+marked as loading a trusted file (decision 3), and nothing otherwise. A program that loads host code is a
 host program. A program compiled without the list, as the public `compile`
 and `runCode` compile, has an empty mark, so its child and every program
 below it compile with no list. A workflow the host runs is marked, so a
@@ -249,6 +248,10 @@ So three things the host chooses are the limits, and they are the only ones:
 - **The pack's exports.** A program can call any exported function in any
   order. A pack that checks in one function and writes in another should
   export only a function that does both.
+
+Every child gets this list, and so do the programs it starts. None of them can
+add to it: a child takes its list from the process that started it, and
+`AGENCY_CONFIG_OVERRIDES` is never read for it.
 
 `std::run` still shows each trusted file before a program starts, so a policy
 or a person can refuse a program that loads one.

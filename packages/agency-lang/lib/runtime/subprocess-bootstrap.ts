@@ -209,6 +209,7 @@ const bootstrapHandler = async (msg: RunInstruction | ResumeInstruction) => {
     depth: msg.depth ?? 0,
     ...(msg.maxDepth !== undefined ? { maxDepth: msg.maxDepth } : {}),
     trustedModules: msg.trustedModules ?? [],
+    trustIsOpen: msg.trustIsOpen ?? false,
     underPolicy: msg.underPolicy ?? false,
     inToolCall: msg.inToolCall ?? false,
     sendLog: msg.sendLog ?? false,

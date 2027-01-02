@@ -34,6 +34,14 @@ export function readKeptKey(dir: string, name: string): string | null {
   return KEY.test(text) ? text : null;
 }
 
+/** Save `key` as `<dir>/<name>.key` in a folder that has none. */
+export function saveKey(dir: string, name: string, key: string): void {
+  if (!KEY.test(key)) {
+    throw new Error("A kept key is 48 hex digits.");
+  }
+  fs.writeFileSync(keyFile(dir, name), `${key}\n`, { mode: 0o600, flag: "wx" });
+}
+
 /** The key in `<dir>/<name>.key`, made and saved with mode 0600 when there
  *  is none. A copy started at the same time that finds the file already
  *  made uses the key in it. */

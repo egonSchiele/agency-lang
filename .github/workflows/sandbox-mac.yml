@@ -26,6 +26,7 @@ on:
       - packages/agency-lang/tests/agency-js-mac/**
       - packages/agency-lang/tests/agency-js/containment.mjs
       - packages/agency-lang/tests/agency-js/expected-function-child/**
+      - packages/agency-lang/tests/agency-js/trusted-modules/**
       - .github/workflows/sandbox-mac.yml
   pull_request:
     paths: *paths
@@ -69,4 +70,6 @@ jobs:
       working-directory: packages/agency-lang
       env:
         CONTAIN_CHILDREN: "1"
-      run: node ./dist/scripts/agency.js test js tests/agency-js/expected-function-child
+      run: |
+        node ./dist/scripts/agency.js test js tests/agency-js/expected-function-child
+        node ./dist/scripts/agency.js test js tests/agency-js/trusted-modules

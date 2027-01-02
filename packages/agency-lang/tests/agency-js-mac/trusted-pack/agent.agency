@@ -9,6 +9,17 @@ static const PACK: AgencySource = { kind: "file", dir: ".", filename: "pack/tool
 static const USES_PACK = """import { shoutViaJs } from "./pack/tools.agency"
 export node main(): string { return shoutViaJs("from text") }
 """
+// Programs that load nothing themselves, and start one that does.
+static const NESTS_PACK = """import { runFile } from "std::agency"
+export node main(): any { return runFile(".", "usesPack.agency", "main")?.data }
+"""
+static const NESTS_OTHER = """import { runFunction } from "std::agency"
+export node main(): any {
+  const ran = runFunction({ kind: "file", dir: ".", filename: "other/tools.agency" }, "whisperViaJs", { text: "HI" })
+  if (ran is failure(error)) { return "nested failed: \${error}" }
+  return ran.value
+}
+"""
 static const USES_OTHER = """import { whisperViaJs } from "./other/tools.agency"
 export node main(): string { return whisperViaJs("HI") }
 """
@@ -31,6 +42,8 @@ def start(how: string, file: string): Result<any> {
     "runFile" => runFile(".", "usesPack.agency", "main")
     "packAsProgram" => runFile(".", "pack/tools.agency", "main")
     "runCode" => runCode(USES_PACK, dir: ".")
+    "nested" => runCode(NESTS_PACK, dir: ".")
+    "nestedOtherPack" => runCode(NESTS_OTHER, dir: ".")
     "otherPack" => runCode(USES_OTHER, dir: ".")
     "helperDirectly" => runCode(SKIPS_THE_AGENCY_FILE, dir: ".")
     "test" => test(".", "usesPack.agency", [{ node: "main", expected: "FROM A FILE!" }])

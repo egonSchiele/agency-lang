@@ -26,5 +26,10 @@ export function agencyHomeDir(host: HomeLookup): string {
  *  and the file functions of the standard library refuse what is in it
  *  (`resolveUnder` in lib/host/node/nodeFiles.ts). */
 export function signingKeyDir(host: HomeLookup): string {
-  return path.join(agencyHomeDir(host), "keys");
+  return signingKeysIn(agencyHomeDir(host));
+}
+
+/** The same folder in `home`, an Agency home that is not this process's. */
+export function signingKeysIn(home: string): string {
+  return path.join(home, "keys");
 }

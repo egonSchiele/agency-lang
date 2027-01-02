@@ -7,12 +7,13 @@ import { canonicalize } from "@/utils/canonicalize.js";
 import type { CompileResult } from "../compiler/compile.js";
 import type { Host } from "../host/host.js";
 import { makePrivateDir, mkdir, root } from "../host/node/nodeFiles.js";
-import { agencyHomeDir, signingKeyDir } from "./agencyHome.js";
-import { keptKey, newKey, readKeptKey } from "./keptKey.js";
+import { agencyHomeDir, signingKeyDir, signingKeysIn } from "./agencyHome.js";
+import { keptKey, newKey, readKeptKey, saveKey } from "./keptKey.js";
 import { resolveKey, resolveOldKeys, signatureMatches, signText } from "./signing.js";
 
 const DOMAIN = "agency.compiled-program.v1";
 const KEY_NAME = "compiled-programs";
+const KEPT_KEY_LENGTH = newKey().length;
 
 /** Every field `run` uses. A field that is not here is dropped from the copy
  *  `verifiedProgram` returns, so nothing unsigned reaches a child. */
@@ -95,6 +96,21 @@ function programKeys(host: KeyHost): ProgramKeys {
   // The kept key still passes, so a program saved before the variable was
   // first set can still run.
   return { signWith: configured, accept: [configured, ...retired, ...keptKeys(host)] };
+}
+
+const CHILD_KEY_DOMAIN = "agency.child-key.v1";
+
+/** Keep a key for a child program in `childHome`, its own Agency home. It is
+ *  made from this process's key and the child's session id, so a child that
+ *  pauses and is resumed can still run what it compiled before. The child
+ *  can't work out this process's key from it, so a program the child signs
+ *  doesn't pass here. */
+export function keepChildKey(host: KeyHost, childHome: string, sessionId: string): void {
+  const key = signText(CHILD_KEY_DOMAIN, sessionId, programKeys(host).signWith);
+  const childKeys = signingKeysIn(childHome);
+  makePrivateDir(childHome);
+  makePrivateDir(childKeys);
+  saveKey(childKeys, KEY_NAME, key.slice(0, KEPT_KEY_LENGTH));
 }
 
 /** This process's own key, for when no key can be kept. */

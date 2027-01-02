@@ -342,7 +342,8 @@ await main({ host, hostConfig: { sandbox: { containChildren: true } } });
 This child reads and writes in `/Users/me/agent-work`, and reaches `api.example.com` and nothing else. Agency adds the files it needs to start the child, and code you installed in `node_modules`, to what it may read.
 
 - **The child has none of your keys.** They are left out of its environment and its settings, so `llm()` fails in it. Give it a [function your host provides](/guide/expected-functions) for work that needs a key.
-- **It can't start another program**, so `run` and `runCode` fail in it.
+- **Programs it starts are in the same sandbox.** It can use `run` and `runCode`, and what they start has the same limits.
+- **It has a temporary folder of its own**, which `TMPDIR` names. The folder is deleted when the child ends or pauses.
 - **There is no fallback.** If the host has no sandbox, or the computer isn't a Mac, the child isn't started and `run` returns a failure. Pass the same `host` on every resume.
 
 ### Letting a child use TypeScript

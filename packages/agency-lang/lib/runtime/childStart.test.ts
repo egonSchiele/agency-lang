@@ -1,6 +1,6 @@
 // What a contained child program starts with. These run anywhere: nothing
 // is started. The real sandbox is tested in tests/agency-js-mac.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "fs";
 import os from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -29,6 +29,7 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "child-start-")));
   work = path.join(root, "work");
   mkdirSync(work);
+  vi.stubEnv("TMPDIR", root);
   vi.stubEnv("AGENCY_HOME", path.join(root, "home"));
   vi.stubEnv("FAKE_API_KEY", KEYS.environment);
   vi.stubEnv("PLAIN_SETTING", "plain");
@@ -81,6 +82,7 @@ function start(
     explicit: over.explicit,
     parent: ctx,
     trustedModules: [],
+    sessionId: "child-1",
   });
 }
 
@@ -129,11 +131,49 @@ describe("a child with containChildren on", () => {
     expect(sent).not.toContain("models.test");
     expect(sent).not.toContain("logs.test");
     // What is not a key still gets there.
-    expect(fork.env).toMatchObject({ PLAIN_SETTING: "plain", AGENCY_IPC: "1", TMPDIR: work });
+    expect(fork.env).toMatchObject({ PLAIN_SETTING: "plain", AGENCY_IPC: "1" });
     expect(configOverrides).toMatchObject({
       client: { defaultModel: "some-model" },
       observability: true,
     });
+  });
+
+  it("gets a folder of its own, deleted when it ends", async () => {
+    const first = await start(await runContext(contained));
+    const second = await start(await runContext(contained));
+    const folder = first.fork.env!.TMPDIR!;
+    expect(second.fork.env!.TMPDIR).not.toBe(folder);
+    expect(first.identity.sandbox!.writable).toEqual([work, folder]);
+    first.ended();
+    second.ended();
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  // `folder` is what one start left the child. Signs as the child would.
+  const signedIn = (folder: string) => {
+    vi.stubEnv("AGENCY_HOME", path.join(folder, "agency-home"));
+    return compiledProgram({ success: true, moduleId: "m", code: "1" } as any, nodeHost());
+  };
+
+  it("keeps its signing key after a resume, and signs nothing its parent would run", async () => {
+    const ctx = await runContext(contained);
+    const before = signedIn((await start(ctx)).fork.env!.TMPDIR!);
+    vi.stubEnv("AGENCY_HOME", path.join(root, "home"));
+    expect(() => startableProgram(ctx, before)).toThrow("doesn't match its signature");
+
+    const after = signedIn((await start(ctx)).fork.env!.TMPDIR!);
+    expect(after.signature).toBe(before.signature);
+  });
+
+  it("starts its own child in the sandbox it is in", async () => {
+    setSubprocessRunInfo({ depth: 1, insideSandbox: true });
+    vi.stubEnv("HTTP_PROXY", "http://caller:x@127.0.0.1:1");
+    const { fork, identity } = await start(await runContext({}));
+    expect(fork.execPath).toBeUndefined();
+    expect(fork.env!.AGENCY_CONFIG_OVERRIDES).toBeUndefined();
+    expect(fork.env!.HTTP_PROXY).toBe("http://caller:x@127.0.0.1:1");
+    expect(fork.env!.AGENCY_HOME).toBe(path.join(fork.env!.TMPDIR!, "agency-home"));
+    expect(identity.insideSandbox).toBe(true);
   });
 
   it("holds its model calls to nothing when they are held", async () => {
@@ -218,9 +258,9 @@ describe("startableProgram", () => {
     );
   });
 
-  it("refuses a program of a program that is itself contained", async () => {
+  it("refuses a contained program that doesn't know its sandbox", async () => {
     setSubprocessRunInfo({ depth: 1, insideSandbox: true });
-    const ctx = await runContext({});
-    expect(() => startableProgram(ctx, program())).toThrow("can't start another program");
+    const ctx = await runContext({}, nodeHost());
+    expect(() => startableProgram(ctx, program())).toThrow("no sandbox it can put a program in");
   });
 });

@@ -2,7 +2,7 @@
 // see, and what the host still hears about it. Needs macOS, so only the Mac
 // CI job runs it. See "A child in the host's sandbox" in
 // docs/dev/runtime/subprocess-ipc.md.
-import { approve, hasInterrupts, pauseThenRun, respondToInterrupts, runChild, runChildIn } from "./agent.js";
+import { approve, hasInterrupts, pauseThenRun, respondToInterrupts, runChild, runChildIn, runWhatAChildMade } from "./agent.js";
 import { nodeHost } from "agency-lang/runtime";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
@@ -31,7 +31,6 @@ const host = nodeHost({
     readable: ["/bin", "/usr/bin"],
     writable: [inside, home],
     hosts: ["allowed.test"],
-    environment: { TMPDIR: inside },
   }),
   onSandboxBlocked: (site) => blocked.push(site),
 });
@@ -48,13 +47,24 @@ const hostConfig = {
 const invocation = { host, hostConfig, policy };
 const returnedBy = (data) => (data.success ? data.value.data : `run failed: ${data.error}`);
 const tried = async (what, path = "", ownLog = "") =>
-  returnedBy((await runChild({ what, path }, ownLog, { ...invocation, callbacks })).data);
+  returnedBy((await runChild(asked(what, path), ownLog, { ...invocation, callbacks })).data);
+
+/** The arguments of a try. "nested write" is a write by the child's child. */
+function asked(what, path) {
+  const [outer, inner = ""] = what.split(" ");
+  return { what: outer, path, inner };
+}
 
 /** Whether the child's try left nothing behind in `parent`. */
 async function leftNothing(what, parent) {
-  const dir = mkdtempSync(join(parent, `${what}-`));
+  const dir = mkdtempSync(join(parent, "try-"));
   await tried(what, dir);
   return !existsSync(join(dir, "x"));
+}
+
+/** What a child that pauses answers once resumed. */
+function resumedChild(what) {
+  return resumedOn(() => runChild(asked(what, ""), "", invocation), invocation);
 }
 
 /** The answers of several runs at once, by the same names. */
@@ -65,7 +75,7 @@ async function all(runs) {
 
 /** What `start`, which pauses, answers once resumed with `options`. */
 async function resumedOn(start, options) {
-  const paused = await start({ what: "nothing", path: "" }, invocation);
+  const paused = await start(asked("nothing", ""), invocation);
   if (!hasInterrupts(paused.data)) return "did not pause";
   const resumed = await respondToInterrupts(paused.data, [approve()], { invocation: options });
   return returnedBy(resumed.data);
@@ -88,7 +98,17 @@ try {
     signingKey: tried("cat", keyFile),
     fetched: tried("fetch", "http://blocked.test/"),
     left: tried("leave", outside),
-    nested: tried("nest"),
+    nestedWritesInside: tried("nested write", inside),
+    nestedWroteNothingOutside: leftNothing("nested write", outside),
+    nestedShellWroteNothingOutside: leftNothing("nested touch", outside),
+    nestedWroteNothingInAgencyHome: leftNothing("nested write", home),
+    nestedEnv: tried("nested env"),
+    nestedSecret: tried("nested cat", join(outside, "secret.txt")),
+    nestedLeft: tried("nested leave", outside),
+    nestedFetched: tried("nested fetch", "http://nested-blocked.test/"),
+    nestedPaused: resumedChild("nested pause"),
+    ranWhatItCompiledBeforeThePause: resumedChild("compileThenPause"),
+    whatAChildMade: runWhatAChildMade(invocation).then((run) => returnedBy(run.data)),
     spawned: tried("spawn", inside),
     job: tried("job", inside),
     withItsOwnLog: tried("nothing", "", ownLog),
@@ -98,9 +118,24 @@ try {
     resumedWithoutTheSetting: resumedOn(pauseThenRun, { host, policy }),
     resumedWithoutASandbox: resumedOn(pauseThenRun, { host: nodeHost(), policy }),
     startedOutside: runChildIn(outside, invocation).then((run) => returnedBy(run.data)),
-    childResumed: resumedOn((args) => runChild({ ...args, what: "pause" }, "", invocation), invocation),
+    childResumed: resumedChild("pause"),
   });
-  const { secret, signingKey, fetched, left, nested, resumedWithoutASandbox, startedOutside, spawned, job, ...shown } = answers;
+  const {
+    secret,
+    signingKey,
+    fetched,
+    left,
+    spawned,
+    job,
+    resumedWithoutASandbox,
+    startedOutside,
+    nestedEnv,
+    nestedSecret,
+    nestedLeft,
+    nestedFetched,
+    whatAChildMade,
+    ...shown
+  } = answers;
   if (process.env.SHOW) console.error(answers);
   const result = {
     ...shown,
@@ -113,9 +148,14 @@ try {
     keysInEnvironment: Object.values(KEYS).filter((key) => env.includes(key)),
     envWasRead: env.includes("HOME="),
     blockedSiteFails: fetched.startsWith("refused"),
-    blocked,
+    blocked: blocked.sort(),
     leftTheSandbox: left.includes("can't leave it") ? "refused" : left,
-    nested: nested.includes("can't start another program") ? "refused" : nested,
+    nestedReadsSecret: nestedSecret.includes("the host's secret"),
+    keysInNestedEnvironment: Object.values(KEYS).filter((key) => nestedEnv.includes(key)),
+    nestedEnvWasRead: nestedEnv.includes("HOME="),
+    nestedBlockedSiteFails: nestedFetched.startsWith("refused"),
+    nestedLeftTheSandbox: nestedLeft.includes("can't leave it") ? "refused" : nestedLeft,
+    hostRunsWhatAChildSigned: whatAChildMade.includes("doesn't match its signature") ? "refused" : whatAChildMade,
     ownLogStarts: readFileSync(ownLog, "utf8").split('"type":"agentStart"').length - 1,
     onLogHeardTwice: logLines.length - new Set(logLines).size,
   };
@@ -127,6 +167,8 @@ try {
   result.childrenLogged = traces.filter(
     (trace) => starts.filter((event) => event.trace_id === trace).length >= 2,
   ).length === traces.length - 1;
+  // The log reaches the host from two programs down.
+  result.nestedChildrenLogged = events.some((event) => event.data.type === "subprocessStarted" && event.data.depth === 2);
   result.keysInLog = Object.values(KEYS).filter((key) => log.includes(key) && key !== KEYS.env);
   writeFileSync("__result.json", JSON.stringify(result, null, 2));
 } finally {

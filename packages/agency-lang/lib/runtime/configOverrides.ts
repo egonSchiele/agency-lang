@@ -27,6 +27,7 @@ export type RuntimeContextConstructorArgs = {
   logLevel?: LogLevel;
   unansweredChildInterrupts?: UnansweredChildInterrupts;
   restrictChildModelCalls?: boolean;
+  containChildren?: boolean;
 };
 
 let activeRuntimeConfigOverrides: Partial<AgencyConfig> | undefined;
@@ -104,6 +105,8 @@ export async function withRuntimeConfigOverrides<T>(
  *     process that asks. `sandbox.trustedModules` is still not applied.
  *   • `sandbox.restrictChildModelCalls` → whether a child's model calls are
  *     held to this program's servers and keys.
+ *   • `sandbox.containChildren` → whether a child starts in the host's
+ *     sandbox.
  *
  * A field added here goes in `HOST_CONFIG_PATHS` (`hostConfigPaths.ts`) too,
  * unless a run cannot take it once it has started.
@@ -197,6 +200,10 @@ export function applyRuntimeConfigOverridesToContextArgs(
   // identity (`modelCallLimitsForChild`), where no config can loosen them.
   if (overrides.sandbox?.restrictChildModelCalls !== undefined) {
     merged.restrictChildModelCalls = overrides.sandbox.restrictChildModelCalls;
+  }
+  // Nor here: a contained child is told so with its identity.
+  if (overrides.sandbox?.containChildren !== undefined) {
+    merged.containChildren = overrides.sandbox.containChildren;
   }
 
   return merged;

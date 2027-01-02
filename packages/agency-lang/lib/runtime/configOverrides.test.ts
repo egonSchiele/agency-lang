@@ -469,6 +469,7 @@ describe("HOST_CONFIG_PATHS", () => {
     "client.maxToolSchemaChars": { client: { maxToolSchemaChars: 6 } },
     "sandbox.unansweredChildInterrupts": { sandbox: { unansweredChildInterrupts: "propagate" } },
     "sandbox.restrictChildModelCalls": { sandbox: { restrictChildModelCalls: true } },
+    "sandbox.containChildren": { sandbox: { containChildren: true } },
   };
 
   it("has an example here for every path, so a new path cannot skip the check below", () => {

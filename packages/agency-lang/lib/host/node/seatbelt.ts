@@ -71,6 +71,16 @@ const GIT_CODE_RULE = `(deny file-write* ${GIT_CODE_PATTERNS.map((pattern) => `(
 const subpaths = (names: string[]): string =>
   names.map((name) => `(subpath (param "${name}"))`).join(" ");
 
+const literals = (names: string[]): string =>
+  names.map((name) => `(literal (param "${name}"))`).join(" ");
+
+/** A sandbox, with what only Agency adds for a child program. */
+export type ProfileSandbox = ShellSandbox & {
+  /** Folders inside an unreadable one whose own entry may be read, which
+   *  is the names in it and nothing those names hold. */
+  listable?: string[];
+};
+
 /** The system service that checks a site's certificate
  *  (`ShellSandbox.certificateService`). It runs outside the sandbox and
  *  fetches what a certificate tells it to, so it is a way around the
@@ -102,12 +112,13 @@ function networkRules(sandbox: ShellSandbox, proxyPort: number | null): string[]
 /** The profile text and the `-D` parameters it names. Pure. `proxyPort`
  *  is the port of the proxy for the sandbox's sites, or null when it has
  *  none or the proxy is not running: then no site is reachable. */
-export function seatbeltProfile(sandbox: ShellSandbox, proxyPort: number | null = null): Profile {
+export function seatbeltProfile(sandbox: ProfileSandbox, proxyPort: number | null = null): Profile {
   const writable = nameAll("WRITABLE", sandbox.writable);
   const protectedPaths = nameAll("PROTECTED", sandbox.protected);
   const pinned = nameAll("PINNED", sandbox.pinned);
   const unreadable = nameAll("UNREADABLE", sandbox.unreadable);
   const readable = nameAll("READABLE", sandbox.readable);
+  const listable = nameAll("LISTABLE", sandbox.listable ?? []);
   const hidden = nameAll("HIDDEN", sandbox.hidden);
   const refused = nameAll("REFUSED", sandbox.refusedPrograms?.paths ?? []);
 
@@ -118,6 +129,9 @@ export function seatbeltProfile(sandbox: ShellSandbox, proxyPort: number | null 
   }
   if (readable.names.length > 0) {
     rules.push(`(allow file-read* ${subpaths(readable.names)})`);
+  }
+  if (listable.names.length > 0) {
+    rules.push(`(allow file-read* ${literals(listable.names)})`);
   }
   if (hidden.names.length > 0) {
     rules.push(`(deny file-read* ${subpaths(hidden.names)})`);
@@ -149,6 +163,7 @@ export function seatbeltProfile(sandbox: ShellSandbox, proxyPort: number | null 
       ...pinned.params,
       ...unreadable.params,
       ...readable.params,
+      ...listable.params,
       ...hidden.params,
       ...refused.params,
     },
@@ -158,7 +173,7 @@ export function seatbeltProfile(sandbox: ShellSandbox, proxyPort: number | null 
 /** `target` as a `sandbox-exec` command. Pure. */
 export function sandboxedTarget(
   target: SpawnTarget,
-  sandbox: ShellSandbox,
+  sandbox: ProfileSandbox,
   proxyPort: number | null = null,
 ): SpawnTarget {
   const { profile, params } = seatbeltProfile(sandbox, proxyPort);

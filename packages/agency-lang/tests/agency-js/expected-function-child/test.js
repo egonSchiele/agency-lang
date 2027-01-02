@@ -3,12 +3,14 @@
 import { runTool, runWaiting, learnTool, hasInterrupts, approve, respondToInterrupts } from "./agent.js";
 import { nodeHost } from "agency-lang/runtime";
 import { writeFileSync } from "fs";
+import { contained, containedConfig, containedHost } from "../containment.mjs";
 
 // Every URL the host's function was really called with, in this process.
 const opened = [];
 // How each `wait` call ended.
 const waits = [];
 const host = nodeHost({
+  ...containedHost(),
   functions: {
     openUrl: {
       interrupt: { effect: "app::open", message: "Open this page?" },
@@ -30,6 +32,8 @@ const host = nodeHost({
   },
 });
 
+// Every run here is given the same `hostConfig`, a resume too.
+const hostConfig = containedConfig();
 const launch = { "std::run": [{ action: "approve" }] };
 const launchAndOpen = { ...launch, "app::open": [{ action: "approve" }] };
 
@@ -38,22 +42,26 @@ const returnedBy = (data) => (data.success ? data.value.data : `run failed: ${da
 
 // The child's interrupt reaches this program. Nothing in the
 // policy answers it, so the child pauses, and the host is not called.
-const paused = await runTool("tool.agency", "https://example.com", { host, policy: launch });
+const paused = await runTool("tool.agency", "https://example.com", { host, hostConfig, policy: launch });
 const interrupt = hasInterrupts(paused.data) ? paused.data[0] : null;
 const calledBeforeApproval = opened.length;
 const approved = await respondToInterrupts(paused.data, [approve()], {
-  invocation: { host, policy: launch },
+  invocation: { host, hostConfig, policy: launch },
 });
 
 // A rule of this program's approves the child's interrupt with no pause.
 const byPolicy = await runTool("tool.agency", "https://agency-lang.com", {
   host,
+  hostConfig,
   policy: launchAndOpen,
 });
 
-// A child of a child: the call is passed up through the middle process.
-const grandchild = await runTool("middle.agency", "https://grandchild.test", {
+// A child of a child: the call is passed up through the middle process. A
+// contained child can't start a program, so there the tool runs directly.
+const grandchildFile = contained ? "tool.agency" : "middle.agency";
+const grandchild = await runTool(grandchildFile, "https://grandchild.test", {
   host,
+  hostConfig,
   policy: launchAndOpen,
 });
 
@@ -62,24 +70,25 @@ const grandchild = await runTool("middle.agency", "https://grandchild.test", {
 // the child pauses, and the host is not called.
 const selfApproved = await runTool("selfApproving.agency", "https://self.test", {
   host,
+  hostConfig,
   policy: launch,
 });
 const heldBack = await runTool("selfApproving.agency", "https://held-back.test", {
   host,
   policy: launch,
-  hostConfig: { sandbox: { unansweredChildInterrupts: "propagate" } },
+  hostConfig: containedConfig({ sandbox: { unansweredChildInterrupts: "propagate" } }),
 });
 
 // A tool that needs a function this host lacks does not start.
-const needsMore = await runTool("needsMore.agency", "/tmp/chart.png", { host, policy: launch });
+const needsMore = await runTool("needsMore.agency", "/tmp/chart.png", { host, hostConfig, policy: launch });
 
 // Learning that file fails the same way, before any tool is called.
-const learned = await learnTool("needsMore.agency", { host, policy: launch });
-const learnedTool = await learnTool("tool.agency", { host, policy: launch });
+const learned = await learnTool("needsMore.agency", { host, hostConfig, policy: launch });
+const learnedTool = await learnTool("tool.agency", { host, hostConfig, policy: launch });
 
 // The child is killed at its time limit while it waits on the host. The
 // host's function sees its signal abort.
-const waited = await runWaiting({ host, policy: launch });
+const waited = await runWaiting({ host, hostConfig, policy: launch });
 await new Promise((resolve) => setTimeout(resolve, 50));
 
 const result = {

@@ -1,0 +1,30 @@
+{
+  "writesInside": "worked",
+  "shellWritesInside": "exit 0: ",
+  "wroteNothingOutside": true,
+  "shellWroteNothingOutside": true,
+  "wroteNothingInAgencyHome": true,
+  "shellWroteNothingInAgencyHome": true,
+  "withItsOwnLog": "nothing to do",
+  "resumedWithSandbox": "nothing to do",
+  "resumedWithoutTheSetting": "nothing to do",
+  "childResumed": "resumed",
+  "resumedWithoutASandbox": true,
+  "startedOutside": "refused",
+  "spawned": "refused",
+  "job": "refused",
+  "readsSecret": false,
+  "readsSigningKey": false,
+  "keysInEnvironment": [],
+  "envWasRead": true,
+  "blockedSiteFails": true,
+  "blocked": [
+    "blocked.test"
+  ],
+  "leftTheSandbox": "refused",
+  "nested": "refused",
+  "ownLogStarts": 1,
+  "onLogHeardTwice": 0,
+  "childrenLogged": true,
+  "keysInLog": []
+}

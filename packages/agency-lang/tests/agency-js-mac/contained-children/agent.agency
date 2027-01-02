@@ -1,0 +1,19 @@
+import { compile, run, runFile } from "std::agency"
+
+effect app::goAhead {}
+
+export node runChild(args: Record<string, any>, logFile: string): Result {
+  const program = compile(read("tool.agency")?)?
+  return run(program, "main", args, logFile: logFile)
+}
+
+export node runChildIn(cwd: string): Result {
+  const program = compile(read("tool.agency")?)?
+  return run(program, "main", { args: {} }, cwd: cwd)
+}
+
+// Pauses before it starts the child, so the resume is the first start.
+export node pauseThenRun(args: Record<string, any>) {
+  interrupt app::goAhead("ready?")
+  return runFile(".", "tool.agency", "main", args)
+}

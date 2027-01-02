@@ -198,3 +198,18 @@ describe("a host's shell sandbox", () => {
     expect(() => browserHost({}).subprocess.sandbox()).toThrow();
   });
 });
+
+describe("a host inside its own sandbox", () => {
+  // `sandbox-exec` can't run inside another sandbox, so a sandboxed run has
+  // to start directly. With no `sandbox-exec` on this computer, it also
+  // proves that none is asked for.
+  it("starts a sandboxed command directly", async () => {
+    const host = nodeHost({ cwd: dir, sandbox, insideSandbox: true, sandboxProbe: () => true });
+    expect(host.subprocess.sandbox()).toEqual(sandbox);
+    const result = await host.subprocess.run(
+      { kind: "shell", script: `echo "$SANDBOX_TOOL_SETTING"; echo in` },
+      { sandboxed: true },
+    );
+    expect(result).toMatchObject({ exitCode: 0, stdout: "\nin\n" });
+  });
+});

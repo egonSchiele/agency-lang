@@ -25,6 +25,7 @@ export const HOST_CONFIG_PATHS: string[] = [
   "client.maxToolSchemaChars",
   "sandbox.unansweredChildInterrupts",
   "sandbox.restrictChildModelCalls",
+  "sandbox.containChildren",
 ];
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

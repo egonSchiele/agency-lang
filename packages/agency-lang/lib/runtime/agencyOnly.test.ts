@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { _compile, _typecheck } from "../stdlib/agency.js";
 import { isAgencyOnly, turnOnAgencyOnly } from "./agencyOnly.js";
-import { buildForkOptions, type RunLimits } from "./ipc.js";
+import { buildForkOptions } from "./childStart.js";
+import type { RunLimits } from "./ipc.js";
 import { processSlot } from "./processSlot.js";
 
 const NODE_FLAGS = [

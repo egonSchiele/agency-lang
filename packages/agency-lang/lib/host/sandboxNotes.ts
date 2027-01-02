@@ -98,13 +98,15 @@ const REFUSALS = ["operation not permitted", SITE_BLOCKED.toLowerCase()];
  *  it, as in `git commit -m x; git log`, or "" when stderr shows no
  *  refusal. It asks for that part alone: the rest of the line worked, and
  *  would run twice. */
-export function hiddenRefusalNote(stderr: string): string {
+export function hiddenRefusalNote(stderr: string, canLeave: boolean = true): string {
   const printed = stderr.toLowerCase();
   if (!REFUSALS.some((refusal) => printed.includes(refusal))) return "";
+  const advice = canLeave
+    ? "If that part matters, run only that part again, with outsideSandbox set to the reason."
+    : "This program can't leave the sandbox, so running that part again won't help.";
   return (
     "This line exited 0, but the sandbox refused part of it (see above). " +
-    "If that part matters, run only that part again, with outsideSandbox set to the reason. " +
-    "It may have been partly done."
+    `${advice} It may have been partly done.`
   );
 }
 
@@ -131,4 +133,6 @@ export const RERUN = {
   tool: "run it with safeBash, with outsideSandbox set to the reason",
   safeBash: "run it again with outsideSandbox set to the reason",
   job: "start the job again with outsideSandbox set to the reason",
+  /** For a command of a program that is itself in the sandbox. */
+  cannotLeave: "don't run it again, because this program can't leave the sandbox",
 };

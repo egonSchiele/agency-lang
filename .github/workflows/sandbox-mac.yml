@@ -1,0 +1,71 @@
+# The sandbox a child program runs in (`sandbox.containChildren`) is macOS
+# Seatbelt, which the ubuntu jobs can't apply. This job runs the tests that
+# need a real one. It is path-filtered, so a macOS runner starts only when
+# the sandbox, the way a child starts, or these tests change. The rules that
+# need no real sandbox are unit tests in the ordinary suite.
+name: Sandbox tests (macOS)
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - packages/agency-lang/lib/compiler/closureValidator.ts
+      - packages/agency-lang/lib/compiler/trustedModules.ts
+      - packages/agency-lang/lib/host/node/childSandbox.ts
+      - packages/agency-lang/lib/host/node/default.node.ts
+      - packages/agency-lang/lib/host/node/nodeHost.ts
+      - packages/agency-lang/lib/host/node/nodeSubprocess.ts
+      - packages/agency-lang/lib/host/node/sandboxProxy.ts
+      - packages/agency-lang/lib/host/node/seatbelt*.ts
+      - packages/agency-lang/lib/runtime/childStart.ts
+      - packages/agency-lang/lib/runtime/compiledProgram.ts
+      - packages/agency-lang/lib/runtime/ipc.ts
+      - packages/agency-lang/lib/runtime/parentSettings.ts
+      - packages/agency-lang/lib/runtime/subprocess-bootstrap.ts
+      - packages/agency-lang/tests/agency-js-mac/**
+      - packages/agency-lang/tests/agency-js/containment.mjs
+      - packages/agency-lang/tests/agency-js/expected-function-child/**
+      - .github/workflows/sandbox-mac.yml
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: sandbox-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox-mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        # These tests run programs from the PR; don't leave the token in
+        # .git/config where one could read it.
+        persist-credentials: false
+    - name: Set up pnpm
+      uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      with:
+        run_install: false
+    - name: Set up Node.js
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: 22.x
+        cache: 'pnpm'
+    - run: pnpm install
+    - run: make ci
+    - name: The sandbox's own rules
+      working-directory: packages/agency-lang
+      run: pnpm exec vitest run lib/host/node/seatbelt.mac.test.ts
+    - name: Programs in the sandbox
+      working-directory: packages/agency-lang
+      run: node ./dist/scripts/agency.js test js tests/agency-js-mac
+    - name: The ordinary child tests, in the sandbox
+      working-directory: packages/agency-lang
+      env:
+        CONTAIN_CHILDREN: "1"
+      run: node ./dist/scripts/agency.js test js tests/agency-js/expected-function-child

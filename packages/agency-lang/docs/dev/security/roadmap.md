@@ -24,7 +24,7 @@ see `docs/dev/compiler/agency-only-bound-names.md`.
 constructor walk through a runtime-computed key (`m[a + b]` where `a + b` is
 `"constructor"`, which layer 1's syntactic check cannot see) all throw
 `EvalError`. `agency test --agency-only` and the children of `std::agency.run`
-(`buildForkOptions`, `lib/runtime/ipc.ts`) carry the flag too. The program that
+(`buildForkOptions`, `lib/runtime/childStart.ts`) carry the flag too. The program that
 `agency debug` runs does not: it shares the CLI's process, which has already
 started.
 
@@ -332,7 +332,7 @@ the runner's config through the normal path, refuse the tree's explicitly.
 
 `withRootCarriers` (`lib/cli/childEnv.ts`) scrubs the four policy and
 budget variables from the child's environment and nothing else, and
-`buildForkOptions` (`lib/runtime/ipc.ts`) passes `{ ...process.env }` to the
+`buildForkOptions` (`lib/runtime/childStart.ts`) passes `{ ...process.env }` to the
 `std::agency.run` child. So "the agent cannot read environment variables"
 is not true today. A child running untrusted code should get an allowlist,
 not the parent's full environment minus four names; after A1 this matters
@@ -344,7 +344,7 @@ The child that runs untrusted code has full filesystem, child-process,
 worker, and native-addon access from the operating system, regardless of
 the language layers. Node's permission model closes most of that with a
 spawn flag: `--permission --allow-fs-read=<cwd> --allow-fs-write=<cwd>` in
-`buildForkOptions` (`lib/runtime/ipc.ts`) and the `--agency-only` spawn
+`buildForkOptions` (`lib/runtime/childStart.ts`) and the `--agency-only` spawn
 (`agencyOnlyNodeFlags`, `lib/runtime/agencyOnly.ts`) denies spawning a shell
 (which would regain every capability), loading a native addon, and starting
 a worker, and scopes the filesystem to the workdir. This is the containment

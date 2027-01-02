@@ -41,6 +41,8 @@ function fetchMockNetwork(): HostNetwork | null {
 export type HostLimits = {
   capabilities?: Capability[];
   sandbox?: ShellSandbox | null;
+  /** Whether this process was started in `sandbox`. */
+  insideSandbox?: boolean;
 };
 
 let limits: HostLimits = {};
@@ -62,6 +64,7 @@ export function defaultHost(): Host {
   }
   if (limits.sandbox != null) {
     options.sandbox = limits.sandbox;
+    options.insideSandbox = limits.insideSandbox;
     // The parent found that this computer can apply it. Asking again could
     // answer no for a passing reason, and the commands would then run
     // outside the sandbox. This way they fail instead.

@@ -1,3 +1,4 @@
+import { withParentStatelog, withParentConfig } from "./parentSettings.js";
 import { describe, it as baseIt, expect, afterEach, vi } from "vitest";
 import path from "path";
 import os from "os";
@@ -24,8 +25,6 @@ import {
   handleInvocationUsageIncompleteMessage,
   handleCallbackMessage,
   handleChildMessage,
-  withParentStatelog,
-  withParentConfig,
   resolveNodeCallArgs,
   DEFAULT_MAX_SUBPROCESS_DEPTH,
   SUBPROCESS_DEPTH_CEILING,
@@ -542,6 +541,19 @@ describe("wall-clock timer is per execution segment", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a message that can't be read fails the run, and doesn't reach the process", async () => {
+    const { child, listeners } = makeFakeChild();
+    const outcomes: any[] = [];
+    const session = makeSegmentSession(child, outcomes);
+    attachSessionHandlers(session, { type: "run", scriptPath: "/x.js", node: "main", args: {} });
+
+    // An interrupt message with no interrupt in it.
+    listeners["message"]({ type: "interrupt", interruptId: "i" });
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+    expect(outcomes[0].kind).toBe("reject");
+    expect(outcomes[0].e.message).toContain("sent a message that can't be read");
   });
 
   it("each new session arms a fresh timer with the full budget", () => {

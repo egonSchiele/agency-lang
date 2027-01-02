@@ -4818,6 +4818,9 @@ export class TypeScriptBuilder {
     if (cfg.sandbox?.restrictChildModelCalls !== undefined) {
       runtimeCtxArgs.restrictChildModelCalls = ts.bool(cfg.sandbox.restrictChildModelCalls);
     }
+    if (cfg.sandbox?.containChildren !== undefined) {
+      runtimeCtxArgs.containChildren = ts.bool(cfg.sandbox.containChildren);
+    }
 
     const traceConfigFields: Record<string, TsNode> = {
       program: ts.str(this.moduleId),

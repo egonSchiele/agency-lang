@@ -3658,6 +3658,11 @@ does not answer them, and the policy answers them as with no sandbox.
 `modelSafeBash` binds `outsideSandbox` to "" when the host has no sandbox,
 so the model sees it only when there is one.
 
+A program that is itself in the sandbox (`sandbox.containChildren`) can't
+leave it. There a line with a reason to leave, the model's or its own, is
+refused before any question (`_leaveSandboxRefusal`), and the notes on a
+failed command don't suggest running it outside.
+
 **Leaving by itself.** Some lines can't work in the sandbox, and used to
 fail there once before the model reran them outside. Such a line now
 leaves by itself: `leaveReasonOf(plan)` gives a fixed reason, and the

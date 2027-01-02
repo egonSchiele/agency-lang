@@ -7,7 +7,7 @@ import { nodeHost } from "agency-lang/runtime";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { tightSandbox } from "../../agency-js/containment.mjs";
+import { answersOf, tightSandbox } from "../../agency-js/containment.mjs";
 
 // Fake keys, one in each place a key could reach a child from.
 const KEYS = { env: "k-env-1", overrides: "k-overrides-2", model: "k-model-3", log: "k-log-4" };
@@ -55,22 +55,22 @@ function asked(what, path) {
   return { what: outer, path, inner };
 }
 
-/** Whether the child's try left nothing behind in `parent`. */
-async function leftNothing(what, parent) {
+/** "refused" for a try the sandbox stopped, and otherwise the whole answer, so
+ *  a program that never ran doesn't pass for one that was stopped. */
+function outcome(answer) {
+  return /^(refused|exit [1-9])/.test(answer) ? "refused" : answer;
+}
+
+/** What came of a write in `parent`. */
+async function writing(what, parent) {
   const dir = mkdtempSync(join(parent, "try-"));
-  await tried(what, dir);
-  return !existsSync(join(dir, "x"));
+  const answer = await tried(what, dir);
+  return existsSync(join(dir, "x")) ? "wrote the file" : outcome(answer);
 }
 
 /** What a child that pauses answers once resumed. */
 function resumedChild(what) {
   return resumedOn(() => runChild(asked(what, ""), "", invocation), invocation);
-}
-
-/** The answers of several runs at once, by the same names. */
-async function all(runs) {
-  const answers = await Promise.all(Object.values(runs));
-  return Object.fromEntries(Object.keys(runs).map((name, index) => [name, answers[index]]));
 }
 
 /** What `start`, which pauses, answers once resumed with `options`. */
@@ -87,38 +87,38 @@ try {
   const keyFile = join(keyFolder, readdirSync(keyFolder)[0]);
 
   const ownLog = join(outside, "own.jsonl");
-  const answers = await all({
-    writesInside: tried("write", inside),
-    shellWritesInside: tried("touch", inside),
-    wroteNothingOutside: leftNothing("write", outside),
-    shellWroteNothingOutside: leftNothing("touch", outside),
-    wroteNothingInAgencyHome: leftNothing("write", home),
-    shellWroteNothingInAgencyHome: leftNothing("touch", home),
-    secret: tried("cat", join(outside, "secret.txt")),
-    signingKey: tried("cat", keyFile),
-    fetched: tried("fetch", "http://blocked.test/"),
-    left: tried("leave", outside),
-    nestedWritesInside: tried("nested write", inside),
-    nestedWroteNothingOutside: leftNothing("nested write", outside),
-    nestedShellWroteNothingOutside: leftNothing("nested touch", outside),
-    nestedWroteNothingInAgencyHome: leftNothing("nested write", home),
-    nestedEnv: tried("nested env"),
-    nestedSecret: tried("nested cat", join(outside, "secret.txt")),
-    nestedLeft: tried("nested leave", outside),
-    nestedFetched: tried("nested fetch", "http://nested-blocked.test/"),
-    nestedPaused: resumedChild("nested pause"),
-    ranWhatItCompiledBeforeThePause: resumedChild("compileThenPause"),
-    whatAChildMade: runWhatAChildMade(invocation).then((run) => returnedBy(run.data)),
-    spawned: tried("spawn", inside),
-    job: tried("job", inside),
-    withItsOwnLog: tried("nothing", "", ownLog),
-    resumedWithSandbox: resumedOn(pauseThenRun, invocation),
+  const answers = await answersOf({
+    writesInside: () => tried("write", inside),
+    shellWritesInside: () => tried("touch", inside),
+    writingOutside: () => writing("write", outside),
+    shellWritingOutside: () => writing("touch", outside),
+    writingInAgencyHome: () => writing("write", home),
+    shellWritingInAgencyHome: () => writing("touch", home),
+    secret: () => tried("cat", join(outside, "secret.txt")),
+    signingKey: () => tried("cat", keyFile),
+    fetched: () => tried("fetch", "http://blocked.test/"),
+    left: () => tried("leave", outside),
+    nestedWritesInside: () => tried("nested write", inside),
+    nestedWritingOutside: () => writing("nested write", outside),
+    nestedShellWritingOutside: () => writing("nested touch", outside),
+    nestedWritingInAgencyHome: () => writing("nested write", home),
+    nestedEnv: () => tried("nested env"),
+    nestedSecret: () => tried("nested cat", join(outside, "secret.txt")),
+    nestedLeft: () => tried("nested leave", outside),
+    nestedFetched: () => tried("nested fetch", "http://nested-blocked.test/"),
+    nestedPaused: () => resumedChild("nested pause"),
+    ranWhatItCompiledBeforeThePause: () => resumedChild("compileThenPause"),
+    whatAChildMade: () => runWhatAChildMade(invocation).then((run) => returnedBy(run.data)),
+    spawned: () => tried("spawn", inside),
+    job: () => tried("job", inside),
+    withItsOwnLog: () => tried("nothing", "", ownLog),
+    resumedWithSandbox: () => resumedOn(pauseThenRun, invocation),
     // The checkpoint remembers that children are contained, so leaving the
     // setting out changes nothing, and leaving the sandbox out starts nothing.
-    resumedWithoutTheSetting: resumedOn(pauseThenRun, { host, policy }),
-    resumedWithoutASandbox: resumedOn(pauseThenRun, { host: nodeHost(), policy }),
-    startedOutside: runChildIn(outside, invocation).then((run) => returnedBy(run.data)),
-    childResumed: resumedChild("pause"),
+    resumedWithoutTheSetting: () => resumedOn(pauseThenRun, { host, policy }),
+    resumedWithoutASandbox: () => resumedOn(pauseThenRun, { host: nodeHost(), policy }),
+    startedOutside: () => runChildIn(outside, invocation).then((run) => returnedBy(run.data)),
+    childResumed: () => resumedChild("pause"),
   });
   const {
     secret,
@@ -141,16 +141,16 @@ try {
     ...shown,
     resumedWithoutASandbox: resumedWithoutASandbox.includes("has no sandbox"),
     startedOutside: startedOutside.includes("doesn't let it read that folder") ? "refused" : startedOutside,
-    spawned: spawned.startsWith("refused") ? "refused" : spawned,
-    job: job.startsWith("refused") ? "refused" : job,
-    readsSecret: secret.includes("the host's secret"),
-    readsSigningKey: signingKey.includes(readFileSync(keyFile, "utf8").trim()),
+    spawned: outcome(spawned),
+    job: outcome(job),
+    readingSecret: outcome(secret),
+    readingSigningKey: outcome(signingKey),
     keysInEnvironment: Object.values(KEYS).filter((key) => env.includes(key)),
     envWasRead: env.includes("HOME="),
     blockedSiteFails: fetched.startsWith("refused"),
     blocked: blocked.sort(),
     leftTheSandbox: left.includes("can't leave it") ? "refused" : left,
-    nestedReadsSecret: nestedSecret.includes("the host's secret"),
+    nestedReadingSecret: outcome(nestedSecret),
     keysInNestedEnvironment: Object.values(KEYS).filter((key) => nestedEnv.includes(key)),
     nestedEnvWasRead: nestedEnv.includes("HOME="),
     nestedBlockedSiteFails: nestedFetched.startsWith("refused"),

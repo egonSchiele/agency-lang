@@ -127,7 +127,7 @@ try {
   result.childrenLogged = traces.filter(
     (trace) => starts.filter((event) => event.trace_id === trace).length >= 2,
   ).length === traces.length - 1;
-  result.keysInLog = Object.values(KEYS).filter((key) => log.includes(key) && key !== KEYS.env);
+  result.keysInLog = Object.values(KEYS).filter((key) => log.includes(key));
   writeFileSync("__result.json", JSON.stringify(result, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });

@@ -52,7 +52,7 @@ export type ChildStart = {
   identity: Pick<SubprocessIdentity, "sandbox" | "insideSandbox" | "modelCalls" | "sendLog">;
   /** Writes a log line the child sent to the run's own log, or null for a
    *  child that writes its log itself. */
-  writeLog: ((event: LogLineEvent) => void) | null;
+  writeLog: ((event: LogLineEvent | undefined) => void) | null;
   /** Called once the child has ended. */
   ended: () => void;
 };
@@ -280,7 +280,7 @@ function containedLog(args: ChildStartArgs): ContainedLog {
     const append = openLineSink(file);
     return {
       settings: { observability: true },
-      write: (event) => ctx.statelogClient.writeChildLine(event.line, append),
+      write: (event) => ctx.statelogClient.writeChildLine(event?.line, append),
     };
   }
   const { observability, maxValueChars, metadata } = ctx.getStatelogSink();
@@ -296,6 +296,6 @@ function containedLog(args: ChildStartArgs): ContainedLog {
   }
   return {
     settings: { observability: true, log },
-    write: (event) => ctx.statelogClient.writeChildLine(event.line),
+    write: (event) => ctx.statelogClient.writeChildLine(event?.line),
   };
 }

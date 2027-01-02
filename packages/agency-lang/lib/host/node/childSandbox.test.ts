@@ -64,10 +64,16 @@ describe("childSandbox", () => {
     expect(sandbox.readable).not.toContain(place.agencyHome);
   });
 
-  it("hides the signing keys, and protects the Agency home and the host's code", () => {
+  it("hides the signing keys, and protects Agency, its home and the host's code", () => {
     const sandbox = childSandbox({ ...hostSandbox, writable: [root] }, place);
     expect(sandbox.hidden).toEqual(["/work/token", place.signingKeys]);
-    expect(sandbox.protected).toEqual(["/work/locked", place.agencyHome, ...place.hostCode]);
+    expect(sandbox.protected).toEqual([
+      "/work/locked",
+      place.agencyHome,
+      ...place.hostCode,
+      place.packageRoot,
+      path.join(root, "app/node_modules"),
+    ]);
     // Or the folder above could be renamed, and another put in its place.
     expect(sandbox.pinned).toContain(path.join(root, "pack"));
   });

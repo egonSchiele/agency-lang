@@ -1342,7 +1342,12 @@ export function attachSessionHandlers(
   }, s.limits.wallClock);
 
   s.child.on("message", (msg: any) => {
-    void handleChildMessage(s, msg);
+    // A child can send anything. A message this process can't read ends that
+    // child's run, and not this process.
+    handleChildMessage(s, msg).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      childSessionOf(s).abort(new Error(`The child sent a message that can't be read: ${reason}`));
+    });
   });
   s.child.on("close", (code, signal) => handleChildClose(s, code, signal));
   s.child.on("error", (err: Error) =>

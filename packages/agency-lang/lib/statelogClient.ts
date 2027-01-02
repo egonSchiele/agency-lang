@@ -1626,7 +1626,7 @@ export class StatelogClient {
    *  line is written under this run's trace and project, whatever it says,
    *  and one that is not an event is dropped. The receivers get the line
    *  as an `onLog` callback, and not from here. */
-  writeChildLine(line: string, only?: (line: string) => void): void {
+  writeChildLine(line: unknown, only?: (line: string) => void): void {
     const event = this.enabled ? parsedEvent(line) : null;
     if (event === null) {
       return;

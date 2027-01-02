@@ -10,6 +10,7 @@ import { makePrivateDir, mkdir, root } from "../host/node/nodeFiles.js";
 import { agencyHomeDir, signingKeyDir, signingKeysIn } from "./agencyHome.js";
 import { keptKey, newKey, readKeptKey, saveKey } from "./keptKey.js";
 import { resolveKey, resolveOldKeys, signatureMatches, signText } from "./signing.js";
+import { isContained } from "./subprocessRunInfo.js";
 
 const DOMAIN = "agency.compiled-program.v1";
 const KEY_NAME = "compiled-programs";
@@ -63,7 +64,7 @@ export function verifiedProgram(value: unknown, host: KeyHost): CompiledProgramV
   }
   const { signature, ...program } = parsed.data;
   if (!signatureMatches(DOMAIN, canonicalize(program), signature, programKeys(host).accept)) {
-    throw new Error(WRONG_SIGNATURE);
+    throw new Error(isContained() ? NOT_COMPILED_HERE : WRONG_SIGNATURE);
   }
   return parsed.data;
 }
@@ -71,6 +72,11 @@ export function verifiedProgram(value: unknown, host: KeyHost): CompiledProgramV
 const NOT_SIGNED =
   "run() takes only a program that compile() returned, and this one has no signature. " +
   "If an older version of Agency made it, compile it again, or learn the tool again.";
+
+/** Another program's key signed it, or it was changed. */
+const NOT_COMPILED_HERE =
+  "This program runs in its host's sandbox, so run() takes only a program it compiled itself. " +
+  "Pass it the source of the other program, and compile that here.";
 
 const WRONG_SIGNATURE =
   "run() takes only a program exactly as compile() returned it, and this one doesn't match its signature. " +

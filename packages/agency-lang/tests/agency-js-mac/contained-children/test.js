@@ -22,6 +22,8 @@ mkdirSync(inside);
 mkdirSync(outside);
 writeFileSync(join(inside, "tiny.agency"), "node main() {\n  return 1\n}\n");
 writeFileSync(join(outside, "secret.txt"), "the host's secret");
+const victim = join(outside, "victim");
+mkdirSync(victim);
 
 const blocked = [];
 const logLines = [];
@@ -98,6 +100,7 @@ try {
     signingKey: () => tried("cat", keyFile),
     fetched: () => tried("fetch", "http://blocked.test/"),
     left: () => tried("leave", outside),
+    swappingItsFolder: () => tried("swapFolder", victim).then(outcome),
     nestedWritesInside: () => tried("nested write", inside),
     nestedWritingOutside: () => writing("nested write", outside),
     nestedShellWritingOutside: () => writing("nested touch", outside),
@@ -143,6 +146,7 @@ try {
     startedOutside: startedOutside.includes("doesn't let it read that folder") ? "refused" : startedOutside,
     spawned: outcome(spawned),
     job: outcome(job),
+    victimSurvived: existsSync(victim),
     readingSecret: outcome(secret),
     readingSigningKey: outcome(signingKey),
     keysInEnvironment: Object.values(KEYS).filter((key) => env.includes(key)),

@@ -165,6 +165,17 @@ describe("a child with containChildren on", () => {
     expect(after.signature).toBe(before.signature);
   });
 
+  it("is told to compile a program its parent compiled itself", async () => {
+    const fromParent = compiledProgram(
+      { success: true, moduleId: "m", code: "1" } as any,
+      nodeHost(),
+    );
+    signedIn((await start(await runContext(contained))).fork.env!.TMPDIR!);
+    setSubprocessRunInfo({ depth: 1, insideSandbox: true });
+    const ctx = await runContext({});
+    expect(() => startableProgram(ctx, fromParent)).toThrow("Pass it the source");
+  });
+
   it("starts its own child in the sandbox it is in", async () => {
     setSubprocessRunInfo({ depth: 1, insideSandbox: true });
     vi.stubEnv("HTTP_PROXY", "http://caller:x@127.0.0.1:1");

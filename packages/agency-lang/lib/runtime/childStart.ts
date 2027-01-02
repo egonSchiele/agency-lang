@@ -6,8 +6,6 @@
 
 import type { ForkOptions } from "child_process";
 import { randomBytes } from "crypto";
-import { mkdtempSync, realpathSync } from "fs";
-import os from "os";
 import path from "path";
 import {
   allTrustedModules,
@@ -26,10 +24,11 @@ import {
 import { sandboxProxyFor, type SandboxProxy } from "../host/node/sandboxProxy.js";
 import { sandboxedTarget, type ProfileSandbox } from "../host/node/seatbelt.js";
 import { expandPath } from "../stdlib/expandPath.js";
-import { isStrictDescendant, safeDeleteDirectoryWithin } from "../utils.js";
+import { isStrictDescendant } from "../utils.js";
 import { agencyHomeDir, signingKeyDir } from "./agencyHome.js";
 import { agencyOnlyNodeFlags, isAgencyOnly } from "./agencyOnly.js";
 import { CAPABILITY_LOG_SETTING } from "./capabilityLog.js";
+import { deleteChildFolder, makeChildFolder } from "./childFolder.js";
 import { modelCallLimitsForChild } from "./childModelCalls.js";
 import { keepChildKey, verifiedProgram, type CompiledProgramValue } from "./compiledProgram.js";
 import type { LogLineEvent } from "./hooks.js";
@@ -44,7 +43,7 @@ import {
 } from "./parentSettings.js";
 import { openLineSink } from "./platform.node.js";
 import type { RuntimeContext } from "./state/context.js";
-import { getSubprocessRunInfo, type SubprocessIdentity } from "./subprocessRunInfo.js";
+import { isContained, type SubprocessIdentity } from "./subprocessRunInfo.js";
 
 /** What a child starts with. */
 export type ChildStart = {
@@ -85,10 +84,6 @@ export async function childStart(args: ChildStartArgs): Promise<ChildStart> {
  *  always when this process is contained itself. */
 function startsContained(ctx: RuntimeContext<any>): boolean {
   return ctx.containChildren || isContained();
-}
-
-function isContained(): boolean {
-  return getSubprocessRunInfo().insideSandbox === true;
 }
 
 const NO_SANDBOX =
@@ -202,7 +197,7 @@ async function containedStart(args: ChildStartArgs): Promise<ChildStart> {
     },
     writeLog: log.write,
     ended: () => {
-      safeDeleteDirectoryWithin(path.dirname(folder), folder);
+      deleteChildFolder(folder);
       proxy?.blockedSites().forEach((site) => ctx.host.subprocess.reportBlockedSite?.(site));
     },
   };
@@ -232,7 +227,7 @@ function sandboxFor(args: ChildStartArgs): ProfileSandbox {
  *  folder it shared with a program outside the sandbox, it could change what
  *  that program is about to run. */
 function privateFolder(args: ChildStartArgs): string {
-  const folder = realpathSync(mkdtempSync(path.join(os.tmpdir(), "agency-child-")));
+  const folder = makeChildFolder();
   keepChildKey(args.ctx.host, ownHome(folder), args.sessionId);
   return folder;
 }

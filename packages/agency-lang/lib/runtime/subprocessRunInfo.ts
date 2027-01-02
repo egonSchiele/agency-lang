@@ -163,3 +163,8 @@ export function setSubprocessRunInfo(next: SubprocessRunInfo): void {
 export function getSubprocessRunInfo(): SubprocessRunInfo {
   return info;
 }
+
+/** Whether this process was started in its host's sandbox. */
+export function isContained(): boolean {
+  return info.insideSandbox === true;
+}

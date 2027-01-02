@@ -343,6 +343,7 @@ This child reads and writes in `/Users/me/agent-work`, and reaches `api.example.
 
 - **The child has none of your keys.** They are left out of its environment and its settings, so `llm()` fails in it. Give it a [function your host provides](/guide/expected-functions) for work that needs a key.
 - **Programs it starts are in the same sandbox.** It can use `run` and `runCode`, and what they start has the same limits.
+- **Pass it source, not compiled programs.** It can only `run` what it compiled itself, and your program can't `run` what it compiled.
 - **It has a temporary folder of its own**, which `TMPDIR` names. The folder is deleted when the child ends or pauses.
 - **It can't change installed packages.** The `node_modules` folders that Agency is installed in stay read-only, so `npm install` fails there.
 - **`spawn` is not covered.** It starts a program outside the sandbox when your main program calls it. Reject `std::spawn` in your policy if your agent shouldn't use it.

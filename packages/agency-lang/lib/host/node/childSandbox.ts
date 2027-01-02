@@ -121,12 +121,15 @@ export function childSandbox(sandbox: ShellSandbox, place: ChildPlace): ProfileS
   };
 }
 
-/** `sandbox`, for a child that may also read and write `folder`. */
+/** `sandbox`, for a child that may also read and write in `folder`. The
+ *  folder itself is pinned: the parent deletes it when the child ends, so the
+ *  child must not put a link to another folder in its place. */
 export function withPrivateFolder(sandbox: ProfileSandbox, folder: string): ProfileSandbox {
   return {
     ...sandbox,
     readable: [...sandbox.readable, folder],
     writable: [...sandbox.writable, folder],
+    pinned: [...sandbox.pinned, folder],
   };
 }
 

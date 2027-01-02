@@ -35,6 +35,7 @@ export const NODE_ONLY = {
   "lib/runtime/ipc.ts": "runs a child Agency program and extends the handler chain into it",
   "lib/runtime/childStart.ts":
     "builds the command, environment and settings a child of ipc.ts starts with",
+  "lib/runtime/childFolder.ts": "makes and deletes the folder of a child childStart.ts starts",
   "lib/runtime/parentSettings.ts":
     "builds the settings ipc.ts sends a child, with file paths made absolute",
   "lib/runtime/keptKey.ts": "keeps a secret key in a private file",

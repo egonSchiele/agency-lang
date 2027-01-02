@@ -5,6 +5,7 @@ import { compile, run, runFile, spawn } from "std::agency"
 import { fetch } from "std::http"
 import { safeBash, startJob } from "std::safeBash"
 import { exec } from "std::shell"
+import { env } from "std::system"
 
 effect app::goAhead {}
 
@@ -56,6 +57,15 @@ export node main(what: string, path: string, inner: string = "") {
   }
   if (what == "cat") {
     return shell("/bin/cat", [path])
+  }
+  // The host deletes this program's own folder. Points it at `path` instead.
+  if (what == "swapFolder") {
+    const own: any = env("TMPDIR")
+    const removed = shell("/bin/rm", ["-rf", own])
+    if (removed != "exit 0: ") {
+      return removed
+    }
+    return shell("/bin/ln", ["-s", path, own])
   }
   if (what == "env") {
     return shell("/usr/bin/env", [])

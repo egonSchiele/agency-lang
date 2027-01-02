@@ -1,3 +1,22 @@
+## Jan 1 2027 — v0.64.1
+
+### Child processes
+
+- **On macOS, a TypeScript program can now run its agent's child processes in a sandbox.** Set `sandbox.containChildren` to `true` and pass a sandbox to `nodeHost`. It is off by default. See the [guide](https://agency-lang.com/guide/handlers.html#running-a-child-in-a-sandbox).
+
+  ```ts
+  const host = nodeHost({ sandbox });
+  await main({ host, hostConfig: { sandbox: { containChildren: true } } });
+  ```
+
+  - The sandbox limits which files a child can read and write, and which sites it can reach. Programs the child starts have the same limits.
+  - A child in the sandbox gets none of your API keys, so `llm()` fails in it.
+  - If there is no sandbox to use, the child isn't started.
+  - `spawn` is not covered. Reject `std::spawn` in your policy if your agent shouldn't use it.
+
+- **Children in the sandbox can use Agency code that calls TypeScript.** List its folders in `sandbox.trustedModules` in `hostConfig`, and `runFunction`, `learn`, `runCode` and the other `std::agency` functions can use it. The list in `agency.json` still works for workflows only. See the [guide](https://agency-lang.com/guide/handlers.html#letting-a-child-use-typescript).
+- If a child sends a message its parent can't read, only the child's run ends. Before, it could crash the parent.
+
 ## Jan 1 2027 — v0.64.0
 
 ### Breaking

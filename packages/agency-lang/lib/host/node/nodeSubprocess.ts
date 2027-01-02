@@ -604,7 +604,22 @@ export function subprocessWithSandbox(
     processState,
     processStartedAt,
     stopGroup,
+    reportBlockedSite: onBlocked,
   };
 }
 
 export const nodeSubprocess: HostSubprocess = subprocessWithSandbox(null);
+
+/** The subprocess part of a process that is itself in `sandbox`. macOS
+ *  puts every program such a process starts in the same sandbox, and
+ *  refuses to put a second one inside it. So a `sandboxed` run starts
+ *  directly, with the environment and the proxy this process was given. */
+export function subprocessInside(sandbox: ShellSandbox): HostSubprocess {
+  const direct = (options: RunOptions = {}): RunOptions => ({ ...options, sandboxed: false });
+  return {
+    ...nodeSubprocess,
+    sandbox: () => sandbox,
+    run: (command, options) => nodeSubprocess.run(command, direct(options)),
+    start: (command, options) => nodeSubprocess.start(command, direct(options)),
+  };
+}

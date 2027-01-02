@@ -244,13 +244,12 @@ with the directory your build writes their compiled JavaScript to.
 | Option | Description |
 | --- | --- |
 | `sandbox.trustedModules` | Directories of `.agency` modules you vouch for, each with its compiled directory. Paths are relative to the working directory, so start the program from the project directory: a relative path resolves against wherever the process was started. If your compiled files sit beside the sources, name the same directory twice. |
-
 | `sandbox.unansweredChildInterrupts` | What your program tells a child process (`run`, `runCode`, a learned tool) about an interrupt the child raised, when your own handlers and policy have no answer. `"pass"`, the default: the child's own `with approve` stands. `"propagate"`: the interrupt goes to the user. Set `"propagate"` in a program that runs code it does not trust. See [Code you run in a child process](/guide/handlers#code-you-run-in-a-child-process). |
 | `sandbox.restrictChildModelCalls` | `false`, the default: a child process may send a model call anywhere. `true`: a child's model calls use only your program's servers and API keys, and carry only data the child already holds. A call that breaks this fails, and nobody is asked. `setEnv` fails too. It covers model calls only, so set `sandbox.unansweredChildInterrupts` to `"propagate"` with it. See [Code you run in a child process](/guide/handlers#code-you-run-in-a-child-process). |
+| `sandbox.containChildren` | `false`, the default: a child process can read and write what your program can. `true`: it starts in the sandbox your TypeScript program gave `nodeHost`, without your keys. macOS only. A child that can't be put in the sandbox isn't started. See [Running a child in a sandbox](/guide/handlers#running-a-child-in-a-sandbox). |
 
-A program that starts a run from TypeScript can set
-`sandbox.unansweredChildInterrupts` and `sandbox.restrictChildModelCalls` for
-that run with the `hostConfig` option, and must pass them again on every
+A program that starts a run from TypeScript can set the last three options
+for that run with the `hostConfig` option, and must pass them again on every
 resume.
 
 With `"propagate"`, a scripted `approve` in a test case for `test()` or
@@ -258,8 +257,8 @@ With `"propagate"`, a scripted `approve` in a test case for `test()` or
 own test file cannot approve its own actions through it. See
 [Code you run in a child process](/guide/handlers#code-you-run-in-a-child-process).
 
-A run that was started with `"propagate"` keeps it when it is resumed,
-even if the resume leaves the setting out.
+A run that was started with `"propagate"` or `containChildren` keeps it when
+it is resumed, even if the resume leaves the setting out.
 
 The workflow's subprocess loads your compiled files instead of compiling the
 source, so build your project before you run a workflow. Only workflows read

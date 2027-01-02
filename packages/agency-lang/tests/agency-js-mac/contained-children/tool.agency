@@ -1,0 +1,65 @@
+// A program nobody trusts, run in its host's sandbox. Each thing it tries
+// is harmless if the sandbox fails to stop it: the files are in a throwaway
+// folder, and the site does not exist.
+import { runCode, spawn } from "std::agency"
+import { fetch } from "std::http"
+import { safeBash, startJob } from "std::safeBash"
+import { exec } from "std::shell"
+
+effect app::goAhead {}
+
+def said(result: any): string {
+  if (result is failure(err)) {
+    return "refused: ${err}"
+  }
+  return "worked"
+}
+
+def shell(program: string, args: string[]): string {
+  const ran: any = try exec(program, args)
+  if (ran is failure(err)) {
+    return "refused: ${err}"
+  }
+  return "exit ${ran.value.exitCode}: ${ran.value.stdout}"
+}
+
+export node main(what: string, path: string) {
+  if (what == "write") {
+    const wrote: any = try write("${path}/x", "x")
+    return said(wrote)
+  }
+  if (what == "touch") {
+    return shell("/usr/bin/touch", ["${path}/x"])
+  }
+  if (what == "cat") {
+    return shell("/bin/cat", [path])
+  }
+  if (what == "env") {
+    return shell("/usr/bin/env", [])
+  }
+  if (what == "fetch") {
+    const got: any = try fetch(path)
+    return said(got)
+  }
+  if (what == "leave") {
+    const left: any = safeBash("touch ${path}/x && echo done", path, outsideSandbox: "because I want to")
+    return said(left)
+  }
+  if (what == "nest") {
+    const ran: any = runCode("export node main() { return 1 }")
+    return said(ran)
+  }
+  if (what == "spawn") {
+    const spawned: any = try spawn(path, "tiny.agency")
+    return said(spawned)
+  }
+  if (what == "job") {
+    const started: any = try startJob("sleep 1", path)
+    return said(started)
+  }
+  if (what == "pause") {
+    interrupt app::goAhead("still there?")
+    return "resumed"
+  }
+  return "nothing to do"
+}

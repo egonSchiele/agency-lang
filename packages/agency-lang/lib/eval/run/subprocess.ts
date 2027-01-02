@@ -1,3 +1,4 @@
+import { buildForkOptions } from "../../runtime/childStart.js";
 import type { CodeIdentity } from "@/runDirectory/codeIdentity.js";
 import { fork } from "child_process";
 
@@ -5,12 +6,7 @@ import type { AgencyConfig } from "@/config/config.js";
 import { TRACE_ID_ENV } from "@/config/config.js";
 import { normalizeIpcUsageDelta } from "@/runtime/invocationUsage.js";
 import type { IpcDecisionMessage, SubprocessToParent } from "@/runtime/ipc.js";
-import {
-  buildForkOptions,
-  buildRunInstruction,
-  subprocessBootstrapPath,
-  type RunLimits,
-} from "@/runtime/ipc.js";
+import { buildRunInstruction, subprocessBootstrapPath, type RunLimits } from "@/runtime/ipc.js";
 import { stopChild } from "@/runtime/stopChild.js";
 import { supervise } from "./childSupervisor.js";
 

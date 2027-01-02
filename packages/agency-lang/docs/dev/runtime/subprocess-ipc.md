@@ -46,6 +46,7 @@ Communication uses Node's built-in IPC channel (`child_process.fork()`). Stdout/
 | File | Role |
 |------|------|
 | `lib/runtime/ipc.ts` | IPC types, `sendInterruptToParent()`, `_run()` (runBatch adopter), `runSubprocessSession()`, `ChildSession` and `handleChildSessionMessage()`, resume payload accessors, debug logger |
+| `lib/runtime/childStart.ts` | `childStart()` and `startableProgram()`: what a child starts with, and whether it may start |
 | `lib/runtime/runParent.ts` | `parentOf()`: where a run sends its interrupts, callbacks and spend |
 | `lib/runtime/subprocess-bootstrap.ts` | Entry point forked by `_run()`. Handles `run` and `resume` instructions, sends `result`/`interrupted`/`error` back. |
 | `lib/runtime/interrupts.ts` | `interruptWithHandlers()` (child-side merge + verdict), `gatherChainOutcome()` (parent-side reporting; recurses when nested), `mergeChainOutcomes()` |
@@ -245,7 +246,7 @@ What is not sent, and why:
 - The top-level `logLevel`, for the runtime's own loggers, and `verbose` are debugging settings for one process. `client.logLevel`, smoltalk's, is a different setting, and it is sent.
 - A client set from TypeScript with `setLLMClient` is an object in the parent's process, so it cannot be sent.
 
-The message carries the API keys the parent read from its environment as well as the ones its config names. The child already has the parent's whole environment (`buildForkOptions`), so it learns nothing new. An empty key slot is left out, so a parent whose environment lacks a key never blanks one the child reads itself. The message is not logged.
+The message carries the API keys the parent read from its environment as well as the ones its config names. The child already has the parent's whole environment (`buildForkOptions`), so it learns nothing new. A contained child gets neither (see "A child in the host's sandbox"). An empty key slot is left out, so a parent whose environment lacks a key never blanks one the child reads itself. The message is not logged.
 
 The model and provider follow `defaultRoute` in `lib/config/config.ts`, the rule the code generator uses: a model named without a provider has no provider, so smoltalk picks one from the model name. A parent that names `gemini-3.8-flash` with no provider sends the model alone, and the child's merge clears its baked `openai-responses`. This is the compile-time rule. The rule for a single `llm(model:)` call is `modelProviderOverride` in `lib/runtime/llmConfig.ts`, and it is different.
 
@@ -258,7 +259,7 @@ The trusted-modules list does not ride in `configOverrides`. It rides on the ins
 A child builds a host of its own, so the parent sends what its own host allows. These ride on the instruction's identity (`SubprocessIdentity`), are rebuilt from the parent for every `run` and `resume`, and are never read from a checkpoint.
 
 - **Capabilities.** On a parent built with `nodeHost({ capabilities: [...] })`, a child has the same list. A program refused `llm` can't start a child that calls a model. `run` itself needs `fileRead`, `fileWrite` and `subprocess`, so a child always has those three, and can start, log and report back.
-- **The shell sandbox.** A command a child runs with `exec` or `bash` goes in the parent's sandbox. The child doesn't check again that this computer can apply it, since a "no" for a passing reason would run the commands outside it. `onSandboxBlocked` is a function in the parent and is not called for a child's commands.
+- **The shell sandbox.** A command a child runs with `exec` or `bash` goes in the parent's sandbox. The child doesn't check again that this computer can apply it, since a "no" for a passing reason would run the commands outside it. `onSandboxBlocked` is a function in the parent and is not called for a child's commands, unless the child itself is in the sandbox (below).
 - **`redact()` marks on the arguments.** The parent finds the marked parts of the arguments (`argRedactions` in `lib/runtime/childRedactions.ts`), and the child marks its copies again before it logs anything. Marks a child makes are not sent back to the parent.
 
 The bootstrap hands the first two to `limitDefaultHost` (`lib/host/node/default.node.ts`) before it imports the program. Every default host the process builds from then on is held to them. It has to come before the import: a compiled module builds its host as it loads and passes it to `RuntimeContext`, so a limit applied where `RuntimeContext` falls back to a default host would never run in a child.
@@ -283,6 +284,44 @@ The parent sends its servers and keys on the instruction's identity (`modelCalls
 It limits where a call goes, not what the provider does with it. A provider's own tools still run: `hostedTools`, or a remote MCP server named in `rawAttributes`, can contact other servers from the provider's side.
 
 Two other ways to start a process are different. A background job runs one shell command, in the sandbox its record carries, so there are no capabilities to pass on. `spawn` starts a program that shares nothing with its caller, like a command typed in a terminal, and none of these limits reaches it.
+
+## A child in the host's sandbox
+
+The limits above hold what Agency's own code does in a child. They don't hold the operating system: nothing stops a child process that is not bound by Agency from reading a file. A host that runs code it doesn't trust sets `sandbox.containChildren`, and the whole child process starts in the host's sandbox (`docs/dev/runtime/host.md`, "The shell sandbox"). It is off by default.
+
+```ts
+const host = nodeHost({ sandbox, onSandboxBlocked });
+const hostConfig = { sandbox: { containChildren: true } };
+await main({ host, hostConfig });
+```
+
+With the setting off, a child starts as it always did, whether or not the host has a sandbox.
+
+**One function decides everything the child starts with.** `childStart` in `lib/runtime/childStart.ts` returns the command, the environment, the settings, the part of the identity that says what it is held to, and where its log lines go. It has one branch for a plain child and one for a contained one. Add anything new a child is started with there, or a contained child will get it from somewhere that didn't ask whether it may.
+
+**One function decides whether it may start.** `startableProgram`, in the same file, checks the program's signature, that the host has a sandbox this computer can apply, and that this process is not contained itself. `run` asks it before it raises `std::run`, so nobody is asked about a program that can't start, and `_runFor` asks it again right before the start, since the run may have paused in between and been resumed on another host. There is no fallback: without a sandbox, the program doesn't start.
+
+**What the child may touch** is the host's sandbox with a few changes (`childSandbox` in `lib/host/node/childSandbox.ts`):
+
+- It may also read what Node and Agency need to start: Node, the system libraries, the agency-lang package and its `node_modules`, the child's own compiled program, and the compiled folders of the trusted modules it loads. Nothing is added to what it may write.
+- It can never write Agency's home or any trusted module's folder, even inside a writable folder. Programs about to start are written in the home, and trusted code runs in the parent, so a child that changed either would run code outside the sandbox. The folders above them can't be renamed, which would swap one for another.
+- It can't read the folder of keys Agency signs programs and checkpoints with.
+
+The folder the child starts in is not added. Agency code picks it with `run(cwd:)`, so adding it would let a program widen the sandbox. A folder the sandbox can't read is refused with an error that names it.
+
+**The child gets none of the host's keys.** Its environment goes through `sandboxedEnvironment`, the filter shell commands use, which drops every variable whose name looks like a secret's. `AGENCY_CONFIG_OVERRIDES` and `AGENCY_PROVIDER_MODULES` are dropped by name. Its settings leave out `client.apiKey`, `client.baseUrl`, `client.providerModules` and the log server's details. So `llm()` doesn't work in a contained child unless the program brings a key of its own. Have the host provide a function (`expected def`) for anything that needs a key.
+
+**The parent writes the child's log.** The child can't write the log file and has no key for the log server, so it sends each line over IPC, as it does for `onLog`. `StatelogClient.writeChildLine` writes it under the run's own trace id and project, whatever the line says, since the child may have made it up. A line that isn't an event is dropped. `onLog` still gets each line once.
+
+**The child's own commands start directly.** macOS refuses a sandbox inside another, and puts every program a contained process starts in the same sandbox. So `exec` and `safeBash` skip `sandbox-exec` there (`subprocessInside`). A `safeBash` line that would leave the sandbox is refused before anyone is asked, since it can't.
+
+**It can't start another program.** `run` and the functions built on it fail. `spawn` and `startJob` are refused in every child process, contained or not.
+
+**Sites it was refused** reach the host's `onSandboxBlocked` when the child ends, through `HostSubprocess.reportBlockedSite`. Inside the child, a refused site is a plain network error: the line `exec` adds to a command's output, which names the site, isn't there.
+
+**A resume stays contained.** The checkpoint saves the setting, as it does for the two settings above, so a resume can turn it on and never off. The sandbox itself is not saved. The host passes it on every resume, and a resume without one starts nothing.
+
+`tests/agency-js-mac/contained-children` tries each of these on a real sandbox, and `tests/agency-js/expected-function-child` runs inside one with `CONTAIN_CHILDREN=1`. Both run in `.github/workflows/sandbox-mac.yml`. What needs no real sandbox is in `lib/runtime/childStart.test.ts` and `lib/host/node/childSandbox.test.ts`.
 
 ## Limits
 

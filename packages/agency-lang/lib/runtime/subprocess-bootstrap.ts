@@ -215,9 +215,14 @@ const bootstrapHandler = async (msg: RunInstruction | ResumeInstruction) => {
     hostFunctions: msg.hostFunctions ?? [],
     redactions: msg.type === "run" ? redactionMarks(msg.args, msg.redactions ?? []) : [],
     modelCalls: msg.modelCalls,
+    insideSandbox: msg.insideSandbox ?? false,
   });
   // Also before the import: the compiled module builds its host as it loads.
-  limitDefaultHost({ capabilities: msg.capabilities, sandbox: msg.sandbox });
+  limitDefaultHost({
+    capabilities: msg.capabilities,
+    sandbox: msg.sandbox,
+    insideSandbox: msg.insideSandbox,
+  });
 
   try {
     const scriptUrl = pathToFileURL(msg.scriptPath).href;

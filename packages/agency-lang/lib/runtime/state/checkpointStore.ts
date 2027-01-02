@@ -198,6 +198,7 @@ export type CheckpointArgs = {
   heldConnections?: HeldConnection[];
   sendsOnChildInterrupts?: true;
   restrictsChildModelCalls?: true;
+  containsChildren?: true;
   signature?: string;
 };
 
@@ -232,6 +233,7 @@ export type CheckpointJSON = {
   /** Present only when the run sent on what its child processes asked. */
   sendsOnChildInterrupts?: true;
   restrictsChildModelCalls?: true;
+  containsChildren?: true;
   signature?: string;
 };
 
@@ -356,6 +358,8 @@ export class Checkpoint implements SourceLocation {
   public sendsOnChildInterrupts?: true;
   /** The same for `sandbox.restrictChildModelCalls`. Absent when off. */
   public restrictsChildModelCalls?: true;
+  /** The same for `sandbox.containChildren`. Absent when off. */
+  public containsChildren?: true;
   /** HMAC checksum embedded at creation when a signing key is configured.
    *  Absent on unsigned checkpoints. See lib/runtime/checkpointChecksum.ts. */
   public signature?: string;
@@ -381,6 +385,7 @@ export class Checkpoint implements SourceLocation {
     this.heldConnections = args.heldConnections;
     this.sendsOnChildInterrupts = args.sendsOnChildInterrupts;
     this.restrictsChildModelCalls = args.restrictsChildModelCalls;
+    this.containsChildren = args.containsChildren;
     this.signature = args.signature;
   }
 
@@ -854,6 +859,9 @@ export class Checkpoint implements SourceLocation {
     if (this.restrictsChildModelCalls !== undefined) {
       json.restrictsChildModelCalls = this.restrictsChildModelCalls;
     }
+    if (this.containsChildren !== undefined) {
+      json.containsChildren = this.containsChildren;
+    }
     if (this.signature !== undefined) {
       json.signature = this.signature;
     }
@@ -923,6 +931,9 @@ export class Checkpoint implements SourceLocation {
     }
     if (ctx.restrictChildModelCalls) {
       args.restrictsChildModelCalls = true;
+    }
+    if (ctx.containChildren) {
+      args.containsChildren = true;
     }
     const checkpoint = new Checkpoint(args);
     // Keep this the last statement: the signature must cover every field,

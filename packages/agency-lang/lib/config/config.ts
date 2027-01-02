@@ -574,6 +574,12 @@ export type SandboxConfig = {
    *  that breaks this fails, and nobody is asked. Holds for a child's own
    *  children too. Defaults to false. See docs/dev/runtime/subprocess-ipc.md. */
   restrictChildModelCalls?: boolean;
+  /** Set true to start every program this program runs (`run`, `runCode`,
+   *  `runFunction` and the rest) in the host's `sandbox`, without the
+   *  host's keys. One that can't be put in it is not started, so this works
+   *  only on macOS and with a host that has a sandbox. Defaults to false.
+   *  See docs/dev/runtime/subprocess-ipc.md. */
+  containChildren?: boolean;
   /** Directories of `.agency` modules the host vouches for, each with the
    *  directory its compiled JavaScript is in. A workflow may call tools
    *  from these modules, and the child runs the host's compiled files
@@ -773,6 +779,7 @@ export const AgencyConfigSchema = z
         trustedModules: z.array(z.object({ source: z.string(), compiled: z.string() }).strict()),
         unansweredChildInterrupts: z.enum(UNANSWERED_CHILD_INTERRUPTS),
         restrictChildModelCalls: z.boolean(),
+        containChildren: z.boolean(),
       })
       .partial(),
     // maxCost is dollars: negatives (disable) and 0 (no paid spend) are both

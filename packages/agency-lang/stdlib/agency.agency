@@ -19,7 +19,7 @@ import {
   _filterImports,
   _subprocessDepth,
   _sendsOnChildInterrupts,
-  _verifiedProgram,
+  _startableProgram,
   _exactVerdictFeedback,
   _failureFeedback,
   _readTestFileSandbox,
@@ -288,7 +288,7 @@ def _runProgram(
 ): Result {
   // The copy is checked, shown, and run. A handler holds the caller's record,
   // so changing that while it answers changes neither.
-  const checked = try _verifiedProgram(compiled)
+  const checked = try _startableProgram(compiled)
   if (isFailure(checked)) {
     return checked
   }

@@ -16,6 +16,8 @@ import {
   _searchTargetIn,
   _stat,
 } from "./shell.js";
+import { _leaveSandboxRefusal } from "./shell.js";
+import { setSubprocessRunInfo } from "../runtime/subprocessRunInfo.js";
 import { RuntimeContext } from "../runtime/state/context.js";
 import { StateStack } from "../runtime/state/stateStack.js";
 import { ThreadStore } from "../runtime/state/threadStore.js";
@@ -957,5 +959,15 @@ describe("searches keep to file limits", () => {
   it("starts in a folder when only allowedFiles is set", async () => {
     const markdown = { ...none, allowedFiles: ["**/*.md"] };
     await expect(_searchTarget(root, "glob", markdown)).resolves.toEqual({ dir: root, file: null });
+  });
+});
+
+describe("a line that would leave the sandbox", () => {
+  afterEach(() => setSubprocessRunInfo({ depth: 0 }));
+
+  it("is refused only in a program that is itself in the sandbox", () => {
+    expect(_leaveSandboxRefusal("gh needs the network")).toBe("");
+    setSubprocessRunInfo({ depth: 1, insideSandbox: true });
+    expect(_leaveSandboxRefusal("gh needs the network")).toContain("gh needs the network");
   });
 });

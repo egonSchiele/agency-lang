@@ -146,23 +146,26 @@ describe("sending on what child processes ask, across a resume", () => {
     expect(resumed.unansweredChildInterrupts).toBe("propagate");
   });
 
-  it("does the same for restrictChildModelCalls", async () => {
+  it.each([
+    ["restrictChildModelCalls", "restrictsChildModelCalls"],
+    ["containChildren", "containsChildren"],
+  ] as const)("does the same for %s", async (setting, savedAs) => {
     const first = await makeMockCtx().createExecutionContext({
       runId: "run-1",
-      hostConfig: { sandbox: { restrictChildModelCalls: true } },
+      hostConfig: { sandbox: { [setting]: true } },
     });
     const saved = JSON.parse(JSON.stringify(checkpointOf(first).toJSON()));
 
     const resumed = await makeMockCtx().createExecutionContext({ runId: "run-1" });
-    expect(resumed.restrictChildModelCalls).toBe(false);
+    expect(resumed[setting]).toBe(false);
     resumed.restoreState(Checkpoint.fromJSON(saved)!);
-    expect(resumed.restrictChildModelCalls).toBe(true);
+    expect(resumed[setting]).toBe(true);
 
     // One from a run without it changes nothing.
     const off = checkpointOf(await makeMockCtx().createExecutionContext({ runId: "run-1" }));
-    expect(off.toJSON()).not.toHaveProperty("restrictsChildModelCalls");
+    expect(off.toJSON()).not.toHaveProperty(savedAs);
     resumed.restoreState(off);
-    expect(resumed.restrictChildModelCalls).toBe(true);
+    expect(resumed[setting]).toBe(true);
   });
 
   // A checkpoint cannot loosen the setting: one from a "pass" run, or from

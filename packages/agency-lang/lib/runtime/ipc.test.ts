@@ -1,3 +1,4 @@
+import { withParentStatelog, withParentConfig } from "./parentSettings.js";
 import { describe, it as baseIt, expect, afterEach, vi } from "vitest";
 import path from "path";
 import os from "os";
@@ -24,8 +25,6 @@ import {
   handleInvocationUsageIncompleteMessage,
   handleCallbackMessage,
   handleChildMessage,
-  withParentStatelog,
-  withParentConfig,
   resolveNodeCallArgs,
   DEFAULT_MAX_SUBPROCESS_DEPTH,
   SUBPROCESS_DEPTH_CEILING,

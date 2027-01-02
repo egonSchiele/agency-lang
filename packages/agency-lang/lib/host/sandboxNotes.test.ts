@@ -15,6 +15,12 @@ const sandbox: ShellSandbox = {
 };
 
 describe("the note a line that exited 0 gets", () => {
+  it("doesn't tell a program that can't leave the sandbox to run it outside", () => {
+    const note = hiddenRefusalNote("x: Operation not permitted", false);
+    expect(note).toContain("can't leave the sandbox");
+    expect(note).not.toContain("outsideSandbox");
+  });
+
   it("is there when stderr shows a refused file or a refused site", () => {
     const file = "fatal: Unable to create '.git/index.lock': Operation not permitted";
     for (const refusal of [file, blockedSitesNote(["github.com"])]) {

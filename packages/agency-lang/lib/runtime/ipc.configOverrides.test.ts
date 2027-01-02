@@ -1,15 +1,15 @@
+import { withParentProviderModules } from "./parentSettings.js";
+import { buildForkOptions } from "./childStart.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as path from "path";
 
 import {
   buildRunInstruction,
-  buildForkOptions,
   cleanupSessionLocks,
   registerSessionLock,
   sendLockAcquireToParent,
   sendInterruptToParent,
   setSubprocessIpcPayloadLimit,
-  withParentProviderModules,
   type RunLimits,
 } from "./ipc.js";
 import { RuntimeContext } from "./state/context.js";

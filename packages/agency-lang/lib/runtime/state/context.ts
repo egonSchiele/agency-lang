@@ -324,6 +324,10 @@ export class RuntimeContext<T> {
    *  keys (`sandbox.restrictChildModelCalls`). Set the same two ways as
    *  the setting above. Read by `modelCallLimitsForChild`. */
   restrictChildModelCalls: boolean;
+  /** Whether a child starts in the host's sandbox
+   *  (`sandbox.containChildren`). Set the same two ways. Read by
+   *  `startableProgram` and `childStart` in `lib/runtime/childStart.ts`. */
+  containChildren: boolean;
   private _llmClient: LLMClient;
   private _interruptResponses: Record<string, { response: InterruptResponse }> = {};
 
@@ -419,6 +423,7 @@ export class RuntimeContext<T> {
     requiredHostFunctions?: RequiredHostFunction[];
     unansweredChildInterrupts?: UnansweredChildInterrupts;
     restrictChildModelCalls?: boolean;
+    containChildren?: boolean;
     dirname: string;
     maxRestores?: number;
     maxCallDepth?: number;
@@ -526,6 +531,7 @@ export class RuntimeContext<T> {
     this.unansweredChildInterrupts =
       args.unansweredChildInterrupts ?? DEFAULT_UNANSWERED_CHILD_INTERRUPTS;
     this.restrictChildModelCalls = args.restrictChildModelCalls ?? false;
+    this.containChildren = args.containChildren ?? false;
     this._llmClient = new SmoltalkClient();
     // The deterministic client when AGENCY_LLM_MOCKS is set. The test runner
     // (lib/cli/util.ts) sets the variable to a JSON string when
@@ -550,7 +556,7 @@ export class RuntimeContext<T> {
   }
 
   /** The statelog sink identity a subprocess should inherit — see
-   * `withParentStatelog` in ipc.ts. Narrow accessor so the full (private)
+   * `withParentStatelog` in parentSettings.ts. Narrow accessor so the full (private)
    * statelog config stays encapsulated. */
   /** The effective remote telemetry sink a spawned subprocess should inherit, so
    *  a child traces to the SAME destination/credential as this context —
@@ -607,6 +613,7 @@ export class RuntimeContext<T> {
       maxRestores: this.maxRestores,
       unansweredChildInterrupts: this.unansweredChildInterrupts,
       restrictChildModelCalls: this.restrictChildModelCalls,
+      containChildren: this.containChildren,
     };
     const effective = [invocation.hostConfig, contextOverride].reduce(
       // The merge reads the process's active overrides when it is handed
@@ -628,6 +635,7 @@ export class RuntimeContext<T> {
       effective.unansweredChildInterrupts ?? this.unansweredChildInterrupts;
     execCtx.restrictChildModelCalls =
       effective.restrictChildModelCalls ?? this.restrictChildModelCalls;
+    execCtx.containChildren = effective.containChildren ?? this.containChildren;
     execCtx._llmClient = this._llmClient;
     execCtx.dirname = this.dirname;
     // A log file the program named for this invocation, in `logFile` or else
@@ -977,6 +985,7 @@ export class RuntimeContext<T> {
     this.adoptSpawnCount(checkpoint.spawnCount);
     this.adoptSendsOnChildInterrupts(checkpoint.sendsOnChildInterrupts);
     this.adoptRestrictsChildModelCalls(checkpoint.restrictsChildModelCalls);
+    this.adoptContainsChildren(checkpoint.containsChildren);
     this.adoptHeldJobs(checkpoint.heldJobs);
     // As for held jobs: the run keeps every connection it holds and adds
     // the checkpoint's.
@@ -1013,6 +1022,15 @@ export class RuntimeContext<T> {
   adoptRestrictsChildModelCalls(saved: true | undefined): void {
     if (saved === true) {
       this.restrictChildModelCalls = true;
+    }
+  }
+
+  /** The same for `sandbox.containChildren`. The host's sandbox itself is
+   *  not in a checkpoint, so a resume without one starts no child
+   *  (`startableProgram`). */
+  adoptContainsChildren(saved: true | undefined): void {
+    if (saved === true) {
+      this.containChildren = true;
     }
   }
 

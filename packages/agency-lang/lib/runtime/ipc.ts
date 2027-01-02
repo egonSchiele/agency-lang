@@ -5,32 +5,31 @@
  */
 
 import { adoptAlwaysScope, type ScopedField } from "./alwaysScope.js";
-import { CAPABILITY_LOG_SETTING } from "./capabilityLog.js";
 import path from "path";
 import { dirname } from "path";
 import { fileURLToPath } from "url";
 import { fork } from "child_process";
-import { requireCapabilities, shellSandboxOf, type Host } from "../host/host.js";
-import { AGENCY_CARRIER_ON, AGENCY_ONLY } from "../constants.js";
+import { requireCapabilities, type Host } from "../host/host.js";
 import { agencyHomeDir } from "./agencyHome.js";
-import { agencyOnlyNodeFlags, isAgencyOnly } from "./agencyOnly.js";
-import type { ForkOptions } from "child_process";
 import { rmSync, writeFileSync, mkdirSync, lstatSync, symlinkSync, unlinkSync } from "fs";
 import { nanoid } from "nanoid";
 import type { AgencyConfig } from "../config/config.js";
 import { effectiveTrustedModules, type TrustedModules } from "../compiler/trustedModules.js";
-import { logReceivers } from "./logReceivers.js";
+import {
+  childStart,
+  startableProgram,
+  type ChildStart,
+  type ChildStartArgs,
+} from "./childStart.js";
 import { isUnderPolicy } from "./underPolicy.js";
 import { providedHostFunctions } from "./hostFunctions.js";
 import { argRedactions } from "./childRedactions.js";
 import { abortHostCalls, answerHostMessage } from "./childHostCalls.js";
-import { verifiedProgram, type CompiledProgramValue } from "./compiledProgram.js";
+import type { CompiledProgramValue } from "./compiledProgram.js";
 import { stopChild } from "./stopChild.js";
 import { rootBudgetWatches, type RootBudgetWatch } from "./rootBudget.js";
 import { isStrictDescendant } from "../utils.js";
-import { mergeConfig } from "../config/merge.js";
-import { parentConfigOverrides, withBranchDefaults } from "./parentSettings.js";
-import { modelCallLimitsForChild, type ModelCallLimits } from "./childModelCalls.js";
+import { withBranchDefaults } from "./parentSettings.js";
 import type { RuntimeContext } from "./state/context.js";
 import { detachedRun, currentRun, withRun, type Run } from "./asyncContext.js";
 import type { SpanContext } from "../statelogClient.js";
@@ -360,6 +359,8 @@ export type RunSession = Omit<ChildSession, "sendDecision" | "abort" | "source">
   /** The host functions this child is waiting on, by request id. Each is
    *  aborted when the child cancels the call or the session settles. */
   hostCalls: Record<string, AbortController>;
+  /** See `ChildStart.writeLog`. */
+  writeLog?: ChildStart["writeLog"];
 };
 
 /** How one subprocess execution segment ended: a value (including limit
@@ -530,26 +531,6 @@ export function collectSubprocessResponses(
   });
 }
 
-export function buildForkOptions(args: { limits: RunLimits; cwd?: string }): ForkOptions {
-  const memoryMb = Math.max(1, Math.floor(args.limits.memory / (1024 * 1024)));
-  // The child gets the parent's environment minus the capability log: a
-  // child writing into the parent's log would have every host use covered
-  // by the parent's `run` frame, whatever the child's own tags say.
-  const { [CAPABILITY_LOG_SETTING]: _capabilityLog, ...inherited } = process.env;
-  const env: NodeJS.ProcessEnv = { ...inherited, AGENCY_IPC: "1" };
-  // Set from this process's own setting, since the program may have changed
-  // the variable with `setEnv`.
-  if (isAgencyOnly()) {
-    env[AGENCY_ONLY] = AGENCY_CARRIER_ON;
-  }
-  return {
-    stdio: ["pipe", "pipe", "pipe", "ipc"],
-    env,
-    execArgv: [`--max-old-space-size=${memoryMb}`, ...agencyOnlyNodeFlags(isAgencyOnly())],
-    ...(args.cwd ? { cwd: args.cwd } : {}),
-  };
-}
-
 /** What of a compiled program is written to disk or checked to be there. */
 type ProgramFiles = Pick<CompiledProgramValue, "moduleId" | "code"> &
   Partial<Pick<CompiledProgramValue, "modules" | "entryPath" | "trustedModules">>;
@@ -649,6 +630,17 @@ function isRegularFile(file: string): boolean {
   }
 }
 
+/** The run folder `compiledPath` is in: the first segment under the temp
+ *  root, since the script itself sits deeper. Null when it is in none. */
+function runFolderOf(compiledPath: string, tempRoot: string): string | null {
+  const relative = path.relative(path.resolve(tempRoot), path.resolve(compiledPath));
+  const first = relative.split(path.sep)[0];
+  if (path.isAbsolute(relative) || !first.startsWith(RUN_DIR_PREFIX)) {
+    return null;
+  }
+  return path.join(path.resolve(tempRoot), first);
+}
+
 /**
  * Best-effort delete of the per-run compile output directory.
  *
@@ -669,12 +661,9 @@ function isRegularFile(file: string): boolean {
 export function cleanupTempDir(compiledPath: string, tempRoot: string): void {
   try {
     const allowedPrefix = path.resolve(tempRoot);
-    // The run folder is the first segment under the temp root; the script
-    // itself sits deeper. Anything not inside a run folder is left alone.
-    const rel = path.relative(allowedPrefix, path.resolve(compiledPath));
-    const first = rel.split(path.sep)[0];
-    if (path.isAbsolute(rel) || !first.startsWith(RUN_DIR_PREFIX)) return;
-    const tempDir = path.join(allowedPrefix, first);
+    // Anything not inside a run folder is left alone.
+    const tempDir = runFolderOf(compiledPath, allowedPrefix);
+    if (tempDir === null) return;
     if (tempDir.startsWith(allowedPrefix + path.sep)) {
       const link = path.join(tempDir, "node_modules", PACKAGE_LINK);
       if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) {
@@ -1287,6 +1276,11 @@ export async function handleChildMessage(s: RunSession, msg: any): Promise<void>
     });
     return;
   }
+  // Written even after the session has settled, as a line the child wrote
+  // itself would be. `onLog` gets it below.
+  if (msg?.type === "callback" && msg.name === "onLog") {
+    s.writeLog?.(msg.data);
+  }
   // Checked here, and not by awaiting the call for every message: a
   // `result` must settle the session in the same turn it arrives in.
   if (isChildSessionMessage(msg)) {
@@ -1400,18 +1394,15 @@ async function runSubprocessSession(opts: {
   branchRun: Run;
   instruction: RunInstruction | ResumeInstruction;
   limits: RunLimits;
-  cwd?: string;
+  start: ChildStart;
   abortSignal?: AbortSignal;
   budgets: RootBudgetWatch[];
 }): Promise<SessionOutcome> {
   // stdio fds 1/2 piped (not inherit) so we can byte-count and truncate
   // when the stdout limit is exceeded; bytes still forward through to the
   // parent's own stdout/stderr until the limit hits.
-  const child = fork(
-    subprocessBootstrapPath,
-    [],
-    buildForkOptions({ limits: opts.limits, cwd: opts.cwd }),
-  );
+  const child = fork(subprocessBootstrapPath, [], opts.start.fork);
+  child.once("close", opts.start.ended);
 
   return new Promise((resolvePromise, rejectPromise) => {
     const session: RunSession = {
@@ -1431,6 +1422,7 @@ async function runSubprocessSession(opts: {
       stoppedForwarding: false,
       detachAbortListener: null,
       hostCalls: {},
+      writeLog: opts.start.writeLog,
     };
     if (stopOnAbort(session, opts.abortSignal, opts.budgets)) {
       return;
@@ -1486,15 +1478,14 @@ async function invokeSubprocess(args: {
   node: string;
   nodeArgs: Record<string, any>;
   limits: RunLimits;
-  configOverrides?: Partial<AgencyConfig>;
-  cwd?: string;
+  settings: Pick<ChildStartArgs, "explicit" | "parent">;
+  cwd: string;
   abortSignal?: AbortSignal;
   spanId?: string;
   childDepth?: number;
   cappedMaxDepth?: number;
   trustedModules: TrustedModules[];
   budgets: RootBudgetWatch[];
-  modelCalls: ModelCallLimits | undefined;
 }): Promise<any> {
   const tempRoot = await openRunTempRoot(args.ctx.host);
   const scriptPath = materializeCompiledScript(args.compiled, {
@@ -1505,6 +1496,15 @@ async function invokeSubprocess(args: {
   let subprocessSessionId = "";
   try {
     const saved = loadSubprocessPayload(args.parentFrame);
+    const start = await childStart({
+      ...args.settings,
+      ctx: args.ctx,
+      limits: args.limits,
+      cwd: args.cwd,
+      runDir: runFolderOf(scriptPath, tempRoot) ?? dirname(scriptPath),
+      packageRoot: agencyPackageRoot,
+      trustedModules: args.trustedModules,
+    });
     // One stable session id per logical child run: minted at first fork,
     // reused from the payload on every resume segment.
     subprocessSessionId = saved?.subprocessSessionId || nanoid();
@@ -1526,8 +1526,9 @@ async function invokeSubprocess(args: {
       node: args.node,
       nodeArgs: args.nodeArgs,
       limits: args.limits,
-      configOverrides: args.configOverrides,
+      configOverrides: start.configOverrides,
       identity: {
+        ...start.identity,
         runId: args.ctx.getRunId(),
         subprocessSessionId,
         ...(args.spanId ? { spanContext: args.spanId } : {}),
@@ -1536,12 +1537,9 @@ async function invokeSubprocess(args: {
         trustedModules: args.trustedModules,
         underPolicy: isUnderPolicy(args.branchRun),
         inToolCall: args.ctx.hasToolContext(args.branchRun),
-        sendLog: logReceivers(args.ctx).length > 0,
         hostFunctions: providedHostFunctions(args.ctx),
         capabilities: args.ctx.host.capabilities,
-        sandbox: shellSandboxOf(args.ctx.host),
         redactions: argRedactions(args.nodeArgs, args.branchRun.globals),
-        modelCalls: args.modelCalls,
       },
     });
     const outcome = await runSubprocessSession({
@@ -1551,7 +1549,7 @@ async function invokeSubprocess(args: {
       branchRun: args.branchRun,
       instruction,
       limits: args.limits,
-      cwd: args.cwd,
+      start,
       abortSignal: args.abortSignal,
       budgets: args.budgets,
     });
@@ -1688,28 +1686,20 @@ export async function _runFor(
   let program: CompiledProgramValue;
   let trustedModules: TrustedModules[];
   try {
-    program = verifiedProgram(compiled, ctx.host);
+    program = startableProgram(ctx, compiled);
     trustedModules = trustedModulesForChild(ctx, program);
   } catch (error) {
     return failure(error instanceof Error ? error.message : String(error));
   }
 
   // The child runs a program compiled in the sandbox, which baked the
-  // built-in model and provider and none of the parent's `agency.json`. So the
-  // parent sends its own settings (model, keys, base URLs, tool caps, limits),
-  // its provider modules with absolute paths, so they resolve under any
-  // `run(cwd:)`, and its effective statelog sink. The caller's explicit
-  // overrides win over all of them; `run(logFile:)` is one. (The
-  // `AGENCY_PROVIDER_MODULES` env var reaches the child through
-  // buildForkOptions, with the rest of the parent's environment.)
-  const parentSettings = withBranchDefaults(ctx, stateStack.other.llmDefaults ?? {});
-  const inherited = withParentConfig(configOverrides, parentConfigOverrides(parentSettings));
-  const modelCalls = modelCallLimitsForChild(
-    ctx.restrictChildModelCalls,
-    parentSettings.smoltalkDefaults,
-  );
-  const withModules = withParentProviderModules(inherited, ctx.providerModules);
-  const mergedConfigOverrides = withParentStatelog(withModules, ctx.getStatelogSink());
+  // built-in model and provider and none of the parent's `agency.json`. So
+  // `childStart` sends it the parent's settings, with the caller's explicit
+  // overrides over them; `run(logFile:)` is one.
+  const settings = {
+    explicit: configOverrides,
+    parent: withBranchDefaults(ctx, stateStack.other.llmDefaults ?? {}),
+  };
 
   const parentFrame = stateStack.lastFrame();
 
@@ -1746,7 +1736,7 @@ export async function _runFor(
               node,
               nodeArgs: args,
               limits,
-              configOverrides: mergedConfigOverrides,
+              settings,
               // The child builds a default host of its own, held to this
               // host's capabilities and sandbox (`limitDefaultHost`). Its folder is
               // the one its process starts in. So it is started in this
@@ -1769,7 +1759,6 @@ export async function _runFor(
               childDepth,
               cappedMaxDepth,
               trustedModules,
-              modelCalls,
             }),
         },
       ],
@@ -1779,101 +1768,4 @@ export async function _runFor(
   } finally {
     store.log.endSpan(spanId);
   }
-}
-
-/**
- * Forward the parent's statelog sink to a subprocess so child events land in
- * the SAME log the parent writes — nested under the parent's subprocessRun
- * span via the inherited runId + adopted span root. Without this, a child
- * compiled at runtime has observability baked OFF and its execution is
- * invisible in the parent's logs.
- *
- * Precedence: an explicit child logFile from the caller (run(logFile:))
- * always wins; a parent with observability disabled forwards nothing. The
- * parent's logFile is absolutized against the parent's cwd so a child
- * launched with a different `cwd` still appends to the same file.
- */
-export function withParentStatelog(
-  overrides: Partial<AgencyConfig> | undefined,
-  parentConfig: {
-    observability?: boolean;
-    host?: string;
-    apiKey?: string;
-    projectId?: string;
-    requestTimeoutMs?: number;
-    maxValueChars?: number;
-    metadata?: NonNullable<AgencyConfig["log"]>["metadata"];
-    logFile?: string;
-  },
-): Partial<AgencyConfig> | undefined {
-  if (overrides?.log?.logFile) return overrides;
-  if (!parentConfig.observability) return overrides;
-  const logFile = parentConfig.logFile
-    ? path.isAbsolute(parentConfig.logFile)
-      ? parentConfig.logFile
-      : path.resolve(process.cwd(), parentConfig.logFile)
-    : undefined;
-  // Forward the parent's EFFECTIVE remote sink (host/apiKey/projectId/…) so the
-  // child traces to the same destination and credential — this is what carries a
-  // per-invocation observability override into a subprocess. Parent values win
-  // over the child's own `log` (the child inherits the parent's trace).
-  const inheritedLog: NonNullable<AgencyConfig["log"]> = {
-    ...(parentConfig.host !== undefined ? { host: parentConfig.host } : {}),
-    ...(parentConfig.apiKey !== undefined ? { apiKey: parentConfig.apiKey } : {}),
-    ...(parentConfig.projectId !== undefined ? { projectId: parentConfig.projectId } : {}),
-    ...(parentConfig.requestTimeoutMs !== undefined
-      ? { requestTimeoutMs: parentConfig.requestTimeoutMs }
-      : {}),
-    ...(parentConfig.maxValueChars !== undefined
-      ? { maxValueChars: parentConfig.maxValueChars }
-      : {}),
-    ...(parentConfig.metadata !== undefined ? { metadata: parentConfig.metadata } : {}),
-    ...(logFile ? { logFile } : {}),
-  };
-  const mergedLog = { ...overrides?.log, ...inheritedLog };
-  return {
-    ...overrides,
-    observability: true,
-    ...(Object.keys(mergedLog).length > 0 ? { log: mergedLog } : {}),
-  };
-}
-
-/** The parent's config under the caller's explicit overrides, key by key,
- *  except that a model and its provider go together: an override that names
- *  `client.defaultModel` without `client.defaultProvider` drops the parent's
- *  provider, so smoltalk picks one from the model name. This is the rule
- *  `applyCliFlags` applies to a bare `--model`. */
-export function withParentConfig(
-  overrides: Partial<AgencyConfig> | undefined,
-  parentConfig: Partial<AgencyConfig>,
-): Partial<AgencyConfig> {
-  const explicit = overrides ?? {};
-  const bareModel =
-    explicit.client?.defaultModel !== undefined && explicit.client.defaultProvider === undefined;
-  let base = parentConfig;
-  if (bareModel && parentConfig.client !== undefined) {
-    const { defaultProvider: _dropped, ...client } = parentConfig.client;
-    base = { ...parentConfig, client };
-  }
-  return mergeConfig(base, explicit) as Partial<AgencyConfig>;
-}
-
-/**
- * Merge the parent's provider-module paths into the config overrides sent to a
- * subprocess, resolving relative paths to absolute against the parent's cwd so
- * they still resolve in a child launched with a different `cwd`. Returns the
- * overrides unchanged when the parent has no configured provider modules.
- */
-export function withParentProviderModules(
-  overrides: Partial<AgencyConfig> | undefined,
-  parentModules: string[],
-): Partial<AgencyConfig> | undefined {
-  if (!parentModules || parentModules.length === 0) return overrides;
-  const absolute = parentModules.map((p) =>
-    path.isAbsolute(p) ? p : path.resolve(process.cwd(), p),
-  );
-  return {
-    ...overrides,
-    client: { ...overrides?.client, providerModules: absolute },
-  };
 }

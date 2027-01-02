@@ -1613,19 +1613,47 @@ export class StatelogClient {
       this.maxValueChars,
     );
 
-    // File sink: one JSON object per line.
-    if (this.logFileSink !== null) {
-      try {
-        this.logFileSink(postBody);
-      } catch (err) {
-        if (this.debugMode) console.error("StatelogClient: failed to append to logFile:", err);
-      }
-    }
-
+    this.writeToFile(postBody);
     for (const receive of this.receivers()) {
       receive({ traceId: this.traceId, line: postBody });
     }
+    this.writeToHost(postBody);
+  }
 
+  /** Write a line of a child program that can't write this run's log
+   *  itself (`containedLog` in lib/runtime/childStart.ts), to the run's own
+   *  destinations or to `only`. The child may be code nobody trusts, so the
+   *  line is written under this run's trace and project, whatever it says,
+   *  and one that is not an event is dropped. The receivers get the line
+   *  as an `onLog` callback, and not from here. */
+  writeChildLine(line: string, only?: (line: string) => void): void {
+    const event = this.enabled ? parsedEvent(line) : null;
+    if (event === null) {
+      return;
+    }
+    const own = JSON.stringify({ ...event, trace_id: this.traceId, project_id: this.projectId });
+    if (only !== undefined) {
+      only(own);
+      return;
+    }
+    this.writeToFile(own);
+    this.writeToHost(own);
+  }
+
+  /** The file sink: one JSON object per line. */
+  private writeToFile(postBody: string): void {
+    if (this.logFileSink === null) {
+      return;
+    }
+    try {
+      this.logFileSink(postBody);
+    } catch (err) {
+      if (this.debugMode) console.error("StatelogClient: failed to append to logFile:", err);
+    }
+  }
+
+  /** The configured host: a server, or this process's stdout. */
+  private writeToHost(postBody: string): void {
     if (!this.host) return;
 
     if (this.host.toLowerCase() === "stdout") {
@@ -1654,6 +1682,20 @@ export class StatelogClient {
           host: this.host,
         });
     }
+  }
+}
+
+/** A log line as its event, or null when it is not one. */
+function parsedEvent(line: unknown): Record<string, unknown> | null {
+  if (typeof line !== "string") {
+    return null;
+  }
+  try {
+    const event: unknown = JSON.parse(line);
+    const isEvent = typeof event === "object" && event !== null && !Array.isArray(event);
+    return isEvent ? (event as Record<string, unknown>) : null;
+  } catch {
+    return null;
   }
 }
 

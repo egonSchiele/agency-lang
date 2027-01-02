@@ -439,6 +439,10 @@ export type HostSubprocess = {
   /** The sandbox a `sandboxed` run goes in, or null when this host has
    *  none. */
   sandbox(): ShellSandbox | null;
+  /** Told of each site the sandbox's proxy refused to a child program,
+   *  which is started with `fork` and not through `run`. A host that wants
+   *  to hear only of its own commands leaves it out. */
+  reportBlockedSite?(site: string): void;
   /** Starts the command in its own process group with its three standard
    *  streams ignored, and resolves once it has started. This process does
    *  not wait for it, and its end does not stop it. Background jobs use

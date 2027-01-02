@@ -8,6 +8,7 @@ import { RERUN, hiddenRefusalNote, sandboxNote } from "../host/sandboxNotes.js";
 import { rootPath } from "../host/roots.js";
 import type { RuntimeContext } from "../runtime/state/context.js";
 import type { StateStack } from "../runtime/state/stateStack.js";
+import { getSubprocessRunInfo } from "../runtime/subprocessRunInfo.js";
 import type { ThreadStore } from "../runtime/state/threadStore.js";
 import { abortableShell, abortableSpawn, AbortableSpawnOptions, SpawnResult } from "./abortable.js";
 import { checkAllowBlockList } from "./allowBlockList.js";
@@ -161,7 +162,7 @@ async function execImpl(
     sandboxed: sandbox !== null,
   });
   if (sandbox === null || result.exitCode === 0) return result;
-  const note = sandboxNote(sandbox, RERUN.tool);
+  const note = sandboxNote(sandbox, canLeaveSandbox() ? RERUN.tool : RERUN.cannotLeave);
   const before = result.stderr === "" || result.stderr.endsWith("\n") ? "" : "\n";
   return { ...result, stderr: `${result.stderr}${before}${note}\n` };
 }
@@ -231,13 +232,28 @@ export function _hasShellSandbox(): boolean {
 export function _shellSandboxNote(): string {
   const sandbox = shellSandboxOf(currentHost());
   if (sandbox === null) return "";
-  return sandboxNote(sandbox, RERUN.safeBash);
+  return sandboxNote(sandbox, canLeaveSandbox() ? RERUN.safeBash : RERUN.cannotLeave);
 }
 
 /** The note a sandboxed Safe Bash line that exited 0 gets when the sandbox
  *  refused part of it, or "" when stderr shows no refusal. */
 export function _hiddenRefusalNote(stderr: string): string {
-  return hiddenRefusalNote(stderr);
+  return hiddenRefusalNote(stderr, canLeaveSandbox());
+}
+
+/** Whether a command can run outside the host's sandbox. In a program that
+ *  was itself started in it (`sandbox.containChildren`), none can. */
+function canLeaveSandbox(): boolean {
+  return getSubprocessRunInfo().insideSandbox !== true;
+}
+
+/** Why a line that would leave the sandbox for `reason` can't, or "" when
+ *  it can. Checked before anyone is asked. */
+export function _leaveSandboxRefusal(reason: string): string {
+  if (canLeaveSandbox()) {
+    return "";
+  }
+  return `Nothing ran. This command would have to run outside the sandbox (${reason}), and this program can't leave it.`;
 }
 
 /**

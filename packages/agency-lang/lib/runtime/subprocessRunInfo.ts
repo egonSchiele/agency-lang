@@ -60,6 +60,10 @@ export type SubprocessRunInfo = {
   /** The servers and keys this process's model calls are held to. Absent
    *  when they are not held. See childModelCalls.ts. */
   modelCalls?: ModelCallLimits;
+  /** Whether this process was started in its parent's sandbox
+   *  (`sandbox.containChildren`). It can't leave it, and neither can a
+   *  command it starts. */
+  insideSandbox?: boolean;
 };
 
 /** A host function as a parent describes it to a child: the name, and the
@@ -102,6 +106,8 @@ export type SubprocessIdentity = {
   capabilities?: Capability[];
   /** The parent host's shell sandbox, or null when it has none. */
   sandbox?: ShellSandbox | null;
+  /** Whether the child itself was started in `sandbox`. */
+  insideSandbox?: boolean;
   /** Which arguments the parent marked with `redact()`. */
   redactions?: ArgRedaction[];
   /** What the child's model calls are held to, when the parent set

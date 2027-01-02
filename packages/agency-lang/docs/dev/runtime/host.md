@@ -284,6 +284,8 @@ The two externals are for `@anthropic-ai/sdk`, which imports them dynamically on
 
 A shell command can run inside a macOS Seatbelt sandbox. `ShellSandbox` in `host.ts` says what it may touch, as lists of paths. `lib/host/node/shellSandbox.ts` builds one for a chat's folder, and `lib/host/node/seatbelt.ts` turns one into a `sandbox-exec` command; `seatbeltBase.ts` is the part that names no path, adapted from Codex's. There is no sandbox for a folder that is, or holds, the home folder or the agent home, nor when the agent home is inside a writable folder: a command could rewrite its policy.
 
+**A whole child program can run in it too**, with `sandbox.containChildren`. `childSandbox` adds the folders Node and Agency need to start. See "A child in the host's sandbox" in `docs/dev/runtime/subprocess-ipc.md`.
+
 **The profile's order matters.** Seatbelt lets the last matching rule win. Reads are allowed, then `unreadable` is denied, `readable` allowed inside it, and `hidden` denied inside that. Writes to `writable` are allowed, then `protected` and `pinned` denied last, so no allow can reopen them. An unreadable folder keeps `file-read-metadata`, so a tool that `stat`s its way up from the folder does not fail.
 
 **Paths are parameters.** Every path goes in as `-D NAME=value` and the profile names it with `(param "NAME")`, so a folder named with a quote or a bracket cannot change the profile.

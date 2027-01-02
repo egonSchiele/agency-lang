@@ -135,7 +135,7 @@ import { GITHUB_MAX_PER_PAGE } from "agency-lang/stdlib-lib/github/args.js"
 import { _addLine, _write, _read } from "agency-lang/stdlib-lib/builtins.js"
 import { _debug } from "agency-lang/stdlib-lib/statelog.js"
 import { _resolveRedirectTarget, _missingTarget, _accessesRefusal } from "agency-lang/stdlib-lib/fs.js"
-import { _searchTargetIn, _bash, _grep, _skipDirNames, _absoluteCwd, _hasShellSandbox, _shellSandboxNote, _hiddenRefusalNote } from "agency-lang/stdlib-lib/shell.js"
+import { _searchTargetIn, _bash, _grep, _skipDirNames, _absoluteCwd, _hasShellSandbox, _shellSandboxNote, _hiddenRefusalNote, _leaveSandboxRefusal } from "agency-lang/stdlib-lib/shell.js"
 import { _launchJob, _jobStartRefusal } from "agency-lang/stdlib-lib/jobs.js"
 import { basename as lastSegment, dirname as parentOf, join as joinPath } from "std::path"
 import { now } from "std::date"
@@ -8107,6 +8107,15 @@ def approvedPlan(command: string, dir: string, timeoutMs: number, jobMs: number 
     leaving = leaveReasonOf(toRaise)
   }
   const inSandbox = sandboxed && leaving == "" && startsShell(toRaise.execution)
+
+  // A program that is itself in the sandbox can't leave it, so a line that
+  // would is refused, and nobody is asked.
+  if (leaving != "" && startsShell(toRaise.execution)) {
+    const stays = _leaveSandboxRefusal(leaving)
+    if (stays != "") {
+      return failure(stays)
+    }
+  }
 
   // The file limits, before the leave question, the judge and every raise,
   // so a refused line asks nothing. They read `plan.effects`, not

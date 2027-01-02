@@ -147,9 +147,9 @@ describe("AgencyConfig sandbox key", () => {
     expect(AgencyConfigSchema.safeParse(config).success).toBe(true);
   });
 
-  it("accepts a boolean restrictChildModelCalls and nothing else", () => {
-    const parse = (restrictChildModelCalls: unknown) =>
-      AgencyConfigSchema.safeParse({ sandbox: { restrictChildModelCalls } }).success;
+  it.each(["restrictChildModelCalls", "containChildren"])("accepts only a boolean %s", (name) => {
+    const parse = (value: unknown) =>
+      AgencyConfigSchema.safeParse({ sandbox: { [name]: value } }).success;
     expect([true, false, "yes"].map(parse)).toEqual([true, true, false]);
   });
 

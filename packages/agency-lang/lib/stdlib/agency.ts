@@ -64,11 +64,8 @@ import type { ImportStatement } from "../types/importStatement.js";
 import { _write } from "./builtins.js";
 import { isAgencyOnly } from "../runtime/agencyOnly.js";
 import { getRuntimeContext } from "../runtime/asyncContext.js";
-import {
-  compiledProgram,
-  verifiedProgram,
-  type CompiledProgramValue,
-} from "../runtime/compiledProgram.js";
+import { compiledProgram, type CompiledProgramValue } from "../runtime/compiledProgram.js";
+import { startableProgram } from "../runtime/childStart.js";
 import { currentHost } from "../runtime/currentHost.js";
 import type { TrustedModules } from "../compiler/trustedModules.js";
 
@@ -169,11 +166,12 @@ export function _compileFile(dir: string, filename: string): CompiledProgramValu
   return compileToProgram({ file: filename }, dir, false, []);
 }
 
-/** Backs the check `run` makes before it asks. `run` shows and starts the
- *  copy this returns, so a handler that changes the caller's record while
- *  the question is open changes nothing. */
-export function _verifiedProgram(compiled: unknown): CompiledProgramValue {
-  return verifiedProgram(compiled, currentHost());
+/** Backs the check `run` makes before it asks: nobody is asked about a
+ *  program that can't start. `run` shows and starts the copy this returns,
+ *  so a handler that changes the caller's record while the question is open
+ *  changes nothing. */
+export function _startableProgram(compiled: unknown): CompiledProgramValue {
+  return startableProgram(getRuntimeContext().ctx, compiled);
 }
 
 /** The current process's subprocess nesting depth (0 = root). Backs the

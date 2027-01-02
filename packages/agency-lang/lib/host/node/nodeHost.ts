@@ -14,7 +14,12 @@ import { getPackageRoot } from "../../importPaths.js";
 import { rootPath } from "../roots.js";
 import { root } from "./nodeFiles.js";
 import { nodeFilesPart, type NodeFilesOptions } from "./nodeFilesPart.js";
-import { definedVariables, nodeSubprocess, subprocessWithSandbox } from "./nodeSubprocess.js";
+import {
+  definedVariables,
+  nodeSubprocess,
+  subprocessInside,
+  subprocessWithSandbox,
+} from "./nodeSubprocess.js";
 import { canApplyProfile } from "./seatbelt.js";
 import { realClock, type Clock } from "../../runtime/clock.js";
 import {
@@ -65,6 +70,10 @@ export type NodeHostOptions = {
   /** Called with each site the sandbox's proxy refused, once a sandboxed
    *  command that tried it has ended. For a front-end to show. */
   onSandboxBlocked?: (site: string) => void;
+  /** Whether this process is itself in `sandbox`, as a child program of a
+   *  run with `sandbox.containChildren` is. Its commands then start
+   *  directly, in the sandbox the process is in. */
+  insideSandbox?: boolean;
   /** Stands in for `canApplyProfile`: for a test, and for a child process
    *  whose parent has already asked. */
   sandboxProbe?: () => boolean;
@@ -316,11 +325,21 @@ function systemIn(cwd: string): HostSystem {
 /** The subprocess part for these options: with the sandbox when one was
  *  given and this process can apply it, and in the host's folder. */
 function subprocessFor(options: NodeHostOptions): HostSubprocess {
-  const probe = options.sandboxProbe ?? canApplyProfile;
-  const sandbox = options.sandbox != null && probe() ? options.sandbox : null;
-  const base =
-    sandbox === null ? nodeSubprocess : subprocessWithSandbox(sandbox, options.onSandboxBlocked);
+  const base = sandboxedSubprocess(options);
   return options.cwd === undefined ? base : subprocessIn(base, options.cwd);
+}
+
+function sandboxedSubprocess(options: NodeHostOptions): HostSubprocess {
+  if (options.sandbox == null) {
+    return nodeSubprocess;
+  }
+  if (options.insideSandbox === true) {
+    return subprocessInside(options.sandbox);
+  }
+  const probe = options.sandboxProbe ?? canApplyProfile;
+  return probe()
+    ? subprocessWithSandbox(options.sandbox, options.onSandboxBlocked)
+    : nodeSubprocess;
 }
 
 /** `base` for a host whose working folder is `cwd`: a command given no

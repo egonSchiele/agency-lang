@@ -91,7 +91,7 @@ It differs from the `agency.json` list in four ways:
   these modules, so each one has to run in the host's sandbox
   (`subprocess-ipc.md`, "A child in the host's sandbox").
 - **It replaces the `agency.json` list** for the run, for workflows too. An
-  empty list trusts nothing.
+  empty list trusts nothing, and doesn't need `containChildren`.
 - **Its paths are absolute.** There is no config file for a relative path to
   be relative to.
 

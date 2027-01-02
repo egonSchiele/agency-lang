@@ -93,7 +93,13 @@ function moduleReads(folder: string): string[] {
  *  `readable` is code, and nothing is added to `writable`. */
 export function childSandbox(sandbox: ShellSandbox, place: ChildPlace): ProfileSandbox {
   const packageRoot = realPathOf(place.packageRoot);
-  const safe = [place.agencyHome, ...place.hostCode].map(realPathOf);
+  const installed = foundUpward(packageRoot, "node_modules");
+  const safe = [
+    ...[place.agencyHome, ...place.hostCode].map(realPathOf),
+    // The host loads these too, in this process and the next.
+    packageRoot,
+    ...installed,
+  ];
   return {
     ...sandbox,
     readable: [
@@ -101,7 +107,7 @@ export function childSandbox(sandbox: ShellSandbox, place: ChildPlace): ProfileS
       ...SYSTEM_READS,
       ...nodeReads(realPathOf(place.node)),
       packageRoot,
-      ...foundUpward(packageRoot, "node_modules"),
+      ...installed,
       realPathOf(place.runDir),
       ...place.loads.map(realPathOf).flatMap(moduleReads),
     ],

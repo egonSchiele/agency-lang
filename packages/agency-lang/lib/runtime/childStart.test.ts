@@ -197,6 +197,8 @@ describe("a child with containChildren on", () => {
     expect(JSON.stringify(configOverrides)).not.toContain(logFile);
     writeLog!({ traceId: "x", line: '{"trace_id":"forged","data":{"type":"hello"}}' });
     writeLog!({ traceId: "x", line: "not an event\nat all" });
+    // `{ type: "callback", name: "onLog" }`, sent with no data.
+    writeLog!(undefined);
     const lines = readFileSync(logFile, "utf8").trim().split("\n");
     expect(lines.map((line) => JSON.parse(line))).toEqual([
       { trace_id: "run-1", project_id: "", data: { type: "hello" } },

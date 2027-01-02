@@ -169,7 +169,7 @@ try {
   ).length === traces.length - 1;
   // The log reaches the host from two programs down.
   result.nestedChildrenLogged = events.some((event) => event.data.type === "subprocessStarted" && event.data.depth === 2);
-  result.keysInLog = Object.values(KEYS).filter((key) => log.includes(key) && key !== KEYS.env);
+  result.keysInLog = Object.values(KEYS).filter((key) => log.includes(key));
   writeFileSync("__result.json", JSON.stringify(result, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });

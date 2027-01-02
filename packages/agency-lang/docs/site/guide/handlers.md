@@ -393,8 +393,6 @@ Before you trust a pack, know what limits it:
   });
   ```
 
-- **`spawn` is not covered.** It starts a program outside the sandbox. Reject `std::spawn` in your policy if your agent shouldn't use it.
-
 `unansweredChildInterrupts`, `restrictChildModelCalls` and `containChildren` cover child processes only. An agent you [connected to](/guide/connecting-agents) still decides with its own handlers and policy first.
 
 ## Handlers and branches

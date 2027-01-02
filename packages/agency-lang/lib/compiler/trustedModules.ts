@@ -178,6 +178,10 @@ function isSubprocess(ctx: RuntimeContext<any>): boolean {
 
 /** The list a run's `hostConfig` names, checked. */
 function hostTrustedModules(ctx: RuntimeContext<any>, entries: TrustedModules[]): TrustedModules[] {
+  if (entries.length === 0) {
+    // Trusts nothing, so it needs no sandbox.
+    return [];
+  }
   if (!ctx.containChildren) {
     throw new Error(
       "hostConfig sets sandbox.trustedModules, which also needs sandbox.containChildren: true. " +

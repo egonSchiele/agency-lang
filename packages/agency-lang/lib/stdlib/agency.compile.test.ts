@@ -135,6 +135,11 @@ describe("the trusted modules in a run's hostConfig", () => {
     expect(allTrustedModules(granted)).toEqual([entry("pack"), entry("baked")]);
   });
 
+  it("switch the baked list off when there are none, with no sandbox needed", async () => {
+    const none = await runOf({ trustedModules: [] });
+    expect(trustedModulesFor(none, "workflow")).toEqual([]);
+  });
+
   it("need containChildren, and absolute paths", async () => {
     const loose = await runOf({ trustedModules: [entry("pack")] });
     expect(() => trustedModulesFor(loose, "any")).toThrow("also needs sandbox.containChildren");

@@ -10,7 +10,7 @@ import { getStdlibDir, isStdlibImport, resolveAgencyImportPath } from "../import
 import { list, readText, root, stat, wholePath } from "../host/node/nodeFiles.js";
 import { exporterHint, isKnownStdlibModule, missingModuleMessage } from "./stdlibModules.js";
 import { generateAgency } from "../backends/agencyGenerator.js";
-import { parseDescribedProgram, _parseAST } from "./agency.js";
+import { parseDescribedProgram, runTrustedModules, _parseAST } from "./agency.js";
 import { _parseStatements } from "./template.js";
 import { fillHoles } from "../runtime/template/fill.js";
 import { compiledProgram, type CompiledProgramValue } from "../runtime/compiledProgram.js";
@@ -97,7 +97,11 @@ function resolveSource(source: AgencySourceValue, names: string[]): ResolvedSour
     };
   }
   if (source.kind === "file") {
-    const closure = validateClosure({ entry: { file: source.filename }, dir: source.dir });
+    const closure = validateClosure({
+      entry: { file: source.filename },
+      dir: source.dir,
+      trustedModules: runTrustedModules(),
+    });
     const entryId = openValidatedClosure(closure).entryModuleId;
     return { closure, entryId, sourceModule: entryId };
   }
@@ -105,6 +109,7 @@ function resolveSource(source: AgencySourceValue, names: string[]): ResolvedSour
     const closure = validateClosure({
       entry: { source: sourceText(source.source) },
       dir: source.dir ?? "",
+      trustedModules: runTrustedModules(),
     });
     return {
       closure,

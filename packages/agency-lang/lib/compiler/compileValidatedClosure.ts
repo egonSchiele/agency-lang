@@ -43,6 +43,16 @@ export function compileValidatedClosure(
   options: CompileValidatedClosureOptions = {},
 ): CompileResult {
   const data = openValidatedClosure(closure);
+  const entry = data.modules[data.entryModuleId];
+  if (entry?.trusted === true) {
+    return {
+      success: false,
+      errors: [
+        `'${entry.relPath}' is a trusted module, so it can't be started as a program itself. ` +
+          "Call one of its functions with runFunction, or import it from another program.",
+      ],
+    };
+  }
   const mirrorRoot = fs.mkdtempSync(path.join(os.tmpdir(), "agency-sandbox-"));
   fs.chmodSync(mirrorRoot, PRIVATE_DIRECTORY_MODE);
   // A module's id is its path from the nearest folder with a root file

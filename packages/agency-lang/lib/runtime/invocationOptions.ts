@@ -64,6 +64,9 @@ export type InvocationOptions = {
    *  resumes had it: the checkpoint carries it
    *  (`adoptSendsOnChildInterrupts`).
    *
+   *  Its `sandbox.trustedModules` names code that programs in this run may
+   *  import, as absolute paths. It needs `sandbox.containChildren`.
+   *
    *  Its `budget` is the starting program's own limit, such as a
    *  `--max-cost` flag. Unlike `config.budget`, it beats an `AGENCY_MAX_COST`
    *  or `AGENCY_MAX_TIME` the process inherited. Its `log.logFile` is made

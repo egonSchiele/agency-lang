@@ -472,8 +472,16 @@ describe("HOST_CONFIG_PATHS", () => {
     "sandbox.containChildren": { sandbox: { containChildren: true } },
   };
 
+  // `createExecutionContext` reads it from `hostConfig` alone.
+  const trusted = { sandbox: { trustedModules: [{ source: "/s", compiled: "/c" }] } };
+
   it("has an example here for every path, so a new path cannot skip the check below", () => {
-    expect(Object.keys(examples)).toEqual(HOST_CONFIG_PATHS);
+    expect([...Object.keys(examples), "sandbox.trustedModules"]).toEqual(HOST_CONFIG_PATHS);
+  });
+
+  it("accepts sandbox.trustedModules, which the runtime merge ignores", () => {
+    expect(fieldsOutsideHostConfig(trusted)).toEqual([]);
+    expect(applyRuntimeConfigOverridesToContextArgs(baseArgs, trusted)).toEqual(baseArgs);
   });
 
   it.each(Object.keys(examples))("the runtime merge applies %s", (pathName) => {

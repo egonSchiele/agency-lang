@@ -9,6 +9,7 @@ import { inheritClientDefaults } from "./llmConfig.js";
 
 // `trustedModules` (from `sandbox.trustedModules`) is deliberately absent
 // here: a runtime override must never widen what the sandbox may import. A
+// run's `hostConfig` can, and `createExecutionContext` reads it there. A
 // child receives its list on SubprocessRunInfo, seeded by the bootstrap from
 // the parent; see docs/dev/runtime/trusted-modules.md.
 export type RuntimeContextConstructorArgs = {
@@ -102,7 +103,7 @@ export async function withRuntimeConfigOverrides<T>(
  *     caps.
  *   • `checkpoints.maxRestores` → the restore cap.
  *   • `sandbox.unansweredChildInterrupts` → what this program tells a child
- *     process that asks. `sandbox.trustedModules` is still not applied.
+ *     process that asks. `sandbox.trustedModules` is never applied here.
  *   • `sandbox.restrictChildModelCalls` → whether a child's model calls are
  *     held to this program's servers and keys.
  *   • `sandbox.containChildren` → whether a child starts in the host's

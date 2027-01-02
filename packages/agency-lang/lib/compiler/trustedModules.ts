@@ -93,7 +93,7 @@ function resolveDirectory(
   entry: TrustedModules,
   field: "source" | "compiled",
 ): { ok: true; value: string } | { ok: false; error: string } {
-  const label = `trusted modules entry { source: '${entry.source}', compiled: '${entry.compiled}' }`;
+  const label = entryLabel(entry);
   let real: string;
   try {
     real = fs.realpathSync(absolute);
@@ -131,30 +131,97 @@ export function compiledPathFor(file: string, entry: TrustedModules): string {
   return path.join(entry.compiled, relative.replace(/\.agency$/, ".js"));
 }
 
-/** The list this process may hand to the sandbox: in a subprocess, what
- *  the bootstrap seeded from the parent; at the root, the context's baked
- *  list, whose paths the compiled module worked out from its own location.
- *  The working directory is never read. An entry that does not resolve
- *  throws, naming the entry. See docs/dev/runtime/trusted-modules.md.
- *  Nothing reads `sandbox.trustedModules` any other way. */
+/** The list this run has: in a subprocess, what the bootstrap seeded from
+ *  the parent; at the root, the list in the run's `hostConfig`, or else the
+ *  context's baked one. The working directory is never read. An entry that
+ *  does not resolve throws, naming the entry. See
+ *  docs/dev/runtime/trusted-modules.md. Nothing reads
+ *  `sandbox.trustedModules` any other way.
+ *
+ *  A caller that compiles asks `trustedModulesFor`, which says whether that
+ *  caller may use the list. */
 export function effectiveTrustedModules(ctx: RuntimeContext<any>): TrustedModules[] {
-  if ((ctx.subprocessDepth ?? 0) > 0) {
+  if (isSubprocess(ctx)) {
     return getSubprocessRunInfo().trustedModules ?? [];
   }
-  if (ctx.trustedModules.length === 0) {
+  return ctx.hostTrustedModules === undefined
+    ? bakedTrustedModules(ctx)
+    : hostTrustedModules(ctx, ctx.hostTrustedModules);
+}
+
+/** Who compiles a program that may import a trusted module. A `workflow`
+ *  calls only the tools its host handed it. `any` is every other function:
+ *  its program may import any export of a trusted module. */
+export type TrustedModulesCaller = "workflow" | "any";
+
+/** The list `caller` may compile with. Every import check asks this. The
+ *  list in `agency.json` is for workflows alone. The list a run's
+ *  `hostConfig` names is for every function, since the programs that use it
+ *  run in the host's sandbox. */
+export function trustedModulesFor(
+  ctx: RuntimeContext<any>,
+  caller: TrustedModulesCaller,
+): TrustedModules[] {
+  const openToAny = !isSubprocess(ctx) && ctx.hostTrustedModules !== undefined;
+  return caller === "workflow" || openToAny ? effectiveTrustedModules(ctx) : [];
+}
+
+/** Every trusted folder this process knows of, whichever list names it.
+ *  All of it is code the host may run itself, so no child may change it. */
+export function allTrustedModules(ctx: RuntimeContext<any>): TrustedModules[] {
+  return [...effectiveTrustedModules(ctx), ...bakedTrustedModules(ctx)];
+}
+
+function isSubprocess(ctx: RuntimeContext<any>): boolean {
+  return (ctx.subprocessDepth ?? 0) > 0;
+}
+
+/** The list a run's `hostConfig` names, checked. */
+function hostTrustedModules(ctx: RuntimeContext<any>, entries: TrustedModules[]): TrustedModules[] {
+  if (entries.length === 0) {
+    // Trusts nothing, so it needs no sandbox.
     return [];
   }
-  const relative = ctx.trustedModules.find(
-    (entry) => !path.isAbsolute(entry.source) || !path.isAbsolute(entry.compiled),
-  );
+  if (!ctx.containChildren) {
+    throw new Error(
+      "hostConfig sets sandbox.trustedModules, which also needs sandbox.containChildren: true. " +
+        "Any program in the run can use these modules, so each one must run in the host's sandbox.",
+    );
+  }
+  const relative = entries.find(isRelative);
   if (relative !== undefined) {
     throw new Error(
-      `trusted modules entry { source: '${relative.source}', compiled: '${relative.compiled}' } ` +
+      `${entryLabel(relative)} in hostConfig is not an absolute path. ` +
+        "Write both folders as absolute paths, such as path.resolve(import.meta.dirname, 'src').",
+    );
+  }
+  return resolvedOrThrow(entries);
+}
+
+/** The list from `agency.json`, whose paths the compiled module worked out
+ *  from its own location. */
+function bakedTrustedModules(ctx: RuntimeContext<any>): TrustedModules[] {
+  const relative = ctx.trustedModules.find(isRelative);
+  if (relative !== undefined) {
+    throw new Error(
+      `${entryLabel(relative)} ` +
         "is not an absolute path. This program was compiled by an older Agency, which " +
         "resolved the entry against the working directory. Compile it again.",
     );
   }
-  const resolved = checkedTrustedModules(ctx.trustedModules);
+  return resolvedOrThrow(ctx.trustedModules);
+}
+
+function isRelative(entry: TrustedModules): boolean {
+  return !path.isAbsolute(entry.source) || !path.isAbsolute(entry.compiled);
+}
+
+function entryLabel(entry: TrustedModules): string {
+  return `trusted modules entry { source: '${entry.source}', compiled: '${entry.compiled}' }`;
+}
+
+function resolvedOrThrow(entries: TrustedModules[]): TrustedModules[] {
+  const resolved = checkedTrustedModules(entries);
   if (!resolved.ok) {
     throw new Error(resolved.error);
   }

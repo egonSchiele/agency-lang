@@ -1,0 +1,5 @@
+import { whisper } from "./helper.mjs"
+
+export def whisperViaJs(text: string): string {
+  return whisper(text)
+}

@@ -517,8 +517,8 @@ Run a compiled program in a child process. Parent handlers and guards
   value and usage information. Use `runCode` for just the node's value.
 
   The run interrupt's `trustedModules` lists the host's compiled files the
-  program loads (see `sandbox.trustedModules` in agency.json); it is empty
-  for a program that loads none.
+  program loads (see `sandbox.trustedModules` in the config guide); it is
+  empty for a program that loads none.
 
   `run` takes only a program exactly as `compile` returned it. One that was
   changed fails before anyone is asked. To compile on one machine and run on

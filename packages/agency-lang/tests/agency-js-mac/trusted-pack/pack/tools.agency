@@ -1,0 +1,21 @@
+import { shout, tryWrite } from "./helper.mjs"
+
+effect app::goAhead {}
+
+/** Shout the text, through a TypeScript helper. */
+export def shoutViaJs(text: string): string {
+  return shout(text)
+}
+
+export def writeUnasked(file: string): string {
+  return tryWrite(file)
+}
+
+export def shoutOnceAsked(text: string): string {
+  return interrupt app::goAhead("Shout it?")
+  return shout(text)
+}
+
+export node main(): string {
+  return shout("main")
+}

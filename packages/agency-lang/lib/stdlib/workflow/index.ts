@@ -4,7 +4,7 @@
  * needs an approval, reading a tool's module, and calls these for the rest.
  */
 import { currentRun } from "../../runtime/asyncContext.js";
-import { effectiveTrustedModules } from "../../compiler/trustedModules.js";
+import { trustedModulesFor } from "../../compiler/trustedModules.js";
 import { failure, success, type ResultFailure, type ResultSuccess } from "../../runtime/result.js";
 import { wallClockFor } from "./limits.js";
 import { lowerWorkflow } from "./lower.js";
@@ -73,7 +73,7 @@ export function _toolRefs(tools: unknown[], dir: string): ResultSuccess | Result
   const run = currentRun();
   let trusted;
   try {
-    trusted = effectiveTrustedModules(run.ctx);
+    trusted = trustedModulesFor(run.ctx, "workflow");
   } catch (error) {
     // A config entry that does not resolve is this workflow's problem, not
     // a throw out of runWorkflow.

@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths: &paths
       - packages/agency-lang/lib/compiler/closureValidator.ts
+      - packages/agency-lang/lib/compiler/compileValidatedClosure.ts
       - packages/agency-lang/lib/compiler/trustedModules.ts
       - packages/agency-lang/lib/host/node/childSandbox.ts
       - packages/agency-lang/lib/host/node/default.node.ts

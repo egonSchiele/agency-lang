@@ -1635,26 +1635,21 @@ export async function _run(
 /** `_run` for a run the caller already holds. Generated code wraps this one
  *  as an AgencyFunction, whose body is handed the run first. */
 /** The list a child may compile against: this process's whole list when
- *  every file the child's program is marked as loading sits under a trusted
- *  compiled directory, and none otherwise. A program that loads host code is
+ *  the child's program is marked as loading a trusted file, and none
+ *  otherwise. `startableProgram` has checked that each marked file is in the
+ *  list. A program that loads host code is
  *  a host program, and a trusted tool inside it may run a nested workflow
  *  over tools from any entry. A program compiled without the list, such as
  *  one a model wrote and ran with `runCode`, carries an empty mark, so
  *  neither it nor any program it runs can reach a trusted directory. The
  *  mark is part of what `compile` signs, so the calling program cannot
- *  change it. A mark naming a file outside every entry passes down nothing,
- *  as when the config changed since the program was compiled. Throws when a
- *  config entry does not resolve. */
+ *  change it. Throws when a config entry does not resolve. */
 export function trustedModulesForChild(
   ctx: RuntimeContext<any>,
   compiled: { trustedModules?: string[] },
 ): TrustedModules[] {
-  const marked = compiled.trustedModules ?? [];
-  if (marked.length === 0) return [];
-  const list = effectiveTrustedModules(ctx);
-  const underTrusted = (file: string): boolean =>
-    list.some((entry) => isStrictDescendant(entry.compiled, file));
-  return marked.every(underTrusted) ? list : [];
+  const loadsHostCode = (compiled.trustedModules ?? []).length > 0;
+  return loadsHostCode ? effectiveTrustedModules(ctx) : [];
 }
 
 export async function _runFor(

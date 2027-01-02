@@ -347,6 +347,52 @@ This child reads and writes in `/Users/me/agent-work`, and reaches `api.example.
 - **`spawn` is not covered.** It starts a program outside the sandbox when your main program calls it. Reject `std::spawn` in your policy if your agent shouldn't use it.
 - **There is no fallback.** If the host has no sandbox, or the computer isn't a Mac, the child isn't started and `run` returns a failure. Pass the same `host` on every resume.
 
+### Letting a child use TypeScript
+
+A child's code can't import TypeScript. If you have a pack of Agency functions that call TypeScript, name its folders when you start the run, along with `containChildren`:
+
+```ts
+const pack = "/Users/me/packs/aws";
+
+await main({
+  host,
+  hostConfig: {
+    sandbox: {
+      containChildren: true,
+      trustedModules: [{ source: `${pack}/src`, compiled: `${pack}/dist` }],
+    },
+  },
+});
+```
+
+`source` holds the `.agency` files, and `compiled` holds the JavaScript your build made from them. Both paths are absolute. If the two sit side by side, name the same folder twice.
+
+Your agent can now call the pack:
+
+```ts
+const buckets = runFunction(
+  { kind: "file", dir: "/Users/me/packs/aws/src", filename: "s3.agency" },
+  "listBuckets"
+)
+```
+
+The `std::run` interrupt lists each file of yours the child loads, in `trustedModules`, so a handler or a policy can refuse it.
+
+Before you trust a pack, know what limits it:
+
+- **The pack's TypeScript asks nobody.** It can do anything the sandbox allows, and it can call your [host functions](/guide/expected-functions) without their interrupts. The sandbox's folders and sites, and the functions you provide, are the limits.
+- **Every program in the run can call every function the pack exports.** Don't export a function that is safe only after another one has checked something.
+- **Make the pack's `node_modules` readable** in your sandbox, if they aren't inside `compiled`.
+- **The network goes through a proxy.** The child's environment says where it is, and a library has to use it. For the AWS SDK, pass an agent that reads the environment, which needs Node 22.21 or 24.5 or newer:
+
+  ```ts
+  new S3Client({
+    requestHandler: new NodeHttpHandler({
+      httpsAgent: new https.Agent({ proxyEnv: process.env }),
+    }),
+  });
+  ```
+
 `unansweredChildInterrupts`, `restrictChildModelCalls` and `containChildren` cover child processes only. An agent you [connected to](/guide/connecting-agents) still decides with its own handlers and policy first.
 
 ## Handlers and branches

@@ -162,8 +162,15 @@ export function trustedModulesFor(
   ctx: RuntimeContext<any>,
   caller: TrustedModulesCaller,
 ): TrustedModules[] {
-  const openToAny = !isSubprocess(ctx) && ctx.hostTrustedModules !== undefined;
-  return caller === "workflow" || openToAny ? effectiveTrustedModules(ctx) : [];
+  return caller === "workflow" || trustIsOpen(ctx) ? effectiveTrustedModules(ctx) : [];
+}
+
+/** Whether every function of this run may use its list, because a
+ *  `hostConfig` named it. A child process is told by its parent. */
+export function trustIsOpen(ctx: RuntimeContext<any>): boolean {
+  return isSubprocess(ctx)
+    ? getSubprocessRunInfo().trustIsOpen === true
+    : ctx.hostTrustedModules !== undefined;
 }
 
 /** Every trusted folder this process knows of, whichever list names it.

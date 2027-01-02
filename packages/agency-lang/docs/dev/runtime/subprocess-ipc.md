@@ -299,11 +299,11 @@ With the setting off, a child starts as it always did, whether or not the host h
 
 **One function decides everything the child starts with.** `childStart` in `lib/runtime/childStart.ts` returns the command, the environment, the settings, the part of the identity that says what it is held to, and where its log lines go. It has one branch for a plain child and one for a contained one. Add anything new a child is started with there, or a contained child will get it from somewhere that didn't ask whether it may.
 
-**One function decides whether it may start.** `startableProgram`, in the same file, checks the program's signature, that the host has a sandbox this computer can apply, and that this process is not contained itself. `run` asks it before it raises `std::run`, so nobody is asked about a program that can't start, and `_runFor` asks it again right before the start, since the run may have paused in between and been resumed on another host. There is no fallback: without a sandbox, the program doesn't start.
+**One function decides whether it may start.** `startableProgram`, in the same file, checks the program's signature, that the host has a sandbox, and that this run trusts every trusted file the program loads. `run` asks it before it raises `std::run`, so nobody is asked about a program that can't start, and `_runFor` asks it again right before the start, since the run may have paused in between and been resumed on another host. There is no fallback: without a sandbox, the program doesn't start.
 
 **What the child may touch** is the host's sandbox with a few changes (`childSandbox` in `lib/host/node/childSandbox.ts`):
 
-- It may also read what Node and Agency need to start: Node, the system libraries, the agency-lang package and its `node_modules`, the child's own compiled program, and the compiled folders of the trusted modules it loads. Nothing is added to what it may write.
+- It may also read what Node and Agency need to start: Node, the system libraries, the agency-lang package and its `node_modules`, the child's own compiled program, and the compiled folders of the trusted modules it loads. It may also read and write a folder of its own (below). Nothing else is added to what it may write.
 - It can never write Agency's home, any trusted module's folder, the agency-lang package, or a `node_modules` folder above that package, even inside a writable folder. The host runs code from all of them, so a child that changed one would run code outside the sandbox. This means a child can't run `npm install` in a project that has agency-lang in its `node_modules`. The folders above them can't be renamed, which would swap one for another.
 - It can't read the folder of keys Agency signs programs and checkpoints with.
 
@@ -315,7 +315,11 @@ The folder the child starts in is not added. Agency code picks it with `run(cwd:
 
 **The child's own commands start directly.** macOS refuses a sandbox inside another, and puts every program a contained process starts in the same sandbox. So `exec` and `safeBash` skip `sandbox-exec` there (`subprocessInside`). A `safeBash` line that would leave the sandbox is refused before anyone is asked, since it can't.
 
-**It can't start another program.** `run` and the functions built on it fail. `spawn` and `startJob` are refused in every child process, contained or not.
+**Each child has a folder of its own.** `makeChildFolder` in `lib/runtime/childFolder.ts` makes it under the system's temporary folder. It is deleted when the child ends, or when the host exits before that. The child can write in the folder but can't replace it (`withPrivateFolder` pins it). Otherwise it could put a link there, and the host would delete what the link points to. `TMPDIR` names it, and the child's `AGENCY_HOME` is inside it. A child compiles the programs it starts there. In the host's own home it could change a program that is about to run outside the sandbox. A child that pauses gets a new folder when it resumes, so temporary files don't survive a pause.
+
+**Each child signs with a key of its own.** `keepChildKey` in `lib/runtime/compiledProgram.ts` makes it from the parent's key and the child's `subprocessSessionId`. The id stays the same after a resume, so the child can still run what it compiled before the pause. The parent's key can't be worked out from it, so the parent refuses a program the child compiled. The child also refuses one its parent compiled, since it doesn't have that key. To hand a program over in either direction, pass its source.
+
+**Its own children are contained too.** A process that is contained always starts its children contained, whatever its settings say. They start directly, without `sandbox-exec`, because macOS keeps them in the sandbox their parent is in. So a grandchild can't have more than the child. It uses the same proxy, its log lines go up through each parent to the host, and each level has its own folder and key. `spawn` and `startJob` are refused in every child process, contained or not.
 
 **Sites it was refused** reach the host's `onSandboxBlocked` when the child ends, through `HostSubprocess.reportBlockedSite`. Inside the child, a refused site is a plain network error: the line `exec` adds to a command's output, which names the site, isn't there.
 

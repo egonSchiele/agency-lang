@@ -40,6 +40,9 @@ export type SubprocessRunInfo = {
    * root, which reads its list from config. See
    * docs/dev/runtime/trusted-modules.md. */
   trustedModules?: TrustedModules[];
+  /** Whether every function may use that list, and not only workflows
+   * (`trustIsOpen` in lib/compiler/trustedModules.ts). */
+  trustIsOpen?: boolean;
   /** Whether the parent's run is under a policy (`isUnderPolicy`), whose
    * handlers also answer this child's questions. */
   underPolicy?: boolean;
@@ -85,11 +88,12 @@ export type SubprocessIdentity = {
   spanContext?: string;
   depth?: number;
   maxDepth?: number;
-  /** This process's own list when the child's program loads a trusted
-   *  module, and empty otherwise (`trustedModulesForChild`); a child never
-   *  widens it. Rebuilt from the parent on every segment, run and resume
+  /** This process's own list, or an empty one (`trustedModulesForChild`);
+   *  a child never widens it. Rebuilt from the parent on every segment, run and resume
    *  alike, never read from a checkpoint. See docs/dev/runtime/trusted-modules.md. */
   trustedModules?: TrustedModules[];
+  /** Whether every function may use that list. Rebuilt with it. */
+  trustIsOpen?: boolean;
   /** Whether the parent's run is under a policy (`isUnderPolicy`). */
   underPolicy?: boolean;
   /** Whether the parent's run is inside a tool call (`hasToolContext`). */
@@ -158,4 +162,9 @@ export function setSubprocessRunInfo(next: SubprocessRunInfo): void {
 
 export function getSubprocessRunInfo(): SubprocessRunInfo {
   return info;
+}
+
+/** Whether this process was started in its host's sandbox. */
+export function isContained(): boolean {
+  return info.insideSandbox === true;
 }

@@ -3,7 +3,7 @@
 import { runTool, runWaiting, learnTool, hasInterrupts, approve, respondToInterrupts } from "./agent.js";
 import { nodeHost } from "agency-lang/runtime";
 import { writeFileSync } from "fs";
-import { contained, containedConfig, containedHost } from "../containment.mjs";
+import { containedConfig, containedHost } from "../containment.mjs";
 
 // Every URL the host's function was really called with, in this process.
 const opened = [];
@@ -56,10 +56,8 @@ const byPolicy = await runTool("tool.agency", "https://agency-lang.com", {
   policy: launchAndOpen,
 });
 
-// A child of a child: the call is passed up through the middle process. A
-// contained child can't start a program, so there the tool runs directly.
-const grandchildFile = contained ? "tool.agency" : "middle.agency";
-const grandchild = await runTool(grandchildFile, "https://grandchild.test", {
+// A child of a child: the call is passed up through the middle process.
+const grandchild = await runTool("middle.agency", "https://grandchild.test", {
   host,
   hostConfig,
   policy: launchAndOpen,

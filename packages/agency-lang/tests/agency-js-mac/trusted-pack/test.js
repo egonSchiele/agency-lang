@@ -7,7 +7,7 @@ import { nodeHost } from "agency-lang/runtime";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "fs";
 import path from "path";
 import { tmpdir } from "os";
-import { tightSandbox } from "../../agency-js/containment.mjs";
+import { answersOf, tightSandbox } from "../../agency-js/containment.mjs";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "trusted-pack-")));
 const work = path.join(root, "work");
@@ -51,40 +51,37 @@ const fromEnvironment = async () => {
   return run;
 };
 
-async function all(runs) {
-  const answers = await Promise.all(Object.values(runs));
-  return Object.fromEntries(Object.keys(runs).map((name, index) => [name, answers[index]]));
-}
-
 try {
   const environmentCannotGrant = await reason(ONLY_AGENCY, fromEnvironment());
-  // All at once: runs with and without the grant don't affect each other.
-  const result = await all({
-    runFunction: using("runFunction"),
-    learn: using("learn"),
-    runFile: using("runFile"),
-    runCode: using("runCode"),
-    test: using("test").then(({ answer, shown }) => ({ answer, shown })),
-    checks: checks(trusted).then((run) => run.data),
-    checksWithoutTheGrant: checks(untrusted).then((run) => run.data),
-    pausedInPack: pausedInPack(),
-    unaskedWriteInside: using("writing", trusted, path.join(work, "x")),
-    unaskedWriteOutside: using("writing", trusted, outside),
-    withoutTheGrant: reason(ONLY_AGENCY, using("runCode", untrusted)),
-    anotherPack: reason(ONLY_AGENCY, using("otherPack")),
-    helperDirectly: reason(ONLY_AGENCY, using("helperDirectly")),
-    packAsProgram: reason("can't be started as a program itself", using("packAsProgram")),
-    refusedByPerson: reason("no host code", using("runFunction", trusted, "", true)),
-    relativePath: reason(
+  // Side by side: runs with and without the grant don't affect each other.
+  const result = await answersOf({
+    runFunction: () => using("runFunction"),
+    learn: () => using("learn"),
+    runFile: () => using("runFile"),
+    runCode: () => using("runCode"),
+    test: () => using("test").then(({ answer, shown }) => ({ answer, shown })),
+    checks: () => checks(trusted).then((run) => run.data),
+    checksWithoutTheGrant: () => checks(untrusted).then((run) => run.data),
+    pausedInPack: () => pausedInPack(),
+    unaskedWriteInside: () => using("writing", trusted, path.join(work, "x")),
+    unaskedWriteOutside: () => using("writing", trusted, outside),
+    withoutTheGrant: () => reason(ONLY_AGENCY, using("runCode", untrusted)),
+    anotherPack: () => reason(ONLY_AGENCY, using("otherPack")),
+    nested: () => using("nested"),
+    nestedOtherPack: () => reason(ONLY_AGENCY, using("nestedOtherPack")),
+    helperDirectly: () => reason(ONLY_AGENCY, using("helperDirectly")),
+    packAsProgram: () => reason("can't be started as a program itself", using("packAsProgram")),
+    refusedByPerson: () => reason("no host code", using("runFunction", trusted, "", true)),
+    relativePath: () => reason(
       "is not an absolute path",
       using("runCode", { host, hostConfig: trusting({ source: "pack", compiled: "pack" }) }),
     ),
-    notContained: reason(
+    notContained: () => reason(
       "also needs sandbox.containChildren",
       using("runCode", { host, hostConfig: { sandbox: { trustedModules: [folder("pack")] } } }),
     ),
-    resumedWithTheGrant: resumedWith(trusted),
-    resumedWithoutTheGrant: resumedWith(untrusted).then((answer) =>
+    resumedWithTheGrant: () => resumedWith(trusted),
+    resumedWithoutTheGrant: () => resumedWith(untrusted).then((answer) =>
       answer.includes("not in a folder this run trusts") ? "refused" : answer,
     ),
   });

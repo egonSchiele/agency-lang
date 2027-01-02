@@ -15,7 +15,7 @@ import {
 import type { AgencyConfig } from "../config/config.js";
 import { AGENCY_CARRIER_ON, AGENCY_ONLY } from "../constants.js";
 import { sandboxHosts, shellSandboxOf, type Host, type ShellSandbox } from "../host/host.js";
-import { childSandbox, sandboxReads } from "../host/node/childSandbox.js";
+import { childSandbox, sandboxReads, withPrivateFolder } from "../host/node/childSandbox.js";
 import {
   definedVariables,
   proxyVariables,
@@ -28,8 +28,9 @@ import { isStrictDescendant } from "../utils.js";
 import { agencyHomeDir, signingKeyDir } from "./agencyHome.js";
 import { agencyOnlyNodeFlags, isAgencyOnly } from "./agencyOnly.js";
 import { CAPABILITY_LOG_SETTING } from "./capabilityLog.js";
+import { deleteChildFolder, makeChildFolder } from "./childFolder.js";
 import { modelCallLimitsForChild } from "./childModelCalls.js";
-import { verifiedProgram, type CompiledProgramValue } from "./compiledProgram.js";
+import { keepChildKey, verifiedProgram, type CompiledProgramValue } from "./compiledProgram.js";
 import type { LogLineEvent } from "./hooks.js";
 import type { RunLimits } from "./ipc.js";
 import { logReceivers } from "./logReceivers.js";
@@ -42,7 +43,7 @@ import {
 } from "./parentSettings.js";
 import { openLineSink } from "./platform.node.js";
 import type { RuntimeContext } from "./state/context.js";
-import { getSubprocessRunInfo, type SubprocessIdentity } from "./subprocessRunInfo.js";
+import { isContained, type SubprocessIdentity } from "./subprocessRunInfo.js";
 
 /** What a child starts with. */
 export type ChildStart = {
@@ -71,18 +72,23 @@ export type ChildStartArgs = {
   parent: ParentSettings;
   /** The trusted modules this child may load. */
   trustedModules: TrustedModules[];
+  /** The child's id, the same after every resume. */
+  sessionId: string;
 };
 
 export async function childStart(args: ChildStartArgs): Promise<ChildStart> {
-  return args.ctx.containChildren ? containedStart(args) : plainStart(args);
+  return startsContained(args.ctx) ? containedStart(args) : plainStart(args);
+}
+
+/** Whether a child of this run is contained: when the host asked for it, and
+ *  always when this process is contained itself. */
+function startsContained(ctx: RuntimeContext<any>): boolean {
+  return ctx.containChildren || isContained();
 }
 
 const NO_SANDBOX =
   "This program was not started. sandbox.containChildren is on, and this run's host has no sandbox it can put a program in. " +
   "Pass one with nodeHost({ sandbox }), on every resume too. It works only on macOS, and not in a process that is already in a sandbox.";
-
-const NESTED =
-  "This program runs in its host's sandbox (sandbox.containChildren), so it can't start another program.";
 
 /** A copy of `compiled` that may start now, or a throw that says why it may
  *  not. `run` asks before it raises `std::run`, and again right before the
@@ -93,10 +99,7 @@ export function startableProgram(
   compiled: unknown,
 ): CompiledProgramValue {
   const program = verifiedProgram(compiled, ctx.host);
-  if (getSubprocessRunInfo().insideSandbox === true) {
-    throw new Error(NESTED);
-  }
-  if (ctx.containChildren) {
+  if (startsContained(ctx)) {
     requireSandbox(ctx.host);
   }
   requireTrustedFiles(ctx, program.trustedModules ?? []);
@@ -172,17 +175,19 @@ function plainStart(args: ChildStartArgs): ChildStart {
 
 async function containedStart(args: ChildStartArgs): Promise<ChildStart> {
   const { ctx } = args;
-  const sandbox = sandboxFor(args);
-  if (!sandboxReads(sandbox, args.cwd)) {
+  const code = sandboxFor(args);
+  if (!sandboxReads(code, args.cwd)) {
     throw new Error(
       `This program was not started. Its folder is ${args.cwd}, and the sandbox doesn't let it read that folder. ` +
         "Add the folder to the sandbox's readable folders, or pass another cwd.",
     );
   }
-  const proxy = await proxyFor(sandbox);
+  const proxy = isContained() ? null : await proxyFor(code);
   const log = containedLog(args);
+  const folder = privateFolder(args);
+  const sandbox = withPrivateFolder(code, folder);
   return {
-    fork: containedFork(args, sandbox, proxy),
+    fork: containedFork(args, { sandbox, proxy, folder }),
     configOverrides: { ...withoutKeys(args), ...log.settings },
     identity: {
       sandbox,
@@ -192,14 +197,21 @@ async function containedStart(args: ChildStartArgs): Promise<ChildStart> {
     },
     writeLog: log.write,
     ended: () => {
+      deleteChildFolder(folder);
       proxy?.blockedSites().forEach((site) => ctx.host.subprocess.reportBlockedSite?.(site));
     },
   };
 }
 
+/** The sandbox the child runs in, before its own folder is added. A child of
+ *  a contained process runs in the one that process is in. */
 function sandboxFor(args: ChildStartArgs): ProfileSandbox {
   const { ctx } = args;
-  return childSandbox(requireSandbox(ctx.host), {
+  const sandbox = requireSandbox(ctx.host);
+  if (isContained()) {
+    return sandbox;
+  }
+  return childSandbox(sandbox, {
     node: process.execPath,
     runDir: args.runDir,
     packageRoot: args.packageRoot,
@@ -208,6 +220,20 @@ function sandboxFor(args: ChildStartArgs): ProfileSandbox {
     hostCode: allTrustedModules(ctx).flatMap((entry) => [entry.source, entry.compiled]),
     loads: args.trustedModules.map((entry) => entry.compiled),
   });
+}
+
+/** A new folder for one child: its temporary folder, with an Agency home of
+ *  its own in it. The child compiles the programs it starts there. In a
+ *  folder it shared with a program outside the sandbox, it could change what
+ *  that program is about to run. */
+function privateFolder(args: ChildStartArgs): string {
+  const folder = makeChildFolder();
+  keepChildKey(args.ctx.host, ownHome(folder), args.sessionId);
+  return folder;
+}
+
+function ownHome(folder: string): string {
+  return path.join(folder, "agency-home");
 }
 
 /** The proxy one child reaches its sites through. */
@@ -230,18 +256,24 @@ const PARENT_ONLY_VARIABLES = ["AGENCY_CONFIG_OVERRIDES", "AGENCY_PROVIDER_MODUL
 
 function containedFork(
   args: ChildStartArgs,
-  sandbox: ProfileSandbox,
-  proxy: ChildProxy | null,
+  start: { sandbox: ProfileSandbox; proxy: ChildProxy | null; folder: string },
 ): ForkOptions {
   const plain = buildForkOptions(args);
-  const env = definedVariables(plain.env ?? {});
+  const inherited = definedVariables(plain.env ?? {});
   for (const name of PARENT_ONLY_VARIABLES) {
-    delete env[name];
+    delete inherited[name];
   }
-  const port = proxy?.port ?? null;
+  const own = { TMPDIR: start.folder, AGENCY_HOME: ownHome(start.folder) };
+  if (isContained()) {
+    // macOS puts this child in the sandbox this process is in, and refuses
+    // another one. This process's own variables were filtered when it
+    // started, and they say where the proxy is.
+    return { ...plain, env: { ...inherited, ...own } };
+  }
+  const port = start.proxy?.port ?? null;
   const target = sandboxedTarget(
     { file: process.execPath, args: [...(plain.execArgv ?? [])] },
-    sandbox,
+    start.sandbox,
     port,
   );
   return {
@@ -251,9 +283,10 @@ function containedFork(
     // Node, so the process `fork` returns is the child itself.
     execPath: target.file,
     execArgv: target.args,
-    env: sandboxedEnvironment(env, {
-      ...sandbox.environment,
-      ...proxyVariables(port, proxy?.caller),
+    env: sandboxedEnvironment(inherited, {
+      ...start.sandbox.environment,
+      ...proxyVariables(port, start.proxy?.caller),
+      ...own,
     }),
   };
 }

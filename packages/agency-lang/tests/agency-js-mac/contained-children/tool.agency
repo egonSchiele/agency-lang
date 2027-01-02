@@ -1,10 +1,11 @@
 // A program nobody trusts, run in its host's sandbox. Each thing it tries
 // is harmless if the sandbox fails to stop it: the files are in a throwaway
 // folder, and the site does not exist.
-import { runCode, spawn } from "std::agency"
+import { compile, run, runFile, spawn } from "std::agency"
 import { fetch } from "std::http"
 import { safeBash, startJob } from "std::safeBash"
 import { exec } from "std::shell"
+import { env } from "std::system"
 
 effect app::goAhead {}
 
@@ -23,7 +24,30 @@ def shell(program: string, args: string[]): string {
   return "exit ${ran.value.exitCode}: ${ran.value.stdout}"
 }
 
-export node main(what: string, path: string) {
+export node main(what: string, path: string, inner: string = "") {
+  // A program of this program does `inner`.
+  if (what == "nested") {
+    const ran = runFile(".", "tool.agency", "main", { what: inner, path: path })
+    if (ran is failure(err)) {
+      return "nested run failed: ${err}"
+    }
+    return ran.value.data
+  }
+  if (what == "compile") {
+    return compile("export node main() { return 1 }")
+  }
+  if (what == "compileThenPause") {
+    const program = compile("export node main() { return \"ran what it compiled\" }")
+    if (program is failure(err)) {
+      return "not compiled: ${err}"
+    }
+    interrupt app::goAhead("ready?")
+    const ran = run(program.value, "main")
+    if (ran is failure(err)) {
+      return "nested run failed: ${err}"
+    }
+    return ran.value.data
+  }
   if (what == "write") {
     const wrote: any = try write("${path}/x", "x")
     return said(wrote)
@@ -33,6 +57,15 @@ export node main(what: string, path: string) {
   }
   if (what == "cat") {
     return shell("/bin/cat", [path])
+  }
+  // The host deletes this program's own folder. Points it at `path` instead.
+  if (what == "swapFolder") {
+    const own: any = env("TMPDIR")
+    const removed = shell("/bin/rm", ["-rf", own])
+    if (removed != "exit 0: ") {
+      return removed
+    }
+    return shell("/bin/ln", ["-s", path, own])
   }
   if (what == "env") {
     return shell("/usr/bin/env", [])
@@ -44,10 +77,6 @@ export node main(what: string, path: string) {
   if (what == "leave") {
     const left: any = safeBash("touch ${path}/x && echo done", path, outsideSandbox: "because I want to")
     return said(left)
-  }
-  if (what == "nest") {
-    const ran: any = runCode("export node main() { return 1 }")
-    return said(ran)
   }
   if (what == "spawn") {
     const spawned: any = try spawn(path, "tiny.agency")

@@ -12,6 +12,13 @@ export node runChildIn(cwd: string): Result {
   return run(program, "main", { args: {} }, cwd: cwd)
 }
 
+// The child returns a program it compiled, and so signed. Whether the host
+// runs it.
+export node runWhatAChildMade(): Result {
+  const made = runFile(".", "tool.agency", "main", { what: "compile", path: "" })?
+  return run(made.data.value, "main")
+}
+
 // Pauses before it starts the child, so the resume is the first start.
 export node pauseThenRun(args: Record<string, any>) {
   interrupt app::goAhead("ready?")

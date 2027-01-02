@@ -143,6 +143,10 @@ other.
 - **`env` never gives a program the key variables**, and `setEnv` refuses
   them and the variables that say where the key folder is.
 
+- **A child in the host's sandbox has a key of its own** (`keepChildKey`), so
+  `run` in the parent refuses a program the child compiled. See
+  `subprocess-ipc.md`, "A child in the host's sandbox".
+
 What it does not stop: an approved shell command can read the key file or the
 variable, and JavaScript the host imports can do anything. A host that sets its own
 `AGENCY_HOME` through `settings` instead of the environment keeps its key in a

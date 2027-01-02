@@ -78,6 +78,16 @@
   },
   "withoutTheGrant": "only .agency files may be imported",
   "anotherPack": "only .agency files may be imported",
+  "nested": {
+    "answer": "FROM A FILE!",
+    "shown": [
+      [],
+      [
+        "pack/tools.js"
+      ]
+    ]
+  },
+  "nestedOtherPack": "only .agency files may be imported",
   "helperDirectly": "only .agency files may be imported",
   "packAsProgram": "can't be started as a program itself",
   "refusedByPerson": "no host code",

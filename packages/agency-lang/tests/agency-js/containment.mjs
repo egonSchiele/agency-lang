@@ -3,6 +3,7 @@
 // (.github/workflows/sandbox-mac.yml). See "A child in the host's sandbox"
 // in docs/dev/runtime/subprocess-ipc.md.
 import { realpathSync } from "fs";
+import { availableParallelism } from "os";
 
 export const contained = process.env.CONTAIN_CHILDREN === "1";
 
@@ -19,6 +20,22 @@ export function tightSandbox({ readable = [], writable = [], ...rest } = {}) {
     environment: {},
     ...rest,
   };
+}
+
+/** The answers of several runs, by the same names. Runs as many at a time as
+ *  the computer has cores: each starts programs of its own, and with all of
+ *  them at once a small CI machine reaches their time limit. */
+export async function answersOf(runs) {
+  const waiting = Object.entries(runs);
+  const answers = {};
+  const worker = async () => {
+    while (waiting.length > 0) {
+      const [name, run] = waiting.shift();
+      answers[name] = await run();
+    }
+  };
+  await Promise.all(Array.from({ length: availableParallelism() }, worker));
+  return Object.fromEntries(Object.keys(runs).map((name) => [name, answers[name]]));
 }
 
 /** What `nodeHost` is given on top of a test's own options. */
